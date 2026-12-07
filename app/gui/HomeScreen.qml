@@ -1510,6 +1510,18 @@ FocusScope {
         id: hostProbes
         model: computerModel
 
+        /*
+         * Counts every probe made or destroyed. itemAt() is a plain call, so a binding over it
+         * cannot tell that the probes behind it were replaced — and they all are, whenever the
+         * list is re-sorted (a rename, a host found): the model resets with the same number of
+         * rows, the count does not move, and the tab strip kept the probes that had just been
+         * destroyed, drawing every host as a grey dot with no name. Reading this is what makes
+         * such a binding run again.
+         */
+        property int revision: 0
+        onItemAdded: revision++
+        onItemRemoved: revision++
+
         delegate: Item {
             id: probe
             visible: false
@@ -2183,7 +2195,9 @@ FocusScope {
                     id: tabItem
 
                     readonly property bool _isAdd:    index >= hostProbes.count
-                    readonly property var  _probe:    _isAdd ? null : hostProbes.itemAt(index)
+                    // hostProbes.revision is read for the binding, not for its value: see there.
+                    readonly property var  _probe:    (_isAdd || hostProbes.revision < 0)
+                                                      ? null : hostProbes.itemAt(index)
                     readonly property bool _selected: index === homeScreen.tabIndex
                     readonly property bool _focused:
                         _selected && homeScreen.focusZone === 0 && !homeScreen._pointerMode
