@@ -30,6 +30,15 @@ Popup {
 
     function _toggle(flag) { _mask = (_mask & flag) ? (_mask & ~flag) : (_mask | flag) }
 
+    // The chip the focus left the grid from, so Up from Save / Cancel goes back to it.
+    property int _lastChip: 0
+    function _focusGrid() {
+        var c = rep.itemAt(Math.min(_lastChip, rep.count - 1))
+        if (c) c.forceActiveFocus()
+    }
+    // Save is disabled until the combo is valid, and a disabled button cannot take the focus.
+    function _focusButtons() { (saveBtn.enabled ? saveBtn : cancelBtn).forceActiveFocus() }
+
     modal: true
     Overlay.modal: Item {}
     focus: true
@@ -98,7 +107,7 @@ Popup {
                     Keys.onDownPressed: function(event) {
                         var ni = index + pop._cols
                         if (ni < rep.count) rep.itemAt(ni).forceActiveFocus()
-                        else saveBtn.forceActiveFocus()
+                        else { pop._lastChip = index; pop._focusButtons() }
                         event.accepted = true
                     }
                     Keys.onUpPressed: function(event) {
@@ -176,12 +185,14 @@ Popup {
                 enabled: pop._canSave
                 onActivated: pop._commit()
                 Keys.onRightPressed: cancelBtn.forceActiveFocus()
+                Keys.onUpPressed: pop._focusGrid()
             }
             DialogButton {
                 id: cancelBtn
                 text: qsTr("Cancel")
                 onActivated: pop.close()
-                Keys.onLeftPressed: saveBtn.forceActiveFocus()
+                Keys.onLeftPressed: if (saveBtn.enabled) saveBtn.forceActiveFocus()
+                Keys.onUpPressed: pop._focusGrid()
             }
         }
     }
@@ -195,6 +206,7 @@ Popup {
     function openFor(act, name, mask) {
         action = act; actionName = name; _mask = mask
         _catalog = ShortcutManager.gamepadButtonCatalog()
+        _lastChip = 0
         open()
     }
 

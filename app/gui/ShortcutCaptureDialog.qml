@@ -149,9 +149,24 @@ Popup {
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: pop._px(12)
-            ModToggle { id: ctrlTg;  lbl: "Ctrl";  on: pop._ctrl;  onFlip: pop._toggle("ctrl") }
-            ModToggle { id: altTg;   lbl: "Alt";   on: pop._alt;   onFlip: pop._toggle("alt") }
-            ModToggle { id: shiftTg; lbl: "Shift"; on: pop._shift; onFlip: pop._toggle("shift") }
+            // Arrows between the three and down to the key: the pad sends arrows in a popup,
+            // and these had none, so it could not reach them at all.
+            ModToggle {
+                id: ctrlTg;  lbl: "Ctrl";  on: pop._ctrl;  onFlip: pop._toggle("ctrl")
+                Keys.onRightPressed: altTg.forceActiveFocus()
+                Keys.onDownPressed: keyBtn.forceActiveFocus()
+            }
+            ModToggle {
+                id: altTg;   lbl: "Alt";   on: pop._alt;   onFlip: pop._toggle("alt")
+                Keys.onLeftPressed: ctrlTg.forceActiveFocus()
+                Keys.onRightPressed: shiftTg.forceActiveFocus()
+                Keys.onDownPressed: keyBtn.forceActiveFocus()
+            }
+            ModToggle {
+                id: shiftTg; lbl: "Shift"; on: pop._shift; onFlip: pop._toggle("shift")
+                Keys.onLeftPressed: altTg.forceActiveFocus()
+                Keys.onDownPressed: keyBtn.forceActiveFocus()
+            }
         }
 
         Label {
@@ -177,7 +192,10 @@ Popup {
 
             Keys.onPressed: function(event) {
                 if (!pop._keyListening) {
-                    if (event.key === Qt.Key_Down) { saveBtn.forceActiveFocus(); event.accepted = true }
+                    // Save is disabled until the combo is valid, and a disabled button cannot
+                    // take the focus.
+                    if (event.key === Qt.Key_Down) { (saveBtn.enabled ? saveBtn : cancelBtn).forceActiveFocus(); event.accepted = true }
+                    else if (event.key === Qt.Key_Up) { altTg.forceActiveFocus(); event.accepted = true }
                     return
                 }
                 event.accepted = true
@@ -281,12 +299,14 @@ Popup {
                 enabled: pop._canSave
                 onActivated: pop._commit()
                 Keys.onRightPressed: cancelBtn.forceActiveFocus()
+                Keys.onUpPressed: keyBtn.forceActiveFocus()
             }
             DialogButton {
                 id: cancelBtn
                 text: qsTr("Cancel")
                 onActivated: pop.close()
-                Keys.onLeftPressed: saveBtn.forceActiveFocus()
+                Keys.onLeftPressed: if (saveBtn.enabled) saveBtn.forceActiveFocus()
+                Keys.onUpPressed: keyBtn.forceActiveFocus()
             }
         }
     }
