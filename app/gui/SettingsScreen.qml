@@ -6633,6 +6633,7 @@ FocusScope {
                     signal triggered()
                     activeFocusOnTab: true
                     implicitHeight: settingsScreen._px(36)
+                    opacity: enabled ? 1.0 : 0.4
                     onClicked: triggered()
                     Keys.onReturnPressed: triggered()
                     Keys.onEnterPressed:  triggered()
@@ -6726,6 +6727,13 @@ FocusScope {
                                     anchors.right: parent.right; anchors.rightMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: settingsScreen._px(6)
+                                    Label {
+                                        visible: !rd.bound
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: qsTr("Not set")
+                                        font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                        color: settingsScreen._textMut
+                                    }
                                     Repeater {
                                         model: rd.buttons
                                         // 26 = the status bar's face-button size, so a combo
@@ -6750,6 +6758,11 @@ FocusScope {
                                     MiniButton {
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetGamepad(rd.action)
+                                    }
+                                    MiniButton {
+                                        label: qsTr("Clear")
+                                        enabled: rd.bound
+                                        onTriggered: ShortcutManager.clearGamepad(rd.action)
                                     }
                                 }
                                 RowSeparator {
@@ -6817,8 +6830,15 @@ FocusScope {
                                     anchors.right: parent.right; anchors.rightMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: settingsScreen._px(7)
+                                    Label {
+                                        visible: !rd.enabled
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: qsTr("Not set")
+                                        font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                        color: settingsScreen._textMut
+                                    }
                                     Repeater {
-                                        model: ShortcutManager.modifierLabel(rd.modifiers).split(" + ").concat([rd.label])
+                                        model: rd.enabled ? ShortcutManager.modifierLabel(rd.modifiers).split(" + ").concat([rd.label]) : []
                                         delegate: KeyCap { text: modelData }
                                     }
                                     Item { width: settingsScreen._px(8); height: 1 }
@@ -6833,6 +6853,11 @@ FocusScope {
                                     MiniButton {
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetKeyboard(rd.action)
+                                    }
+                                    MiniButton {
+                                        label: qsTr("Clear")
+                                        enabled: rd.enabled
+                                        onTriggered: ShortcutManager.clearKeyboard(rd.action)
                                     }
                                 }
                                 RowSeparator {

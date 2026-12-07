@@ -93,11 +93,15 @@ public:
 
     Q_INVOKABLE void setKeyboardBinding(int action, int modifiers, int sdlKey, int sdlScan, const QString& label);
     Q_INVOKABLE void resetKeyboard(int action);
+    // Leaves the action with no binding (it never fires); Rebind or Reset brings one back.
+    Q_INVOKABLE void clearKeyboard(int action);
     // Returns the action id this binding would collide with, or -1 if free.
     Q_INVOKABLE int  keyboardConflict(int action, int modifiers, int sdlKey, int sdlScan);
 
     Q_INVOKABLE void setGamepadBinding(int action, int buttonMask);
     Q_INVOKABLE void resetGamepad(int action);
+    // Mask 0 = unbound: the session never matches it.
+    Q_INVOKABLE void clearGamepad(int action);
     Q_INVOKABLE int  gamepadConflict(int action, int buttonMask);
 
     Q_INVOKABLE void resetAll();

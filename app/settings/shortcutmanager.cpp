@@ -223,6 +223,7 @@ QVariantList ShortcutManager::gamepadModel()
         row["name"]    = QString::fromLatin1(s_PadDefaults[i].name);
         row["mask"]    = b.buttonMask;
         row["buttons"] = describeGamepadMask(b.buttonMask);
+        row["bound"]   = b.buttonMask != 0;
         list.append(row);
     }
     return list;
@@ -401,7 +402,7 @@ int ShortcutManager::gamepadConflict(int action, int buttonMask)
         if (i == action) {
             continue;
         }
-        if (loadPad(i).buttonMask == buttonMask) {
+        if (buttonMask != 0 && loadPad(i).buttonMask == buttonMask) {
             return i;
         }
     }
@@ -439,6 +440,30 @@ void ShortcutManager::resetKeyboard(int action)
     settings.setValue(p + "scan", (int)d.scanCode);
     settings.setValue(p + "label", QString::fromLatin1(d.label));
     settings.setValue(p + "enabled", true);
+    settings.endGroup();
+    emit shortcutsChanged();
+}
+
+void ShortcutManager::clearKeyboard(int action)
+{
+    if (action < 0 || action >= KB_COUNT) {
+        return;
+    }
+    QSettings settings;
+    settings.beginGroup(SHORTCUTS_GROUP);
+    settings.setValue(QStringLiteral("kb%1_enabled").arg(action), false);
+    settings.endGroup();
+    emit shortcutsChanged();
+}
+
+void ShortcutManager::clearGamepad(int action)
+{
+    if (action < 0 || action >= PAD_COUNT) {
+        return;
+    }
+    QSettings settings;
+    settings.beginGroup(SHORTCUTS_GROUP);
+    settings.setValue(QStringLiteral("pad%1_mask").arg(action), 0);
     settings.endGroup();
     emit shortcutsChanged();
 }
