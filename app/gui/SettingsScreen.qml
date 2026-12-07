@@ -331,9 +331,23 @@ FocusScope {
 
     // Re-focus on every activation (the Loader transfers focus AFTER ctor).
     onActiveFocusChanged: {
-        if (activeFocus) {
+        if (activeFocus && !_refocusing) {
             Qt.callLater(function() { focusFirstControl(tabBar.currentIndex) })
         }
+    }
+
+    /*
+     * Focus handed back to a known control, not an activation. When the control that held it
+     * was destroyed meanwhile (the Shortcuts rows are rebuilt on every change), the page has no
+     * focus at all by the time its replacement takes it — which reads above as the page being
+     * activated, and sent the pad to the tab's first row a beat later.
+     */
+    property bool _refocusing: false
+    function _refocus(item) {
+        if (!item || !item.visible || !item.enabled) return
+        _refocusing = true
+        item.forceActiveFocus()
+        _refocusing = false
     }
 
     /*
@@ -579,7 +593,7 @@ FocusScope {
                     var f = settingsScreen._focusBeforePopup
                     settingsScreen._focusBeforePopup = null
                     if (f && settingsScreen.visible)
-                        Qt.callLater(function() { if (f.visible && f.enabled) f.forceActiveFocus() })
+                        Qt.callLater(function() { settingsScreen._refocus(f) })
                 }
             }
         }
@@ -6601,9 +6615,44 @@ FocusScope {
                 Connections {
                     target: ShortcutManager
                     function onShortcutsChanged() {
+                        /*
+                         * New models mean new rows: every button below is destroyed and made
+                         * again. The one holding the focus (Reset) or waiting to get it
+                         * back when the capture dialog closes (_focusBeforePopup, after Save)
+                         * went with them, and the pad was left with nothing to drive. So note
+                         * which button it was, and hand its place to the one that replaces it.
+                         */
+                        var held = shortcutsTab._slotOf(settingsScreen.Window.activeFocusItem)
+                        var pending = shortcutsTab._slotOf(settingsScreen._focusBeforePopup)
                         shortcutsTab.kbModel = ShortcutManager.keyboardModel()
                         shortcutsTab.padModel = ShortcutManager.gamepadModel()
+                        if (pending) {
+                            settingsScreen._focusBeforePopup = shortcutsTab._buttonFor(pending)
+                        }
+                        if (held) {
+                            settingsScreen._refocus(shortcutsTab._buttonFor(held))
+                        }
                     }
+                }
+
+                // Which row button an item is, as { pad, action, slot } — null for anything else.
+                function _slotOf(item) {
+                    return (item && item.shortcutSlot)
+                        ? { pad: item.padRow, action: item.rowAction, slot: item.shortcutSlot }
+                        : null
+                }
+                // The button now standing in that place. A disabled one cannot take the focus, so
+                // the row's Rebind does.
+                function _buttonFor(k) {
+                    var rep = k.pad ? padComboRepeater : kbComboRepeater
+                    for (var i = 0; i < rep.count; i++) {
+                        var d = rep.itemAt(i)
+                        if (d && d.rd.action === k.action) {
+                            var b = d.control(k.slot)
+                            return (b && b.enabled) ? b : d.control("rebind")
+                        }
+                    }
+                    return null
                 }
 
                 component KeyCap: Rectangle {
@@ -6630,6 +6679,11 @@ FocusScope {
                 component MiniButton: Button {
                     id: miniBtn
                     property string label: ""
+                    // Which button of which row this is, so the focus can find its successor
+                    // when the rows are rebuilt (onShortcutsChanged).
+                    property string shortcutSlot: ""
+                    property int rowAction: -1
+                    property bool padRow: false
                     signal triggered()
                     activeFocusOnTab: true
                     implicitHeight: settingsScreen._px(36)
@@ -6713,6 +6767,9 @@ FocusScope {
                                 property var rd: modelData
                                 // Where focus lands on entering the tab (focusFirstControl).
                                 readonly property Item firstControl: padRebindBtn
+                                function control(slot) {
+                                    return slot === "reset" ? padResetBtn : padRebindBtn
+                                }
                                 Label {
                                     anchors.left: parent.left; anchors.leftMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -6744,10 +6801,13 @@ FocusScope {
                                     Item { width: settingsScreen._px(8); height: 1 }
                                     MiniButton {
                                         id: padRebindBtn
+                                        shortcutSlot: "rebind"; rowAction: rd.action; padRow: true
                                         label: qsTr("Rebind")
                                         onTriggered: padCaptureDialog.openFor(rd.action, rd.name, rd.mask)
                                     }
                                     MiniButton {
+                                        id: padResetBtn
+                                        shortcutSlot: "reset"; rowAction: rd.action; padRow: true
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetGamepad(rd.action)
                                     }
@@ -6799,11 +6859,15 @@ FocusScope {
                             }
                         }
                         Repeater {
+                            id: kbComboRepeater
                             model: shortcutsTab.kbModel
                             delegate: Item {
                                 width: kbCol.width
                                 height: settingsScreen._px(56)
                                 property var rd: modelData
+                                function control(slot) {
+                                    return slot === "reset" ? kbResetBtn : kbRebindBtn
+                                }
                                 Label {
                                     anchors.left: parent.left; anchors.leftMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -6823,6 +6887,8 @@ FocusScope {
                                     }
                                     Item { width: settingsScreen._px(8); height: 1 }
                                     MiniButton {
+                                        id: kbRebindBtn
+                                        shortcutSlot: "rebind"; rowAction: rd.action
                                         label: qsTr("Rebind")
                                         onTriggered: {
                                             kbCaptureDialog.action = rd.action
@@ -6831,6 +6897,8 @@ FocusScope {
                                         }
                                     }
                                     MiniButton {
+                                        id: kbResetBtn
+                                        shortcutSlot: "reset"; rowAction: rd.action
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetKeyboard(rd.action)
                                     }
