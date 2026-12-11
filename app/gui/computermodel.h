@@ -13,18 +13,15 @@ class ComputerModel : public QAbstractListModel
     Q_OBJECT
 
     /*
-     * The range of a host card's opacity, in percent (6.0.0). Here, once, because three
-     * places need it and must agree: the setter clamps to it, data() applies the default to
-     * hosts that never set one, and the slider in StageBackgroundDialog is drawn from it.
-     *
-     * ⚠️ The floor is 70 — Marcello's call after trying it (18/09/2026); it was 60 at first.
-     * The reason for having a floor at all is the text, not the card. The card never
-     * disappears at any value — it keeps its border and its contents — but what the name and
-     * the fields are read against is the card's own SCRIM, and the opacity thins that too:
-     * the lower it goes, the more the moving waves behind cut across the host's name.
+     * How much a host's picture is darkened on Home, in percent (9.0.0, plan phase 1 — Marcello,
+     * 23/11/2026: the card's opacity of 6.0.0-8.8.x becomes this, there being no card any more).
+     * Here, once, because three places need it and must agree: the setter clamps to it, data()
+     * applies the default to hosts that never set one, and the slider in StageBackgroundDialog
+     * is drawn from it. 0 = the picture as it is (the side and top shades still there); the
+     * default 30 is the veil of docs/mockups/vetro/HomeCopertinaMockup.qml.
      */
-    Q_PROPERTY(int stageOpacityMin READ stageOpacityMin CONSTANT)
-    Q_PROPERTY(int stageOpacityDefault READ stageOpacityDefault CONSTANT)
+    Q_PROPERTY(int homeDimMax READ homeDimMax CONSTANT)
+    Q_PROPERTY(int homeDimDefault READ homeDimDefault CONSTANT)
 
     /*
      * Moves every time the rows change places (6.3.1). The list is sorted by name, so a host
@@ -44,7 +41,6 @@ class ComputerModel : public QAbstractListModel
         BusyRole,
         WakeableRole,
         StatusUnknownRole,
-        ServerSupportedRole,
         DetailsRole,
         AddressRole,
         GpuModelRole,
@@ -57,7 +53,7 @@ class ComputerModel : public QAbstractListModel
         ActiveProfileSlotRole,
         ActiveProfileNameRole,
         StageImageRole,
-        StageOpacityRole,
+        HomeDimRole,
         StreamTweakEnabledRole,
         AsleepRole,         // put to sleep by this client, not polled until Wake (6.2.0)
         PyroWaveTestRole,   // 0 no PyroWave · 1 PyroWave, host too old for the test · 2 testable (7.0.0)
@@ -67,12 +63,11 @@ class ComputerModel : public QAbstractListModel
 public:
     explicit ComputerModel(QObject* object = nullptr);
 
-    static constexpr int StageOpacityMin     = 70;
-    // Where every host starts — an existing one on its first 6.0.0 launch and a new one
-    // alike, because both arrive with stageOpacity 0 (Marcello, 18/09/2026: 88, then 85, then 90).
-    static constexpr int StageOpacityDefault = 90;
-    int stageOpacityMin() const     { return StageOpacityMin; }
-    int stageOpacityDefault() const { return StageOpacityDefault; }
+    static constexpr int HomeDimMax     = 60;
+    // 0 since 08/12/2026 (Marcello; was 30). Every host back to 0 the same day: see SER_HOMEDIM.
+    static constexpr int HomeDimDefault = 0;
+    int homeDimMax() const          { return HomeDimMax; }
+    int homeDimDefault() const      { return HomeDimDefault; }
     int layoutRevision() const      { return m_LayoutRevision; }
 
     // Must be called before any QAbstractListModel functions
@@ -152,6 +147,18 @@ public:
      * a game can take longer than 8 s to go (§98.5).
      */
     Q_INVOKABLE void checkGameAfterQuit(const QString& hostUuid, const QString& appName);
+    /*
+     * 9.0.0 (plan phase 4): a game's wallpaper and logo, into GameArtStore. Asks the host
+     * (GAMEART, StreamTweak 10.5.0) when the integration is on; "pending" is asked again after
+     * 4 s, up to three times. No usable answer → GameArtStore searches Steam by name, if the user
+     * allows it. A host held asleep is not asked, and nothing is recorded. By uuid (§80.2).
+     */
+    Q_INVOKABLE void requestGameArt(const QString& hostUuid, const QString& gameName);
+    /// The host's picture for the theme in force (the `stageImage` role), "" when it has none —
+    /// the host page's last fallback behind an entry with no wallpaper and no cover (9.0.0).
+    /// ⚠️ The role may also be "@game" (Home shows the Play again wallpaper, 08/12/2026): this
+    /// returns "" for it, so a caller that wants a file gets one or nothing.
+    Q_INVOKABLE QString hostStageImage(int computerIndex) const;
     Q_INVOKABLE void markUnlockSession(int computerIndex, bool begin);
 
     /**
@@ -208,16 +215,23 @@ public:
      */
     Q_INVOKABLE void refreshTailscale(int computerIndex);
 
-    /** Sets this host's stage picture (7.0.0: a picture only); an empty path clears it. */
-    Q_INVOKABLE void setHostStageBackground(int computerIndex, const QString& imagePath);
+    /**
+     * Options → Background with a row per theme (10/12/2026): what a theme's row shows — "" the
+     * colour, "@game" the Play again wallpaper, else a file — whichever theme is on screen; Light
+     * reads Dark's while the two are shared. The setter writes into the theme named, not the
+     * one in force; an empty path is the colour (no picture). Shared = Light follows Dark (no stored Light picture).
+     */
+    Q_INVOKABLE QString hostStageImageFor(int computerIndex, bool lightTheme) const;
+    Q_INVOKABLE void setHostStageBackgroundFor(int computerIndex, const QString& imagePath, bool lightTheme);
+    Q_INVOKABLE bool hostStageShared(int computerIndex) const;
+    Q_INVOKABLE void setHostStageShared(int computerIndex, bool shared);
 
 
     /**
-     * How opaque this host's card is on Home, in percent (6.0.0). Clamped to
-     * [StageOpacityMin, 100] — see the note on the property for why the floor is where it is.
-     * Stored on the host with the rest of its backdrop.
+     * How much this host's picture is darkened on Home, in percent (9.0.0). Clamped to
+     * [0, HomeDimMax]. Stored on the host with the rest of its backdrop.
      */
-    Q_INVOKABLE void setHostStageOpacity(int computerIndex, int percent);
+    Q_INVOKABLE void setHostHomeDim(int computerIndex, int percent);
 
     /**
      * Wake-on-LAN (8.1.0, issue #45): { reported, extra } as "AA:BB:CC:DD:EE:FF" strings, empty
@@ -322,7 +336,6 @@ public:
      * (10.1.0) that says who holds the bridge; see watchHueLights().
      */
     Q_INVOKABLE bool hueClientInstalled() const;
-    Q_INVOKABLE bool hueClientRunning() const;
     Q_INVOKABLE QString thisDeviceName() const;
     Q_INVOKABLE void hueTakeBack();
     Q_INVOKABLE bool hueAutoTakeBack(int computerIndex) const;
@@ -446,7 +459,9 @@ signals:
     void hueTakeBackDone(bool ok);
     // From the CAPS reply that starts every authorisation check: whether the host has the
     // host-section verbs ("host=1", StreamTweak 10.0.0) and its version ("ver=", "" before it).
-    void streamTweakCapsReceived(int computerIndex, bool hostSection, QString version);
+    // clockSkewSeconds (9.0.0, StreamTweak 10.5.0's "time="): the host's clock less this device's,
+    // 0 when the host does not say or the reply was too slow to judge.
+    void streamTweakCapsReceived(int computerIndex, bool hostSection, QString version, int clockSkewSeconds);
 
     void layoutRevisionChanged();
 
@@ -461,6 +476,7 @@ private:
     void bumpLayoutRevision();
     // One GAMEALIVE of checkGameAfterQuit(); asks again while the game is still closing (8.2.0).
     void askGameAliveAfterQuit(const QString& hostUuid, const QString& appName, int attempt);
+    void askGameArt(const QString& hostUuid, const QString& gameName, int attempt);
 
     // A Library Sync and restart in progress on a host (8.0.0), followed from here and not
     // from the section, so Home keeps saying "Restarting" after the section is left: for the

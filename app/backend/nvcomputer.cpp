@@ -1,6 +1,5 @@
 #include "nvcomputer.h"
 #include "nvapp.h"
-#include "settings/compatfetcher.h"
 #include "settings/playtime.h"
 
 #include <QUdpSocket>
@@ -34,7 +33,13 @@
 #define SER_STAGESEED_OLD "stageseed"
 #define SER_STAGEFROM_OLD "stagefrom"
 #define SER_STAGETO_OLD "stageto"
-#define SER_STAGEOPACITY "stageopacity"
+// 6.0.0-8.8.x wrote "stageopacity", the card's opacity on Home (70-100). 9.0.0 has no card and
+// does not write it; the host list is rewritten whole on every save (ComputerManager), so it is
+// gone after the first one, and a rollback to 8.8.x reads its default (90).
+// 9.0.0: how much Home's picture is darkened, 0-60 %. Absent = the default (ComputerModel).
+// ⚠️ "homedim2" since 08/12/2026: Marcello wanted every host back to the new default, 0 % — the
+// values saved under "homedim" are no longer read, and go with the next save of the host list.
+#define SER_HOMEDIM "homedim2"
 #define SER_STENABLED "streamtweakenabled"
 #define SER_HELDASLEEP "heldasleep"
 #define SER_WAKEMAC "wakemac"
@@ -71,8 +76,8 @@ NvComputer::NvComputer(QSettings& settings)
     // Absent until the Light theme gets a picture of its own: present-but-empty means "none".
     this->stageImageLightSet = settings.contains(SER_STAGEIMAGE_LIGHT);
     this->stageImagePathLight = settings.value(SER_STAGEIMAGE_LIGHT).toString();
-    // Absent on every host saved before 6.0.0: 0, which means "use the default".
-    this->stageOpacity   = settings.value(SER_STAGEOPACITY, 0).toInt();
+    // Absent on every host saved before 9.0.0: -1, which means "use the default".
+    this->homeDim        = settings.value(SER_HOMEDIM, -1).toInt();
     this->heldAsleep     = settings.value(SER_HELDASLEEP, false).toBool();
 
     // ⚠️ Absence of the key is NOT the same as false, and reading it as false would be a
@@ -154,7 +159,6 @@ NvComputer::NvComputer(QSettings& settings)
     this->serverCodecModeSupport = 0;
     this->pendingQuit = false;
     this->gpuModel = nullptr;
-    this->isSupportedServerVersion = true;
     this->externalPort = this->remoteAddress.port();
     this->activeHttpsPort = 0;
 }
@@ -207,7 +211,9 @@ void NvComputer::serialize(QSettings& settings, bool serializeApps) const
     settings.remove(SER_STAGESEED_OLD);
     settings.remove(SER_STAGEFROM_OLD);
     settings.remove(SER_STAGETO_OLD);
-    settings.setValue(SER_STAGEOPACITY, stageOpacity);
+    if (homeDim >= 0) {
+        settings.setValue(SER_HOMEDIM, homeDim);
+    }
     settings.setValue(SER_STENABLED, streamTweakEnabled);
     settings.setValue(SER_HELDASLEEP, heldAsleep);
 
@@ -242,7 +248,7 @@ bool NvComputer::isEqualSerialized(const NvComputer &that) const
            this->stageImagePath == that.stageImagePath &&
            this->stageImagePathLight == that.stageImagePathLight &&
            this->stageImageLightSet == that.stageImageLightSet &&
-           this->stageOpacity == that.stageOpacity &&
+           this->homeDim == that.homeDim &&
            this->streamTweakEnabled == that.streamTweakEnabled &&
            this->heldAsleep == that.heldAsleep &&
            this->appList == that.appList;
@@ -250,17 +256,16 @@ bool NvComputer::isEqualSerialized(const NvComputer &that) const
 
 void NvComputer::sortAppList()
 {
-    // ⚠️ appSortOrder() lives in nvapp.h because AppModel::updateAppList() inserts against
-    // the same order and asserts that the two agree. Change one and the other must follow —
-    // which is precisely why it is no longer written out twice.
+    // A stable order for the host's own copy of the list (Home, the unlock flow). The host page
+    // orders each section itself since 9.0.0 (AppModel::sortVisibleApps), so this no longer
+    // has to agree with it: there are no pins in it any more.
     //
     // Read once for the whole sort rather than per comparison: the name comes off disk, and a
     // comparator is called O(n log n) times.
     const QString lastPlayed = PlaytimeManager::get()->lastPlayedOn(uuid).name;
-    const QSet<QString> pinned = PlaytimeManager::get()->pinnedOn(uuid);
 
-    std::stable_sort(appList.begin(), appList.end(), [&lastPlayed, &pinned](const NvApp& a, const NvApp& b) {
-        int oa = appSortOrder(a.name, lastPlayed, pinned), ob = appSortOrder(b.name, lastPlayed, pinned);
+    std::stable_sort(appList.begin(), appList.end(), [&lastPlayed](const NvApp& a, const NvApp& b) {
+        int oa = appSortOrder(a.name, lastPlayed), ob = appSortOrder(b.name, lastPlayed);
         if (oa != ob) return oa < ob;
         return a.name.toLower() < b.name.toLower();
     });
@@ -385,7 +390,6 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->activeAddress = http.address();
     this->state = NvComputer::CS_ONLINE;
     this->pendingQuit = false;
-    this->isSupportedServerVersion = CompatFetcher::isGfeVersionSupported(this->gfeVersion);
 }
 
 bool NvComputer::wake() const
@@ -802,7 +806,6 @@ bool NvComputer::update(const NvComputer& that)
     ASSIGN_IF_CHANGED(state);
     ASSIGN_IF_CHANGED(gfeVersion);
     ASSIGN_IF_CHANGED(appVersion);
-    ASSIGN_IF_CHANGED(isSupportedServerVersion);
     ASSIGN_IF_CHANGED(isNvidiaServerSoftware);
     ASSIGN_IF_CHANGED(maxLumaPixelsHEVC);
     ASSIGN_IF_CHANGED(gpuModel);

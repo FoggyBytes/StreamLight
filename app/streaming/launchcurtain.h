@@ -50,7 +50,7 @@ public:
     bool         stalled()  const { return m_Stalled; }
 
     /** The launch is starting. Called once, before anything else. */
-    void begin(const QString& gameName);
+    void begin(const QString& gameName, const QString& hostName = QString());
 
     /**
      * The box art, which only QML knows: it comes from the app model, and NvApp itself
@@ -104,6 +104,8 @@ private:
     qint64 nowMs() const;
 
     void ensureLaunchSteps();
+    QString connectingTitle() const;
+    QString startingTitle() const;
     void advanceTo(int stage);
 
     QList<Step>  m_Steps;
@@ -122,6 +124,7 @@ private:
 
     bool     m_Active = false;
     QString  m_GameName;
+    QString  m_HostName;
     QString  m_Title;
     QString  m_Detail;
     QString  m_Warning;

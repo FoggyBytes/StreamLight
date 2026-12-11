@@ -15,11 +15,12 @@ class QWindow;
  *
  * <p>Three ways in, on purpose. A pad press is synthesised by SdlGamepadKeyNavigation, which
  * knows after delivering it whether a control used it, and calls noteKey() with the answer —
- * so pushing past the end of a list is silent, as on a console. A real keyboard press is only
- * OBSERVED, by the event filter here, and cannot know that: re-sending the event to find out
- * would strip its spontaneous() flag, which SdlGamepadKeyNavigation's Steam echo filter and
- * InputHints both rely on to tell the keyboard from the pad. The filter is installed before
- * theirs (main.cpp), so it runs after them and never hears an echo they have swallowed.
+ * so pushing past the end of a list is silent, as on a console. A real keyboard press is
+ * delivered by the event filter here itself (9.0.0, G2 D9 of docs/grammatica-ui.md), and judged
+ * the same way: the window gets the very event object Qt was delivering — re-sending a COPY would
+ * strip its spontaneous() flag, which SdlGamepadKeyNavigation's Steam echo filter and InputHints
+ * both rely on to tell the keyboard from the pad. The filter is installed before theirs
+ * (main.cpp), so it runs after them and never hears an echo they have swallowed.
  * A mouse click (7.0.3) is judged on its release: see soundForClick(). Never a hover.</p>
  *
  * <p>Played through XAudio2, which mixes: a held D-pad repeats every ~100 ms and must not cut
@@ -49,8 +50,15 @@ class UiSound : public QObject
     /** The same row's volume, 0–100 (7.0.3). 100 by default; saved and applied at once. */
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
 
+    /**
+     * G2 D8 (docs/grammatica-ui.md): set by the launch and quit curtains while they are up. Every
+     * sound is held back then, except Launch itself. Not stored.
+     */
+    Q_PROPERTY(bool hushed READ hushed WRITE setHushed NOTIFY hushedChanged)
+
 public:
-    enum Kind { Move, Confirm, Back };
+    // Launch (9.0.0, G2 D6/D13): «Scatto», played when a stream is started.
+    enum Kind { Move, Confirm, Back, Launch };
     Q_ENUM(Kind)
 
     static UiSound* get(QQmlEngine* engine = nullptr);
@@ -60,6 +68,9 @@ public:
 
     int volume() const { return m_Volume; }
     void setVolume(int volume);
+
+    bool hushed() const { return m_Hushed; }
+    void setHushed(bool on) { if (on == m_Hushed) return; m_Hushed = on; emit hushedChanged(); }
 
     /**
      * For a sound QML asks for itself — a launch started by a click as well as by A. A second
@@ -90,6 +101,7 @@ public:
 signals:
     void enabledChanged();
     void volumeChanged();
+    void hushedChanged();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -112,5 +124,6 @@ private:
     bool          m_Streaming = false;
     bool          m_ScreenOff = false;
     QElapsedTimer m_Clock;
-    qint64        m_LastMs[3] = { -100000, -100000, -100000 };
+    bool          m_Hushed = false;
+    qint64        m_LastMs[4] = { -100000, -100000, -100000, -100000 };
 };

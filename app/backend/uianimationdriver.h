@@ -1,7 +1,10 @@
 #pragma once
 
 #include <QAnimationDriver>
+#include <QPointer>
 #include <QTimer>
+
+class QQuickWindow;
 
 /**
  * The interface at the display's refresh rate (8.0.0) — Settings → Interface → "Unlock frame rate".
@@ -39,6 +42,11 @@ protected:
 private:
     explicit UiAnimationDriver(QObject* parent = nullptr);
     void retime();
+    void step();
+    void hookWindow();
 
-    QTimer m_Timer;
+    QTimer m_Timer;                       // the watchdog: steps when no frame came in time
+    QPointer<QQuickWindow> m_Window;
+    QMetaObject::Connection m_Swapped;
+    bool m_Running = false;
 };

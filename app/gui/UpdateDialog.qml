@@ -7,19 +7,17 @@ import QtQuick.Layouts 1.3
 // scan → classified list → scope choice → install → reboot. State is fed in live by
 // HomeScreen (which polls the host); this is just the view + the scope/confirm controls.
 //
+// S18 (Marcello, 03/12/2026, variant B «Per gruppo» of docs/mockups/serie/aggiorna): on the app's
+// dialog (NavigableDialog) with the status bar; «Update FOGGY»; the updates under one heading per
+// kind, one line each; icons from Windows' icon font instead of emoji; wide for the list, as before
+// (names are never cut: a long one wraps), and as narrow as its content in the other phases (it
+// used to stretch across the window for one line).
+//
 // "Hide" backgrounds the dialog (the host keeps working; a status-bar chip stays and RB
 // reopens it). "Cancel"/"Close" clears the job. There is deliberately NO cancel once the
 // install has started — aborting Windows Update mid-way is what corrupts it.
-Popup {
-    id: pop
-
-    // 7.0.0: the shared spring in and quick out (PopEnter/PopExit), off with Reduce animations.
-    enter: PopEnter {}
-    exit: PopExit {}
-
-    // Shared dialog measurements — see Theme.uiScale.
-    readonly property real _u: Theme.uiScale
-    function _px(n) { return Math.round(n * _u) }
+NavigableDialog {
+    id: dlg
 
     // ── Live state (bound from HomeScreen's update job) ───────────────────────
     property string hostName: ""
@@ -38,156 +36,185 @@ Popup {
     readonly property bool _working: phase === "DOWNLOADING" || phase === "INSTALLING" || phase === "REBOOTING"
     readonly property bool _terminal: phase === "DONE" || phase === "NO_UPDATES" || phase === "ERROR"
 
-    // Keep the gamepad/keyboard cursor inside the dialog: focus the control that is
-    // actually visible for the current phase. Without this the modal popup never grabs
-    // focus and the pad keeps moving the host cards behind it. Deferred via callLater so
-    // the per-phase `visible` bindings have settled before we focus.
-    function _focusForPhase() {
-        if (_working)       hideBtn.forceActiveFocus()
-        else if (_picking)  scopeSel.forceActiveFocus()
-        else                cancelBtn.forceActiveFocus()   // CHECKING + terminal (Cancel/Close)
-    }
-    onPhaseChanged: Qt.callLater(_focusForPhase)
+    // The buttons per phase. Install has the Apply role (it does not close: the dialog follows the
+    // job); the one way out is Cancel / Hide / Close, all three the reject role, told apart below.
+    standardButtons: _picking ? (Dialog.Apply | Dialog.Cancel)
+                   : _terminal ? Dialog.Close
+                   : Dialog.Cancel
+    acceptText: qsTr("Install")
+    rejectText: _working ? qsTr("Hide") : ""
+    holdOnOutsideClick: true
+    Component.onCompleted: if (footer) footer.buttonLayout = DialogButtonBox.MacLayout
 
-    modal: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
-    focus: true
-    anchors.centerIn: Overlay.overlay
-    closePolicy: Popup.CloseOnEscape
-    padding: pop._px(28)
-    implicitWidth: Math.min(pop._px(1040), (Overlay.overlay ? Overlay.overlay.width : pop._px(1040)) - pop._px(96))
+    onApplied: install(scopeSel.currentIndex === 1 ? "ALL" : "SEC")
+    // B and the button alike: while it works the job goes on behind (Hide); otherwise it is over.
+    onRejected: { if (_working) hideRequested(); else dismissed() }
+    onButtonsUp: if (_picking) scopeSel.forceActiveFocus()
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: pop._px(12)
+    // Keep the gamepad/keyboard cursor inside the dialog: the selector while choosing, otherwise
+    // the one button. A beat after the phase changes: the button box rebuilds, and the old buttons,
+    // deleted later, hand the focus to the box as they go.
+    Timer {
+        id: _focusForPhase
+        interval: 120
+        onTriggered: {
+            if (dlg._picking) { scopeSel.forceActiveFocus(); return }
+            var b = dlg.footer ? dlg.footer.standardButton(dlg._terminal ? Dialog.Close : Dialog.Cancel) : null
+            if (b) b.forceActiveFocus(Qt.TabFocus)
+        }
     }
+    onPhaseChanged: _focusForPhase.restart()
+    onOpened: _focusForPhase.restart()
+
+    // Windows' icon font, as the dock's badges (Segoe Fluent Icons on 11, MDL2 Assets on 10).
+    readonly property string _iconFamily: Qt.fontFamilies().indexOf("Segoe Fluent Icons") >= 0
+                                          ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
 
     function _fmtSize(mb) {
         if (mb <= 0) return ""
         return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB"
     }
-    function _n(key) { return (pop.counts && pop.counts[key] !== undefined) ? pop.counts[key] : 0 }
+    readonly property var _groups: [
+        { k: "security", title: qsTr("Security"),        glyph: "" },   // Lock
+        { k: "defender", title: qsTr("Defender"),        glyph: "" },   // Shield
+        { k: "optional", title: qsTr("Optional"),        glyph: "" },   // Settings
+        { k: "upgrade",  title: qsTr("Run on the host"), glyph: "" }    // Up
+    ]
+    function _of(k) {
+        var out = []
+        for (var i = 0; i < updates.length; ++i) {
+            var c = updates[i].category
+            if (c === k || (k === "security" && c !== "defender" && c !== "optional" && c !== "upgrade"))
+                out.push(updates[i])
+        }
+        return out
+    }
 
-    contentItem: ColumnLayout {
-        spacing: pop._px(18)
+    ColumnLayout {
+        spacing: dlg._px(16)
 
-        // Eyebrow
         Label {
             // Plain text: a name from the host, never markup (8.5.0, security review).
             textFormat: Text.PlainText
-            text: qsTr("WINDOWS UPDATE") + (pop.hostName.length ? "  ·  " + pop.hostName : "")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall); font.bold: true; font.letterSpacing: 1.6
-            color: Theme.text3
+            text: dlg.hostName.length > 0 ? qsTr("Update %1").arg(dlg.hostName) : qsTr("Update the host")
+            font.family: Theme.family; font.pixelSize: Theme.pxH2; font.weight: Font.DemiBold
+            color: Theme.text
             Layout.alignment: Qt.AlignHCenter
         }
 
         // ── Checking ──────────────────────────────────────────────────────────
-        ColumnLayout {
-            visible: pop.phase === "CHECKING"
+        Row {
+            visible: dlg.phase === "CHECKING"
+            spacing: dlg._px(10)
             Layout.alignment: Qt.AlignHCenter
-            spacing: pop._px(14)
-            // A block above the line rather than beside a word, so bodySize does not
-            // apply - but the size still has to follow the dialog, which at a flat 48
-            // it did not while everything around it scaled.
             Spinner {
-                running: pop.phase === "CHECKING"
-                implicitWidth: pop._px(48); implicitHeight: implicitWidth
-                Layout.alignment: Qt.AlignHCenter
+                width: dlg._px(22); height: dlg._px(22)
+                running: dlg.phase === "CHECKING"
+                anchors.verticalCenter: parent.verticalCenter
             }
             Label {
-                text: qsTr("Checking for updates on the host…")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); color: Theme.text
-                Layout.alignment: Qt.AlignHCenter
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("Looking for updates on %1…").arg(dlg.hostName)
+                font.family: Theme.family; font.pixelSize: Theme.pxBody; color: Theme.text2
             }
         }
 
-        // ── Classified list + scope choice ────────────────────────────────────
+        // ── The updates found, by kind, and the scope ─────────────────────────
         ColumnLayout {
-            visible: pop._picking
-            Layout.fillWidth: true
-            spacing: pop._px(14)
+            visible: dlg._picking
+            // Wide, as before (Marcello, 03/12/2026): narrower, the updates' names were cut.
+            Layout.preferredWidth: Math.min(dlg._px(1040), (Overlay.overlay ? Overlay.overlay.width : dlg._px(1040)) - dlg._px(96) - 2 * dlg.padding)
+            spacing: dlg._px(12)
 
-            // Category summary chips
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: pop._px(18)
-                Repeater {
-                    model: [
-                        { k: "security", icon: "🔒", label: qsTr("Security & critical") },
-                        { k: "defender", icon: "🛡️", label: qsTr("Defender") },
-                        { k: "optional", icon: "⚙️", label: qsTr("Optional") }
-                    ]
-                    delegate: Label {
-                        text: modelData.icon + " " + pop._n(modelData.k) + "  " + modelData.label
-                        font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
-                        color: pop._n(modelData.k) > 0 ? Theme.text : Theme.text3
-                    }
-                }
-            }
-
-            // Scrollable list of updates (upgrades shown separately, non-selectable)
-            ScrollView {
+            // The list in an Item of its own, so the scroll bar can stand beside it without being
+            // placed by the ColumnLayout (anchors on a layout's child are undefined behaviour).
+            Item {
+                id: listBox
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(pop._px(220), updatesCol.implicitHeight)
+                Layout.preferredHeight: Math.min(Math.round(420 * Theme.k), groupsCol.implicitHeight)
+            Flickable {
+                id: listFlick
+                anchors.fill: parent
+                contentHeight: groupsCol.implicitHeight
                 clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ColumnLayout {
-                    id: updatesCol
-                    width: pop.width - 2 * pop.padding - pop._px(20)
-                    spacing: pop._px(6)
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ThemedScrollBar {
+                    parent: listBox
+                    anchors.left: parent.right
+                    anchors.leftMargin: dlg._px(6)
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                }
+
+                Column {
+                    id: groupsCol
+                    width: listFlick.width
+                    spacing: dlg._px(12)
                     Repeater {
-                        model: pop.updates
-                        delegate: Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: row.implicitHeight + pop._px(20)
-                            radius: pop._px(6)
-                            color: modelData.category === "upgrade" ? Qt.rgba(Theme.warning.r, Theme.warning.g, Theme.warning.b, 0.10) : Theme.cardHigh
-                            border.color: modelData.category === "upgrade" ? Qt.rgba(Theme.warning.r, Theme.warning.g, Theme.warning.b, 0.35) : Theme.line
-                            border.width: 1
-                            RowLayout {
-                                id: row
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: pop._px(10)
-                                Label {
-                                    Layout.alignment: Qt.AlignTop
-                                    text: modelData.category === "upgrade" ? "⬆️"
-                                        : modelData.category === "defender" ? "🛡️"
-                                        : modelData.category === "optional" ? "⚙️" : "🔒"
-                                    font.pixelSize: pop._px(Theme.fontSmall)
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: pop._px(2)
-                                    // Full title — wraps instead of truncating.
+                        model: dlg._groups
+                        delegate: Column {
+                            id: grp
+                            readonly property var items: dlg._of(modelData.k)
+                            readonly property bool upgrade: modelData.k === "upgrade"
+                            visible: items.length > 0
+                            width: groupsCol.width
+                            spacing: dlg._px(6)
+                            Label {
+                                text: modelData.title.toUpperCase() + " · " + grp.items.length
+                                font.family: Theme.family; font.pixelSize: Theme.pxCaption
+                                font.bold: true; font.letterSpacing: 1.4 * dlg._u
+                                color: grp.upgrade ? Theme.warning : Theme.text3
+                            }
+                            Repeater {
+                                model: grp.items
+                                delegate: Rectangle {
+                                    width: grp.width
+                                    implicitHeight: lines.implicitHeight + dlg._px(16)
+                                    radius: dlg._px(8)
+                                    // A wash; the version of Windows that only the host can install in amber.
+                                    color: grp.upgrade ? Qt.rgba(Theme.warning.r, Theme.warning.g, Theme.warning.b, 0.10)
+                                                       : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.06)
                                     Label {
-                                        // Plain text: a name from the host, never markup (8.5.0, security review).
-                                        textFormat: Text.PlainText
-                                        text: modelData.title
-                                        font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
-                                        color: modelData.category === "upgrade" ? Qt.lighter(Theme.warning, 1.35) : Theme.text
-                                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                                        id: icon
+                                        x: dlg._px(14); y: dlg._px(9)
+                                        text: modelData.category === "upgrade" ? ""
+                                            : modelData.category === "defender" ? ""
+                                            : modelData.category === "optional" ? "" : ""
+                                        font.family: dlg._iconFamily
+                                        font.pixelSize: Math.round(16 * Theme.k)
+                                        color: grp.upgrade ? Theme.warning : Theme.text2
                                     }
-                                    // KB number · download size, below the title. The size
-                                    // is hidden for Defender/definition updates: WUA reports
-                                    // the full-base worst case there (often >1 GB), which
-                                    // wildly over-states the small delta that actually downloads.
-                                    Label {
-                                        text: {
-                                            var kb = (modelData.kb && modelData.kb.length) ? modelData.kb : ""
-                                            var sz = modelData.category === "defender" ? "" : pop._fmtSize(modelData.sizeMb)
-                                            return (kb && sz) ? (kb + "  ·  " + sz) : (kb || sz)
+                                    Column {
+                                        id: lines
+                                        x: dlg._px(44); y: dlg._px(8)
+                                        width: parent.width - x - dlg._px(14)
+                                        spacing: dlg._px(2)
+                                        Label {
+                                            width: parent.width
+                                            // Plain text: a name from the host, never markup (8.5.0, security review).
+                                            textFormat: Text.PlainText
+                                            text: modelData.title
+                                            // Never cut (03/12/2026): a name too long for the line wraps.
+                                            wrapMode: Text.Wrap
+                                            font.family: Theme.family; font.pixelSize: Theme.pxSmall
+                                            color: grp.upgrade ? Theme.warning : Theme.text
                                         }
-                                        visible: text.length > 0
-                                        font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); color: Theme.text2
-                                    }
-                                    Label {
-                                        visible: modelData.category === "upgrade"
-                                        text: qsTr("Feature update — not installed remotely. Run it on the host.")
-                                        font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); color: Theme.warning
-                                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                                        // KB number · download size. The size is hidden for Defender/definition
+                                        // updates: WUA reports the full-base worst case there (often >1 GB), which
+                                        // wildly over-states the small delta that actually downloads.
+                                        Label {
+                                            text: {
+                                                var parts = []
+                                                if (modelData.kb && modelData.kb.length) parts.push(modelData.kb)
+                                                var sz = modelData.category === "defender" ? "" : dlg._fmtSize(modelData.sizeMb)
+                                                if (sz) parts.push(sz)
+                                                if (grp.upgrade) parts.push(qsTr("run it on the host"))
+                                                return parts.join(" · ")
+                                            }
+                                            visible: text.length > 0
+                                            font.family: Theme.family; font.pixelSize: Theme.pxCaption; color: Theme.text3
+                                        }
                                     }
                                 }
                             }
@@ -196,9 +223,11 @@ Popup {
                 }
             }
 
+            }
+
             Label {
-                text: qsTr("The host restarts automatically if required.")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); color: Theme.text2
+                text: qsTr("The host restarts by itself if an update needs it")
+                font.family: Theme.family; font.pixelSize: Theme.pxCaption; color: Theme.text2
                 Layout.alignment: Qt.AlignHCenter
             }
 
@@ -207,18 +236,23 @@ Popup {
                 Layout.alignment: Qt.AlignHCenter
                 labels: [qsTr("Security + Defender"), qsTr("All updates")]
                 currentIndex: 0
-                Keys.onDownPressed: function(event) { installBtn.forceActiveFocus(); event.accepted = true }
+                Keys.onDownPressed: function(event) {
+                    var b = dlg.footer ? dlg.footer.standardButton(Dialog.Apply) : null
+                    if (b) b.forceActiveFocus(Qt.TabFocus)
+                    event.accepted = true
+                }
             }
         }
 
         // ── Working (download / install / reboot) ─────────────────────────────
         ColumnLayout {
-            visible: pop._working
-            Layout.fillWidth: true
-            spacing: pop._px(12)
+            visible: dlg._working
+            Layout.preferredWidth: Math.round(520 * Theme.k)
+            spacing: dlg._px(12)
             Label {
-                text: pop.message
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); color: Theme.text
+                textFormat: Text.PlainText
+                text: dlg.message
+                font.family: Theme.family; font.pixelSize: Theme.pxBody; color: Theme.text
                 Layout.alignment: Qt.AlignHCenter
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
@@ -244,73 +278,46 @@ Popup {
 
         // ── Terminal (done / none / error) ────────────────────────────────────
         ColumnLayout {
-            visible: pop._terminal
-            Layout.fillWidth: true
-            spacing: pop._px(8)
-            // A finished job draws its check (7.0.0) instead of printing one.
-            SuccessTick {
+            visible: dlg._terminal
+            Layout.preferredWidth: Math.round(520 * Theme.k)
+            spacing: dlg._px(8)
+            Row {
+                spacing: dlg._px(10)
                 Layout.alignment: Qt.AlignHCenter
-                size: pop._px(30)
-                visible: pop._terminal && pop.phase !== "ERROR"
-                onVisibleChanged: if (visible) play()
+                Item {
+                    width: dlg._px(26); height: dlg._px(26)
+                    anchors.verticalCenter: parent.verticalCenter
+                    // A finished job draws its check (7.0.0) instead of printing one.
+                    SuccessTick {
+                        anchors.centerIn: parent
+                        size: dlg._px(18)
+                        visible: dlg._terminal && dlg.phase !== "ERROR"
+                        onVisibleChanged: if (visible) play()
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        visible: dlg.phase === "ERROR"
+                        text: "✗"
+                        font.family: Theme.family; font.pixelSize: Theme.pxBody
+                        color: Theme.danger
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: dlg.message
+                    font.family: Theme.family; font.pixelSize: Theme.pxBody
+                    color: dlg.phase === "ERROR" ? Theme.danger : Theme.text
+                }
             }
             Label {
-                text: (pop.phase === "DONE" || pop.phase === "NO_UPDATES") ? pop.message
-                    : "⚠ " + pop.message
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody)
-                color: pop.phase === "ERROR" ? Theme.danger : Theme.inkText
-                Layout.alignment: Qt.AlignHCenter
-                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-            Label {
-                visible: pop.phase === "ERROR" && pop.errorText.length > 0
-                text: pop.errorText
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); color: Theme.text2
+                visible: dlg.phase === "ERROR" && dlg.errorText.length > 0
+                textFormat: Text.PlainText
+                text: dlg.errorText
+                font.family: Theme.family; font.pixelSize: Theme.pxCaption; color: Theme.text2
                 Layout.alignment: Qt.AlignHCenter
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
         }
-
-        // ── Footer buttons (depend on phase) ──────────────────────────────────
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(4)
-            spacing: pop._px(14)
-
-            // Install (only while picking)
-            DialogButton {
-                id: installBtn
-                visible: pop._picking
-                text: qsTr("Install")
-                affirmative: true
-                onActivated: pop.install(scopeSel.currentIndex === 1 ? "ALL" : "SEC")
-                Keys.onRightPressed: cancelBtn.forceActiveFocus()
-                Keys.onUpPressed:    scopeSel.forceActiveFocus()
-            }
-            // Hide (while working)
-            DialogButton {
-                id: hideBtn
-                visible: pop._working
-                text: qsTr("Hide")
-                affirmative: true
-                onActivated: pop.hideRequested()
-            }
-            // Cancel (picking/checking) or Close (terminal)
-            DialogButton {
-                id: cancelBtn
-                visible: !pop._working
-                text: pop._terminal ? qsTr("Close") : qsTr("Cancel")
-                affirmative: pop._terminal
-                onActivated: pop.dismissed()
-                Keys.onLeftPressed: if (pop._picking) installBtn.forceActiveFocus()
-                Keys.onUpPressed:   if (pop._picking) scopeSel.forceActiveFocus()
-            }
-        }
-    }
-
-    onOpened: Qt.callLater(_focusForPhase)
-    onClosed: {
-        if (typeof stackView !== "undefined" && stackView)
-            stackView.forceActiveFocus()
     }
 }

@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQmlContext>
 #include <QIcon>
 #include <QQuickStyle>
@@ -50,10 +51,12 @@
 #include "path.h"
 #include "logfile.h"
 #include "backend/logsandcache.h"
+#include "backend/gameart.h"
 #include "backend/steamartwork.h"
 #include "backend/signinlaunch.h"
 #include "backend/tvlink.h"
 #include "backend/pyrowavetest.h"
+#include "backend/devgrab.h"
 #include "storereset.h"
 #include "utils.h"
 #include "gui/computermodel.h"
@@ -1220,6 +1223,11 @@ int main(int argc, char *argv[])
                                            [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
                                                return LogsAndCache::get(qmlEngine);
                                            });
+    qmlRegisterSingletonType<GameArtStore>("GameArt", 1, 0,
+                                           "GameArt",
+                                           [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
+                                               return GameArtStore::get(qmlEngine);
+                                           });
     qmlRegisterSingletonType<SteamArtwork>("SteamArtwork", 1, 0,
                                            "SteamArtwork",
                                            [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
@@ -1281,6 +1289,12 @@ int main(int argc, char *argv[])
         // 8.4.0: not on Windows' fallback display — the window would freeze when the TV comes up.
         if (app.arguments().contains(QString::fromLatin1(SignInLaunch::argument())))
             SignInLaunch::waitForDisplay();
+        // 9.0.0, phase 7, development: STREAMLIGHT_CURTAIN_PREVIEW=launch|slow|quit|pin[;<game>[;<picture>]]
+        // opens the launch / quit curtain or the PIN pad on their own, with no stream (gui/CurtainPreview.qml).
+        if (qEnvironmentVariableIsSet("STREAMLIGHT_CURTAIN_PREVIEW")) {
+            initialView = "qrc:/gui/CurtainPreview.qml";
+            engine.rootContext()->setContextProperty("curtainPreview", qEnvironmentVariable("STREAMLIGHT_CURTAIN_PREVIEW"));
+        }
         break;
     case GlobalCommandLineParser::StreamRequested:
         {
@@ -1341,6 +1355,10 @@ int main(int argc, char *argv[])
         if (engine.rootObjects().isEmpty())
             return -1;
 
+        // 9.0.0, development: STREAMLIGHT_GRAB=<file.png> saves a true-colour picture of the
+        // window (backend/devgrab.h).
+        DevGrab::grabIfAsked(qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
+
         // 8.5.0: a screen that comes, goes or replaces the window's — see refitWindowToScreen().
         // Once things have settled: Windows moves the window and changes modes for a moment.
         for (QObject* obj : engine.rootObjects()) {
@@ -1377,6 +1395,34 @@ int main(int argc, char *argv[])
     }
 
     int err = app.exec();
+    // S54 (10/12/2026): Qt 6.12 crashed tearing the window down at nearly every exit, in two
+    // ways — an item that still had the focus reached the window's delivery agent after it was
+    // gone (Qt6Quick, QQuickDeliveryAgentPrivate::clearFocusInScope), and an Overlay.* attachment
+    // reached the Overlay after it was gone (Qt6Core, QMetaObject::disconnect — the crash of
+    // the SER9 on 04/12). Both are about the order ~QQuickWindow destroys things in, so the
+    // pages go first, while the window and its Overlay are whole: the focus taken from every
+    // item, then the pages the StackView holds destroyed. Measured: a dump at every exit
+    // before, none in eight starts and exits after (docs/piano-revisione-ui-in-serie.md, S54).
+    for (QObject* root : engine.rootObjects()) {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        if (window == nullptr) {
+            continue;
+        }
+        const QList<QQuickItem*> items = window->findChildren<QQuickItem*>()
+                                       + window->contentItem()->findChildren<QQuickItem*>();
+        for (QQuickItem* item : items) {
+            if (item->hasFocus()) {
+                item->setFocus(false);
+            }
+        }
+        if (QQuickItem* pages = window->findChild<QQuickItem*>(QStringLiteral("pageStack"))) {
+            for (QQuickItem* page : pages->childItems()) {
+                if (page->parent() == pages) {
+                    delete page;
+                }
+            }
+        }
+    }
 
     // Give worker tasks time to properly exit. Fixes PendingQuitTask
     // sometimes freezing and blocking process exit.

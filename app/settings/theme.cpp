@@ -10,6 +10,10 @@
 
 #include <cmath>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace
 {
     // "Ion" — the cyan, and the default since 5.0.0.
@@ -35,9 +39,15 @@ namespace
     const char* SER_FORCED = "theme/forced";
     const char* SER_FORCEDUNTIL = "theme/forceduntil";
     const char* SER_REDUCE = "theme/reduceanimations";
-    const char* SER_UNLOCKFPS = "theme/unlockframerate";
+    const char* SER_REDUCE_TRANSPARENCY = "theme/reducetransparency";
+    // Empty = the theme's accent.
+    const char* SER_HOME_COLOR = "theme/homecolor";
+    const char* SER_HOME_COLOR_LIGHT = "theme/homecolorlight";
+    // 9.0.0 (01/12/2026, Marcello: «ottimizzare al massimo per refresh alti»): on by default, read
+    // from a key of its own so a "off" saved by 8.x — written on every save, chosen or not — does not
+    // keep it at 60. The switch in Settings still turns it off.
+    const char* SER_UNLOCKFPS = "theme/unlockframerate2";
     const char* SER_STARTUP = "theme/startupanimation";
-    const char* SER_HOSTCOVERS = "theme/hostpagecovers";
     const char* SER_MODE = "theme/mode";
     const char* SER_SCALE = "theme/scalepercent";
     const char* SER_LIBRARY_GRID = "theme/librarygrid";
@@ -102,23 +112,40 @@ Theme::Theme(QObject* parent)
     if (!m_AccentLight.isValid()) {
         m_AccentLight = m_AccentDark;
     }
+    // G3 D5: Windows decides until the user chooses in Settings.
+    m_ReduceAnimationsSet = settings.contains(SER_REDUCE);
     m_ReduceAnimations = settings.value(SER_REDUCE, false).toBool();
-    m_UnlockFrameRate = settings.value(SER_UNLOCKFPS, false).toBool();
+#ifdef Q_OS_WIN
+    BOOL animations = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0)) {
+        m_SystemReducesAnimations = !animations;
+    }
+#endif
+    // ⚠️ Always off since 26/11/2026 (plan §10.3.8): the row is gone from Settings. It was born for
+    // the blurred glass, and the panels are flat tints again as in 8.8.4 (which had no such
+    // option); a value saved during 9.0.0's development is not read, or it would stay stuck on.
+    settings.remove(SER_REDUCE_TRANSPARENCY);
+    // Picture by default: a host that had a picture on its card keeps it, now behind the Home.
+    m_HomeColorDark = QColor(settings.value(SER_HOME_COLOR).toString());
+    m_HomeColorLight = QColor(settings.value(SER_HOME_COLOR_LIGHT).toString());
+    m_UnlockFrameRate = settings.value(SER_UNLOCKFPS, true).toBool();
+    settings.remove("theme/unlockframerate");      // 8.x's key, replaced above
     // Here rather than in main(): Theme is built by the QML engine when the first page asks for
     // it, before any animation runs, and building it earlier would change who owns it.
     UiAnimationDriver::apply(m_UnlockFrameRate);
+    // The HDR interface of 9.0.0's development (02/12/2026) was tried and dropped by Marcello: its
+    // switch is gone, and so is the value it may have saved.
+    settings.remove("theme/hdrinterface");
     m_StartupAnimation = settings.value(SER_STARTUP, true).toBool();
     m_LibraryGrid = settings.value(SER_LIBRARY_GRID, false).toBool();
     m_LibraryCoverSize = qBound(0, settings.value(SER_LIBRARY_COVER_SIZE, 1).toInt(), 2);
     m_LibraryShowTitles = settings.value(SER_LIBRARY_SHOW_TITLES, true).toBool();
     // The waves by default: what 7.0.0 introduced. The covers are 6.5.1's look, on request.
-    m_HostPageCovers = settings.value(SER_HOSTCOVERS, false).toBool();
     // Dark by default: it is what every install had up to 6.5, and a theme that changes on its
     // own after an update would look like a bug.
     m_Mode = qBound(int(ModeDark), settings.value(SER_MODE, int(ModeDark)).toInt(), int(ModeAuto));
-    // 90-110: the three steps Settings offers since 09/10/2026. A value saved under the wider
-    // range (80-150) lands on the nearest end, where there is a pill for it.
-    m_ScalePercent = qBound(90, settings.value(SER_SCALE, 100).toInt(), 110);
+    // 80-125 (G5 D8, 28/11/2026): with no ceiling at 4K the user needs more room each way.
+    m_ScalePercent = qBound(80, settings.value(SER_SCALE, 100).toInt(), 125);
 
     m_AutoHow   = qBound(0, settings.value(SER_AUTOHOW, 0).toInt(), 1);
     m_LastLight = settings.value(SER_LASTLIGHT, false).toBool();
@@ -622,11 +649,12 @@ void Theme::setAccent(const QColor& c)
 
 void Theme::setUiScale(qreal s)
 {
-    // `s` is the fit to the window. Same clamp the pages apply to their own copy, then the
-    // user's Interface scale on top (7.0.0). Guarded against the pointless churn of a resize
+    // `s` is the fit to the window, min(width/1330, height/748) — the legacy unit, k × 1.4436.
+    // G5 D2 (28/11/2026): NO ceiling, the app grows with the screen (it was capped at 1.60, so
+    // 4K drew like 1.1 × 1080p). A floor only, so a tiny window cannot collapse it (k ≥ 0.45).
+    // Then the user's Interface scale on top. Guarded against the pointless churn of a resize
     // that moves the scale by a thousandth: every dialog in the app binds to this.
-    if (s < 0.62) s = 0.62;
-    if (s > 1.60) s = 1.60;
+    if (s < 0.45 * kLegacyUnit) s = 0.45 * kLegacyUnit;
     m_FitScale = s;
     const qreal scaled = s * scaleFactor();
     if (qAbs(scaled - m_UiScale) < 0.001) {
@@ -639,7 +667,7 @@ void Theme::setUiScale(qreal s)
 
 void Theme::setScalePercent(int pct)
 {
-    pct = qBound(90, pct, 110);
+    pct = qBound(80, pct, 125);
     if (pct == m_ScalePercent) {
         return;
     }
@@ -652,13 +680,59 @@ void Theme::setScalePercent(int pct)
 
 void Theme::setReduceAnimations(bool on)
 {
-    if (on == m_ReduceAnimations) {
+    if (m_ReduceAnimationsSet && on == m_ReduceAnimations) {
         return;
     }
 
     m_ReduceAnimations = on;
+    m_ReduceAnimationsSet = true;
     save();
     emit changed();
+}
+
+QColor Theme::homeColor() const
+{
+    if (m_HomePreview.isValid()) {
+        return m_HomePreview;
+    }
+    const QColor own = m_Light ? m_HomeColorLight : m_HomeColorDark;
+    return own.isValid() ? own : m_Accent;
+}
+
+void Theme::setHomeColor(const QColor& c)
+{
+    if (!c.isValid()) {
+        return;
+    }
+    // Into the theme in force, like the accent.
+    (m_Light ? m_HomeColorLight : m_HomeColorDark) = c;
+    m_HomePreview = QColor();
+    save();
+    emit changed();
+}
+
+void Theme::clearHomeColor()
+{
+    (m_Light ? m_HomeColorLight : m_HomeColorDark) = QColor();
+    m_HomePreview = QColor();
+    save();
+    emit changed();
+}
+
+void Theme::previewHomeColor(const QColor& c)
+{
+    if (c == m_HomePreview) {
+        return;
+    }
+    m_HomePreview = c;
+    emit changed();
+}
+
+QColor Theme::over(const QColor& top, qreal alpha, const QColor& base)
+{
+    return QColor::fromRgbF(base.redF()   * (1 - alpha) + top.redF()   * alpha,
+                            base.greenF() * (1 - alpha) + top.greenF() * alpha,
+                            base.blueF()  * (1 - alpha) + top.blueF()  * alpha);
 }
 
 int Theme::interfaceRefreshHz() const
@@ -685,17 +759,6 @@ void Theme::setStartupAnimation(bool on)
     }
 
     m_StartupAnimation = on;
-    save();
-    emit changed();
-}
-
-void Theme::setHostPageCovers(bool on)
-{
-    if (on == m_HostPageCovers) {
-        return;
-    }
-
-    m_HostPageCovers = on;
     save();
     emit changed();
 }
@@ -746,10 +809,15 @@ void Theme::save() const
     settings.setValue(SER_DARKFROM, m_DarkFrom);
     settings.setValue(SER_FORCED, m_Forced);
     settings.setValue(SER_FORCEDUNTIL, m_ForcedUntil);
-    settings.setValue(SER_REDUCE, m_ReduceAnimations);
+    if (m_ReduceAnimationsSet) {
+        settings.setValue(SER_REDUCE, m_ReduceAnimations);
+    }
+    settings.remove(QStringLiteral("theme/homepicture"));     // 26/11/2026: no longer a setting
+    settings.setValue(SER_HOME_COLOR, m_HomeColorDark.isValid() ? m_HomeColorDark.name() : QString());
+    settings.setValue(SER_HOME_COLOR_LIGHT, m_HomeColorLight.isValid() ? m_HomeColorLight.name() : QString());
     settings.setValue(SER_UNLOCKFPS, m_UnlockFrameRate);
     settings.setValue(SER_STARTUP, m_StartupAnimation);
-    settings.setValue(SER_HOSTCOVERS, m_HostPageCovers);
+    settings.remove(QStringLiteral("theme/hostpagecovers"));      // 9.0.0: no longer a setting
     settings.setValue(SER_MODE, m_Mode);
     settings.setValue(SER_SCALE, m_ScalePercent);
     settings.setValue(SER_LIBRARY_GRID, m_LibraryGrid);

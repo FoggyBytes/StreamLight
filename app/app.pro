@@ -177,10 +177,12 @@ SOURCES += \
     backend/linkmatcher.cpp \
     backend/powerstatus.cpp \
     backend/windowmove.cpp \
+    backend/devgrab.cpp \
     backend/windowchrome.cpp \
     backend/uisound.cpp \
     backend/uianimationdriver.cpp \
     backend/logsandcache.cpp \
+    backend/gameart.cpp \
     backend/windowslocation.cpp \
     backend/xboxpadpower.cpp \
     backend/steamartwork.cpp \
@@ -207,7 +209,6 @@ SOURCES += \
     cli/listapps.cpp \
     cli/quitstream.cpp \
     cli/startstream.cpp \
-    settings/compatfetcher.cpp \
     settings/mappingfetcher.cpp \
     settings/theme.cpp \
     settings/inputhints.cpp \
@@ -259,10 +260,12 @@ HEADERS += \
     backend/linkmatcher.h \
     backend/powerstatus.h \
     backend/windowmove.h \
+    backend/devgrab.h \
     backend/windowchrome.h \
     backend/uisound.h \
     backend/uianimationdriver.h \
     backend/logsandcache.h \
+    backend/gameart.h \
     backend/windowslocation.h \
     backend/xboxpadpower.h \
     backend/steamartwork.h \
@@ -278,7 +281,6 @@ HEADERS += \
     backend/nvapp.h \
     backend/librarysearch.h \
     cli/pair.h \
-    settings/compatfetcher.h \
     settings/mappingfetcher.h \
     utils.h \
     backend/computerseeker.h \

@@ -350,10 +350,11 @@ QString StreamSettingsOverlay::targetLabel() const
     NvComputer* c = Session::get()->getComputer();
     const NvApp& a = Session::get()->getApp();
     switch (t) {
+    // 9.0.0 (S52, G7): words and «·», no straight quotes or brackets.
     case TARGET_GAME:
-        return QStringLiteral("Game \"%1\"").arg(truncName(a.name));
+        return QStringLiteral("Game %1").arg(truncName(a.name));
     case TARGET_HOST:
-        return QStringLiteral("Profile \"%1\" (%2)")
+        return QStringLiteral("Profile %1 · %2")
             .arg(truncName(HostProfileManager::get()->name(c->uuid, slot)))
             .arg(truncName(c->name));
     default:
@@ -478,16 +479,9 @@ void StreamSettingsOverlay::render()
     panel.title = QStringLiteral("Stream settings");
     panel.subtitle = QStringLiteral("Applies to this stream");
 
-    // Header chip: the active save target (where a LIVE badge would otherwise go),
-    // tinted by layer — game (amber) / host profile (cyan) / global (grey).
-    int slot = -1;
-    SaveTarget target = activeTarget(&slot);
+    // Header chip: the active save target (where a LIVE badge would otherwise go), in words
+    // only since 9.0.0 (S52) — the dot by layer is gone.
     panel.badgeText = targetLabel();
-    switch (target) {
-    case TARGET_GAME: panel.badgeColor = {0xF5, 0x9E, 0x0B, 0xFF}; break;
-    case TARGET_HOST: panel.badgeColor = {0x26, 0xC6, 0xDA, 0xFF}; break;
-    default:          panel.badgeColor = {0x9A, 0xA0, 0xA6, 0xFF}; break;
-    }
 
     // What the stream runs with now, per row: a tile whose value differs carries the amber dot.
     auto changed = [&](int rowId) {
@@ -525,14 +519,14 @@ void StreamSettingsOverlay::render()
         switch (rowId) {
         case ROW_RES: {
             QString v = isCustom()
-                ? QStringLiteral("%1x%2").arg(m_CustomW).arg(m_CustomH)
-                : QStringLiteral("%1x%2").arg(m_ResValues[m_ResIndex].width()).arg(m_ResValues[m_ResIndex].height());
+                ? QStringLiteral("%1×%2").arg(m_CustomW).arg(m_CustomH)
+                : QStringLiteral("%1×%2").arg(m_ResValues[m_ResIndex].width()).arg(m_ResValues[m_ResIndex].height());
             // The hint carries what the Settings strip says with its dot: this value is
             // the client display's own. Same information in both places, because the
             // lists are now the same list.
-            QString hint = isCustom() ? QStringLiteral("custom")
+            QString hint = isCustom() ? QStringLiteral("Custom")
                          : VideoOptions::isNativeResolution(m_ResValues[m_ResIndex])
-                           ? QStringLiteral("this display") : QString();
+                           ? QStringLiteral("This display") : QString();
             addRow(ROW_RES, QStringLiteral("Resolution"), v, hint);
             break;
         }
@@ -547,9 +541,9 @@ void StreamSettingsOverlay::render()
             break;
         case ROW_FPS:
             addRow(ROW_FPS, QStringLiteral("Frame rate"),
-                   QStringLiteral("%1 fps").arg(currentFps()),
+                   QStringLiteral("%1 FPS").arg(currentFps()),
                    VideoOptions::isNativeFrameRate(currentFps())
-                       ? QStringLiteral("this display") : QString());
+                       ? QStringLiteral("This display") : QString());
             break;
         case ROW_BITRATE:
             addRow(ROW_BITRATE, QStringLiteral("Bitrate"),
@@ -572,7 +566,7 @@ void StreamSettingsOverlay::render()
                 // Locked, and saying so — with the padlock OverlayManager draws on a dimmed tile.
                 addRow(ROW_PACING, QStringLiteral("Frame pacing"),
                        vrr ? QStringLiteral("On") : QStringLiteral("Off"),
-                       vrr ? QStringLiteral("Locked by VRR") : QStringLiteral("Locked: V-Sync off"));
+                       vrr ? QStringLiteral("Locked by VRR") : QStringLiteral("Locked · V-Sync off"));
             }
             else {
                 addRow(ROW_PACING, QStringLiteral("Frame pacing"),
@@ -582,7 +576,7 @@ void StreamSettingsOverlay::render()
         case ROW_PADMOUSE:
             addRow(ROW_PADMOUSE, QStringLiteral("Mouse control"),
                    m_PadMouse ? QStringLiteral("On") : QStringLiteral("Off"),
-                   QStringLiteral("hold Start"));
+                   QStringLiteral("Hold Start"));
             break;
         }
     }
@@ -600,14 +594,15 @@ void StreamSettingsOverlay::render()
         panel.statusColor = {0x75, 0x87, 0x90, 0xFF};   // the theme's text3
     }
 
-    // Footer: vendor-accurate controller button glyphs.
+    // Footer: vendor-accurate controller button glyphs, in the app's order — A, then Y, B last
+    // (G1 D8.1; 9.0.0, S52: it was Apply · Cancel · Save).
     Overlay::OverlayBadge apply, cancel, saveBadge;
     apply.iconPath  = padIcon(m_Glyphs, 's'); apply.label  = QStringLiteral("Apply");
     cancel.iconPath = padIcon(m_Glyphs, 'e'); cancel.label = QStringLiteral("Cancel");
     saveBadge.iconPath = padIcon(m_Glyphs, 'n'); saveBadge.label = QStringLiteral("Save");
     panel.footerBadges.append(apply);
-    panel.footerBadges.append(cancel);
     panel.footerBadges.append(saveBadge);
+    panel.footerBadges.append(cancel);
 
     Session::get()->getOverlayManager().updateOverlayPanel(Overlay::OverlayStreamSettings, panel);
 }

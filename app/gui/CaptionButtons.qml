@@ -18,6 +18,12 @@ import WindowChrome 1.0
 Item {
     id: root
 
+    // 9.0.0 (25/11/2026): what stands behind the buttons is dark — Home, the host page, a game's
+    // and the profiles' pages, the curtains, in BOTH themes. The glyphs follow it, not the theme:
+    // in Light they were the theme's dark text on Home's dark picture, and could not be seen.
+    property bool onDark: true
+    readonly property color _ink: onDark ? Theme.stageText : Theme.text
+
     // Moved there once it is in the window: as a binding, Overlay.overlay is null while the item
     // has no window yet, and with a null parent it never gets one.
     Component.onCompleted: if (Overlay.overlay) parent = Overlay.overlay
@@ -52,8 +58,8 @@ Item {
                 width: WindowChrome.buttonWidth
                 height: root.height
                 color: _close && _hot ? (_down ? Qt.rgba(0.77, 0.17, 0.11, 0.9) : "#C42B1C")
-                     : _down          ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-                     : _hot           ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.09)
+                     : _down          ? Qt.rgba(root._ink.r, root._ink.g, root._ink.b, 0.05)
+                     : _hot           ? Qt.rgba(root._ink.r, root._ink.g, root._ink.b, 0.09)
                      :                  "transparent"
 
                 Text {
@@ -65,7 +71,7 @@ Item {
                     font.family: root._iconFont
                     // 10 DIP, as Windows draws them: the same ratio to the button as 10 to 46.
                     font.pixelSize: Math.round(WindowChrome.buttonWidth * 10 / 46)
-                    color: parent._close && parent._hot ? "white" : Theme.text
+                    color: parent._close && parent._hot ? "white" : root._ink
                     // Quieter while the window is in the background, as Windows' own are.
                     opacity: parent._down ? 0.7
                            : (Window.active || parent._hot) ? 1

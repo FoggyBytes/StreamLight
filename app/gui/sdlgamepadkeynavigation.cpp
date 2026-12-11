@@ -367,12 +367,32 @@ bool SdlGamepadKeyNavigation::eventFilter(QObject* watched, QEvent* event)
         break;
     }
     case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease: {
+        /*
+         * G1 D7 of docs/grammatica-ui.md (28/11/2026): the mouse's Back button is B, its right
+         * button is X on what is under the pointer (the hover has already put the selection
+         * there). Taken at the window, once per click, and answered on the press; both the press
+         * and the release are kept from the page, which has no use for them.
+         */
+        auto* me = static_cast<QMouseEvent*>(event);
+        if (event->spontaneous() && qobject_cast<QWindow*>(watched) != nullptr
+                && (me->button() == Qt::BackButton || me->button() == Qt::RightButton)) {
+            if (event->type() == QEvent::MouseButtonPress) {
+                const int key = me->button() == Qt::BackButton ? Qt::Key_Escape : Qt::Key_Menu;
+                QTimer::singleShot(0, this, [this, key]() { simulateKey(key); });
+            }
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            break;
+        }
         // Pinned to the pad, a click still lands on what it hits — it just does not take the
         // focus ring away or hand the selection to the hover.
         if (!padNavigationPinned()) {
             setInputMode(QStringLiteral("pointer"));
         }
         break;
+    }
     case QEvent::KeyPress:
         setInputMode(QStringLiteral("key"));
         // Only keys the window system delivered: the pad's own keys are sent by sendKey()

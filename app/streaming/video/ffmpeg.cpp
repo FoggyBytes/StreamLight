@@ -1796,11 +1796,11 @@ QString FFmpegVideoDecoder::vrrSummary(const VIDEO_STATS& stats, bool detail)
         const auto& readiness = stats.vrrReadiness;
         const QString target = detail ? QStringLiteral(" of ") + QString::number(stats.vrrOnTimeTargetPerMillion / 10000.0, 'f', 2) : QString();
         if (readiness.samples == 0) {
-            return QStringLiteral("Starting");
+            return QStringLiteral("Starting…");
         }
         if (readiness.intervalPolicy) {
             return readiness.interval.evaluatedUs ? pct(readiness.interval.qualityPercent()) + target
-                                                  : QStringLiteral("Collecting");
+                                                  : QStringLiteral("Collecting…");
         }
         if (readiness.meanMissPolicy) {
             return pct(Vrr13::ReadinessWindow::meanMissScore(readiness));
@@ -1862,7 +1862,8 @@ void FFmpegVideoDecoder::buildOverlayBar(VIDEO_STATS& stats, Overlay::OverlayBar
         return p;
     };
     auto num = [](double v, int decimals) { return QString::number(v, 'f', decimals); };
-    const QString na = QStringLiteral("N/A");
+    // 9.0.0 (S52, G7): "n/a" everywhere, as the Encoder row already said it.
+    const QString na = QStringLiteral("n/a");
     const bool haveStream = stats.receivedFps > 0 && (m_VideoDecoderCtx != nullptr || m_PyroWaveActive);
     const bool haveFrames = stats.renderedFrames != 0;
 
@@ -1953,7 +1954,8 @@ void FFmpegVideoDecoder::buildOverlayCard(VIDEO_STATS& stats, Overlay::OverlayCa
     auto num = [](double v, int decimals, const char* unit) {
         return QString::number(v, 'f', decimals) + QString::fromLatin1(unit);
     };
-    const QString na = QStringLiteral("N/A");
+    // 9.0.0 (S52, G7): "n/a" everywhere, FPS in capitals, states in sentence case.
+    const QString na = QStringLiteral("n/a");
     const bool haveStream = stats.receivedFps > 0 && (m_VideoDecoderCtx != nullptr || m_PyroWaveActive);
     const bool haveFrames = stats.renderedFrames != 0;
 
@@ -1971,13 +1973,13 @@ void FFmpegVideoDecoder::buildOverlayCard(VIDEO_STATS& stats, Overlay::OverlayCa
     if (haveStream && WANT(OI_VIDEO)) {
         const int width = m_VideoDecoderCtx != nullptr ? m_VideoDecoderCtx->width : m_OriginalVideoWidth;
         const int height = m_VideoDecoderCtx != nullptr ? m_VideoDecoderCtx->height : m_OriginalVideoHeight;
-        row(stream, QStringLiteral("Video"), QStringLiteral("%1×%2 · %3").arg(width).arg(height).arg(m_StreamFps));
+        row(stream, QStringLiteral("Video"), QStringLiteral("%1×%2 · %3 FPS").arg(width).arg(height).arg(m_StreamFps));
         row(stream, QStringLiteral("Codec"), QString::fromLatin1(videoCodecName(m_VideoFormat)));
     }
     if (stats.receivedFps > 0 && WANT(OI_FRAMERATES)) {
-        row(stream, QStringLiteral("Received"), num(stats.receivedFps, 1, " fps"));
-        row(stream, QStringLiteral("Decoded"), num(stats.decodedFps, 1, " fps"));
-        row(stream, QStringLiteral("Rendered"), num(stats.renderedFps, 1, " fps"));
+        row(stream, QStringLiteral("Received"), num(stats.receivedFps, 1, " FPS"));
+        row(stream, QStringLiteral("Decoded"), num(stats.decodedFps, 1, " FPS"));
+        row(stream, QStringLiteral("Rendered"), num(stats.renderedFps, 1, " FPS"));
     }
     if (haveStream && WANT(OI_BITRATE)) {
         row(stream, QStringLiteral("Bandwidth"), WANT(OI_BITRATE_PEAK)
@@ -2019,14 +2021,14 @@ void FFmpegVideoDecoder::buildOverlayCard(VIDEO_STATS& stats, Overlay::OverlayCa
     if (WANT(OI_CADENCE)) {
         PACING_MEASUREMENT m;
         if (m_FrontendRenderer != nullptr && m_FrontendRenderer->getPacingMeasurement(&m)) {
-            const QString asked = m.syncInterval >= 2 ? QStringLiteral("%1:%1").arg(m.syncInterval) : QStringLiteral("immediate");
+            const QString asked = m.syncInterval >= 2 ? QStringLiteral("%1:%1").arg(m.syncInterval) : QStringLiteral("Immediate");
             row(device, QStringLiteral("Cadence"), m.vblanksPerFrame < 0
                 ? asked + QStringLiteral(" · q ") + num(m.queueDepthVblanks, 1, "")
                 : asked + QStringLiteral(" · ") + num(m.vblanksPerFrame, 2, " v/f"));
             row(device, QStringLiteral("Present wait"), num(m.presentWaitMs, 2, " ms") + QStringLiteral(" · max ") + num(m.presentWaitMaxMs, 2, ""));
         }
         else {
-            row(device, QStringLiteral("Cadence"), QStringLiteral("measuring"));
+            row(device, QStringLiteral("Cadence"), QStringLiteral("Measuring…"));
         }
     }
     if (WANT(OI_VRR)) {

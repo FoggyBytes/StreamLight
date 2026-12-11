@@ -1,5 +1,6 @@
 #include "computermodel.h"
 #include "backend/boxartmanager.h"
+#include "backend/gameart.h"
 #include "backend/linkspeed.h"
 #include "backend/linkmatcher.h"
 #include "../TailscaleManager.h"
@@ -18,6 +19,8 @@
 #include <QDateTime>
 #include <QSettings>
 #include <QSysInfo>
+
+#include <algorithm>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -114,8 +117,6 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
         return !computer->macAddress.isEmpty() || !computer->wakeMacAddress.isEmpty();
     case StatusUnknownRole:
         return computer->state == NvComputer::CS_UNKNOWN;
-    case ServerSupportedRole:
-        return computer->isSupportedServerVersion;
     case AddressRole: {
         // Prefer the currently active address (selected at runtime), then fall
         // back through the known addresses. Return an empty string if nothing
@@ -158,13 +159,9 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
         // The theme in force's picture; Light falls back to Dark's until it has one of its own.
         return Theme::get()->light() && computer->stageImageLightSet ? computer->stageImagePathLight
                                                                      : computer->stageImagePath;
-    case StageOpacityRole:
-        // 0 is "never set" — every host saved before 6.0.0 — and reads as the default.
-        // Clamped on the way out as well as on the way in: the floor has already moved once
-        // (60 → 70) and a value stored under the old one must not draw below the new one.
-        return computer->stageOpacity > 0
-                   ? qBound(int(StageOpacityMin), computer->stageOpacity, 100)
-                   : StageOpacityDefault;
+    case HomeDimRole:
+        // -1 is "never set" — every host saved before 9.0.0 — and reads as the default.
+        return computer->homeDim >= 0 ? qBound(0, computer->homeDim, int(HomeDimMax)) : HomeDimDefault;
     case StreamTweakEnabledRole:
         return computer->streamTweakEnabled;
     case AsleepRole:
@@ -245,7 +242,6 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[BusyRole] = "busy";
     names[WakeableRole] = "wakeable";
     names[StatusUnknownRole] = "statusUnknown";
-    names[ServerSupportedRole] = "serverSupported";
     names[DetailsRole] = "details";
     names[AddressRole] = "address";
     names[GpuModelRole] = "gpuModel";
@@ -258,7 +254,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[ActiveProfileSlotRole] = "activeProfileSlot";
     names[ActiveProfileNameRole] = "activeProfileName";
     names[StageImageRole] = "stageImage";
-    names[StageOpacityRole] = "stageOpacity";
+    names[HomeDimRole] = "homeDim";
     names[StreamTweakEnabledRole] = "streamTweakEnabled";
     names[AsleepRole] = "asleep";
     names[PyroWaveTestRole] = "pyroWaveTest";
@@ -522,6 +518,9 @@ void ComputerModel::requestHostNetInfo(int computerIndex)
                 // that is still running — or merely paused and resumable — is not finished.
                 out[QStringLiteral("sessionActive")] =
                     o.value(QStringLiteral("session_active")).toBool();
+                // StreamTweak 10.5.0: how this client reaches the host — "ethernet", "wifi",
+                // "tailscale", "other"; absent from an older host. The dock's link badge (9.0.0).
+                out[QStringLiteral("via")] = o.value(QStringLiteral("via")).toString();
             }
         }
         emit hostNetInfoReceived(computerIndex, out);
@@ -612,7 +611,8 @@ void ComputerModel::requestHostSection(int computerIndex, const QString& verb)
 {
     // The reads the host section knows. Anything else would go out as a command of its own.
     static const QStringList kReads = { QStringLiteral("DASHBOARD"), QStringLiteral("APPS"),
-                                        QStringLiteral("NVIDIA"),    QStringLiteral("STATS"),
+                                        // STATS left in 9.0.0 with the Dashboard's row of numbers.
+                                        QStringLiteral("NVIDIA"),
                                         QStringLiteral("UPDATESTATE"), QStringLiteral("LIBRARY"),
                                         // The Hue Sync tab (8.4.0, StreamTweak 10.1.0).
                                         QStringLiteral("HUESYNC") };
@@ -708,7 +708,6 @@ void ComputerModel::setHostSetting(int computerIndex, const QString& command)
 
 bool ComputerModel::hueClientInstalled() const { return !HueSyncClient::executable().isEmpty(); }
 
-bool ComputerModel::hueClientRunning() const { return HueSyncClient::running(); }
 
 QString ComputerModel::thisDeviceName() const { return QSysInfo::machineHostName(); }
 
@@ -825,10 +824,18 @@ void ComputerModel::pollLibraryJobs()
     if (m_LibraryJobs.isEmpty()) m_LibraryJobTimer.stop();
 }
 
-void ComputerModel::setHostStageBackground(int computerIndex, const QString& imagePath)
+QString ComputerModel::hostStageImageFor(int computerIndex, bool lightTheme) const
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return QString();
+    NvComputer* computer = m_Computers[computerIndex];
+    QReadLocker lock(&computer->lock);
+    return lightTheme && computer->stageImageLightSet ? computer->stageImagePathLight
+                                                      : computer->stageImagePath;
+}
+
+void ComputerModel::setHostStageBackgroundFor(int computerIndex, const QString& imagePath, bool lightTheme)
 {
     if (computerIndex < 0 || computerIndex >= m_Computers.count()) return;
-
     NvComputer* computer = m_Computers[computerIndex];
     QString uuid;
     {
@@ -836,12 +843,32 @@ void ComputerModel::setHostStageBackground(int computerIndex, const QString& ima
         uuid = computer->uuid;
     }
     if (uuid.isEmpty()) return;
-
-    // Into the theme in force: each keeps its own picture (13/10/2026).
-    m_ComputerManager->setStageBackground(uuid, imagePath, Theme::get()->light());
-
+    m_ComputerManager->setStageBackground(uuid, imagePath, lightTheme);
     // computerStateChanged only reaches the model on the next poll tick, and the user has
     // just picked a picture — repaint now so the stage answers the click.
+    QModelIndex idx = createIndex(computerIndex, 0);
+    emit dataChanged(idx, idx, { StageImageRole });
+}
+
+bool ComputerModel::hostStageShared(int computerIndex) const
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return true;
+    NvComputer* computer = m_Computers[computerIndex];
+    QReadLocker lock(&computer->lock);
+    return !computer->stageImageLightSet;
+}
+
+void ComputerModel::setHostStageShared(int computerIndex, bool shared)
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return;
+    NvComputer* computer = m_Computers[computerIndex];
+    QString uuid;
+    {
+        QReadLocker lock(&computer->lock);
+        uuid = computer->uuid;
+    }
+    if (uuid.isEmpty()) return;
+    m_ComputerManager->setStageBackgroundShared(uuid, shared);
     QModelIndex idx = createIndex(computerIndex, 0);
     emit dataChanged(idx, idx, { StageImageRole });
 }
@@ -850,7 +877,7 @@ void ComputerModel::rememberStagePicture(const QString& imagePath)
 {
     // Called on Apply only (7.0.0): the panel previews as the cursor moves, and a picture the
     // user looked at and then cancelled must not push a real one out of the list.
-    if (!imagePath.isEmpty()) {
+    if (!imagePath.isEmpty() && imagePath != QLatin1String("@game")) {
         QSettings settings;
         QStringList recent = settings.value(QStringLiteral("stage/recentPictures")).toStringList();
         recent.removeAll(imagePath);
@@ -870,7 +897,7 @@ QStringList ComputerModel::recentStagePictures() const
     return out;
 }
 
-void ComputerModel::setHostStageOpacity(int computerIndex, int percent)
+void ComputerModel::setHostHomeDim(int computerIndex, int percent)
 {
     if (computerIndex < 0 || computerIndex >= m_Computers.count()) return;
 
@@ -882,12 +909,12 @@ void ComputerModel::setHostStageOpacity(int computerIndex, int percent)
     }
     if (uuid.isEmpty()) return;
 
-    m_ComputerManager->setStageOpacity(uuid, qBound(int(StageOpacityMin), percent, 100));
+    m_ComputerManager->setHomeDim(uuid, qBound(0, percent, int(HomeDimMax)));
 
-    // Same reason as setHostStageBackground: the slider is being dragged, and the card has
-    // to follow it now rather than on the next poll tick.
+    // Same reason as setHostStageBackgroundFor: the slider is being dragged, and Home has to
+    // follow it now rather than on the next poll tick.
     QModelIndex idx = createIndex(computerIndex, 0);
-    emit dataChanged(idx, idx, { StageOpacityRole });
+    emit dataChanged(idx, idx, { HomeDimRole });
 }
 
 QVariantMap ComputerModel::hostWakeMacs(int computerIndex) const
@@ -1304,6 +1331,83 @@ void ComputerModel::setHostPowerChoice(const QString& hostUuid, const QString& h
     PlaytimeManager::get()->setPowerChoice(hostUuid, hostMode, clientMode);
 }
 
+QString ComputerModel::hostStageImage(int computerIndex) const
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count())
+        return QString();
+    const QString path = data(index(computerIndex, 0), StageImageRole).toString();
+    // "@game" (08/12/2026) is Home's choice of the Play again wallpaper, not a file.
+    return path == QLatin1String("@game") ? QString() : path;
+}
+
+void ComputerModel::requestGameArt(const QString& hostUuid, const QString& gameName)
+{
+    GameArtStore* store = GameArtStore::get();
+    const int computerIndex = indexOfUuid(hostUuid);
+    // A host this client put to sleep is not touched (§77), and not marked either: a later
+    // look, once it is awake, asks again. Without a host at all, Steam by name only.
+    if (computerIndex >= 0 && heldAsleep(computerIndex)) return;
+    // An offline host with StreamTweak is waited for rather than passed over: it knows games
+    // Steam's search cannot find (GOG, Xbox). Home asks again when it comes online.
+    if (computerIndex >= 0 && bridgeAllowed(computerIndex)) {
+        NvComputer* computer = m_Computers[computerIndex];
+        QReadLocker lock(&computer->lock);
+        if (computer->state != NvComputer::CS_ONLINE) return;
+    }
+    if (!store->begin(gameName)) return;
+    if (computerIndex < 0 || !bridgeAllowed(computerIndex)) {
+        store->fromHost(gameName, QJsonObject());
+        return;
+    }
+    askGameArt(hostUuid, gameName, 0);
+}
+
+void ComputerModel::askGameArt(const QString& hostUuid, const QString& gameName, int attempt)
+{
+    constexpr int RetryMs = 4000;
+    constexpr int Retries = 3;
+
+    GameArtStore* store = GameArtStore::get();
+    const int computerIndex = indexOfUuid(hostUuid);
+    if (computerIndex < 0 || !bridgeAllowed(computerIndex)) {
+        if (computerIndex >= 0 && heldAsleep(computerIndex)) store->cancel(gameName);
+        else store->fromHost(gameName, QJsonObject());
+        return;
+    }
+    NvComputer* computer = m_Computers[computerIndex];
+    QString address;
+    {
+        QReadLocker lock(&computer->lock);
+        address = computer->activeAddress.address();
+    }
+    if (address.isEmpty()) {
+        store->fromHost(gameName, QJsonObject());
+        return;
+    }
+
+    // The game by StreamTweak's id, like LIBRARY: no name on the wire.
+    m_streamTweakBridge.requestHostSection(address,
+        QStringLiteral("GAMEART ") + GameArtStore::hostGameId(gameName),
+        [this, hostUuid, gameName, attempt](const QString& reply) {
+            const QJsonObject o = QJsonDocument::fromJson(reply.toUtf8()).object();
+            if (o.value(QStringLiteral("pending")).toBool()) {
+                if (attempt < Retries) {
+                    QTimer::singleShot(RetryMs, this, [this, hostUuid, gameName, attempt]() {
+                        askGameArt(hostUuid, gameName, attempt + 1);
+                    });
+                }
+                else {
+                    // Still looking on the host: nothing is decided, so nothing is written — the
+                    // next look at this game asks again (26/11/2026; it used to fall back to Steam
+                    // and remember "nothing").
+                    GameArtStore::get()->cancel(gameName);
+                }
+                return;
+            }
+            GameArtStore::get()->fromHost(gameName, o);
+        });
+}
+
 void ComputerModel::checkGameAfterQuit(const QString& hostUuid, const QString& appName)
 {
     // Eight seconds: a host that CAN close the game needs a moment — Sunshine and its forks ask
@@ -1558,8 +1662,9 @@ void ComputerModel::requestStreamTweakAuth(int computerIndex)
     // ("auth=optional", i.e. Require-auth off), the integration works without
     // approval — report "open" and never enroll or prompt for a PIN. Legacy or
     // non-StreamTweak hosts don't understand CAPS → "none" (badge hidden).
+    const qint64 capsAsked = QDateTime::currentMSecsSinceEpoch();
     m_streamTweakBridge.requestCaps(address,
-        [this, uuid, address](const QString& caps) {
+        [this, uuid, address, capsAsked](const QString& caps) {
             const int computerIndex = indexOfUuid(uuid);   // see requestHostNetInfo()
             if (computerIndex < 0) return;
             if (!caps.startsWith(QLatin1String("CAPS1"))) {
@@ -1581,11 +1686,26 @@ void ComputerModel::requestStreamTweakAuth(int computerIndex)
             {
                 bool hostSection = false;
                 QString version;
+                qint64 hostTime = 0;
                 for (const QString& token : caps.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
                     if (token == QLatin1String("host=1")) hostSection = true;
                     else if (token.startsWith(QLatin1String("ver="))) version = token.mid(4);
+                    else if (token.startsWith(QLatin1String("time="))) hostTime = token.mid(5).toLongLong();
                 }
-                emit streamTweakCapsReceived(computerIndex, hostSection, version);
+                // The host's clock against this device's (StreamTweak 10.5.0, 04/12/2026): a skew past
+                // the ±60 s the bridge allows has every signed command refused, and the host never says
+                // why. Judged only on a quick reply, against the middle of the round trip; only SAID,
+                // never used to sign (an unsigned clock must not move the window — Marcello's choice).
+                int clockSkew = 0;
+                const qint64 answered = QDateTime::currentMSecsSinceEpoch();
+                if (hostTime > 0 && answered - capsAsked < 1500) {
+                    const qint64 skewMs = hostTime - (capsAsked + answered) / 2;
+                    clockSkew = int(qBound(qint64(-86400), skewMs / 1000, qint64(86400)));
+                    if (qAbs(clockSkew) > 50)
+                        qWarning() << "[bridge] this device's clock is" << -clockSkew
+                                   << "s off the host's — signed commands will be refused past ±60 s";
+                }
+                emit streamTweakCapsReceived(computerIndex, hostSection, version, clockSkew);
             }
 
             if (caps.contains(QLatin1String("auth=optional"))) {

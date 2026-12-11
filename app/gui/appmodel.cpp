@@ -1,4 +1,5 @@
 #include "appmodel.h"
+#include "computermodel.h"
 
 #include "backend/librarysearch.h"
 #include "settings/appsettings.h"
@@ -30,6 +31,8 @@ void AppModel::initialize(ComputerManager* computerManager, int computerIndex, b
     m_Computer = m_ComputerManager->getComputers().at(computerIndex);
     m_CurrentGameId = m_Computer->currentGameId;
     m_ShowHiddenGames = showHiddenGames;
+    // 9.0.0: the pins of 8.8.4 become the first entries of GAMES' Custom order, once.
+    PlaytimeManager::get()->migratePins(m_Computer->uuid);
     m_CategoryOverrides = PlaytimeManager::get()->categoryOverridesOn(m_Computer->uuid);
 
     updateAppList(m_Computer->appList);
@@ -114,6 +117,7 @@ void AppModel::setCategory(const QString& category)
     m_Category = category;
     rebuildVisibleApps();
     emit categoryChanged();
+    emit sortModeChanged();
 }
 
 bool AppModel::setFilterText(const QString& text)
@@ -140,19 +144,12 @@ void AppModel::rebuildVisibleApps()
     // A reset, and the visible list rebuilt from scratch: switching tabs replaces every row,
     // and getVisibleApps() keeps a hidden app only while it is already on screen, which after
     // a switch it never is.
-    const QString lastPlayed = lastPlayedForSort();
-    reloadPinned();
-    const QSet<QString>& pinned = m_Pinned;
     beginResetModel();
     m_VisibleApps.clear();
-    QVector<NvApp> visible = getVisibleApps(m_AllApps);
-    std::stable_sort(visible.begin(), visible.end(), [&lastPlayed, &pinned](const NvApp& a, const NvApp& b) {
-        int oa = appSortOrder(a.name, lastPlayed, pinned), ob = appSortOrder(b.name, lastPlayed, pinned);
-        if (oa != ob) return oa < ob;
-        return a.name.toLower() < b.name.toLower();
-    });
-    m_VisibleApps = visible;
+    m_VisibleApps = ordered(getVisibleApps(m_AllApps));
     m_PlaytimeLabels.clear();
+    m_AgoLabels.clear();
+    m_LastPlayedKnown = false;
     endResetModel();
 }
 
@@ -191,32 +188,168 @@ QString AppModel::lastPlayedForSort() const
     return PlaytimeManager::get()->lastPlayedOn(m_Computer->uuid).name;
 }
 
-void AppModel::reloadPinned()
+QString AppModel::orderSection() const
 {
-    // Pins exist for games only, so the APPS tab sorts and draws as if there were none —
-    // including a stale pin whose name the running-game copy of a 2.0 server happens to carry.
-    if (m_Computer == nullptr || m_Category == QLatin1String("apps")) {
-        m_Pinned.clear();
-        return;
-    }
-    m_Pinned = PlaytimeManager::get()->pinnedOn(m_Computer->uuid);
-
-    // A pin on something that now counts as an app — a game moved to APPS by hand (6.1.0) —
-    // stays in the store, so moving it back brings the pin back, but it must not reach the
-    // sort: on ALL it would be ordered with the pinned games while its row says it is not
-    // one, and the PINNED heading would break in two.
-    if (!m_Pinned.isEmpty()) {
-        for (const NvApp& app : std::as_const(m_AllApps)) {
-            if (isApp(app))
-                m_Pinned.remove(normaliseGameName(app.name));
-        }
-    }
+    if (m_Category == QLatin1String("games") || m_Category == QLatin1String("apps"))
+        return m_Category;
+    return QString();
 }
 
-bool AppModel::isPinnedApp(const NvApp& app) const
+int AppModel::sortMode() const
 {
-    return !m_Pinned.isEmpty() && !isApp(app)
-           && m_Pinned.contains(normaliseGameName(app.name));
+    const QString section = orderSection();
+    if (m_Computer == nullptr || section.isEmpty())
+        return PlaytimeManager::SortAZ;
+    const int mode = PlaytimeManager::get()->sortModeOn(m_Computer->uuid, section);
+    if (mode >= 0)
+        return mode;
+    // Never chosen: GAMES by what was played last — the nearest to 8.8.4, which put the last
+    // played game first — and APPS A-Z, Desktop leading.
+    return section == QLatin1String("games") ? PlaytimeManager::SortLastLaunched : PlaytimeManager::SortAZ;
+}
+
+void AppModel::setSortMode(int mode)
+{
+    const QString section = orderSection();
+    if (m_Computer == nullptr || section.isEmpty() || mode == sortMode())
+        return;
+    // A first visit to Custom starts from the order on screen, not from A-Z.
+    if (mode == PlaytimeManager::SortCustom
+            && PlaytimeManager::get()->customOrderOn(m_Computer->uuid, section).isEmpty())
+        PlaytimeManager::get()->setCustomOrder(m_Computer->uuid, section, visibleNames());
+    PlaytimeManager::get()->setSortMode(m_Computer->uuid, section, mode);
+    sortVisibleApps();
+    emit sortModeChanged();
+}
+
+QStringList AppModel::visibleNames() const
+{
+    QStringList out;
+    for (const NvApp& app : m_VisibleApps)
+        out.append(app.name);
+    return out;
+}
+
+QVector<NvApp> AppModel::ordered(const QVector<NvApp>& apps) const
+{
+    QVector<NvApp> out = apps;
+    const int mode = sortMode();
+
+    // The A-Z part, used by every mode for whatever it does not place itself.
+    auto azLess = [](const NvApp& a, const NvApp& b) {
+        const int oa = appSortOrder(a.name), ob = appSortOrder(b.name);
+        if (oa != ob) return oa < ob;
+        return a.name.toLower() < b.name.toLower();
+    };
+
+    if (m_Computer == nullptr || mode == PlaytimeManager::SortAZ) {
+        std::stable_sort(out.begin(), out.end(), azLess);
+        return out;
+    }
+
+    // One rank per row, read once: the comparator runs O(n log n) times and each read here is
+    // a settings read. Lower first; -1 = not placed by this mode, after the placed ones.
+    QHash<int, qint64> rank;
+    if (mode == PlaytimeManager::SortCustom) {
+        const QStringList names = PlaytimeManager::get()->customOrderOn(m_Computer->uuid, orderSection());
+        QHash<QString, int> at;
+        for (int i = 0; i < names.size(); i++) {
+            const QString key = normaliseGameName(names.at(i));
+            if (!at.contains(key)) at.insert(key, i);
+        }
+        for (const NvApp& app : std::as_const(out))
+            rank.insert(app.id, at.value(normaliseGameName(app.name), -1));
+    }
+    else {
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        for (const NvApp& app : std::as_const(out)) {
+            qint64 r = -1;
+            // A host control is never "played"; the running-game copy shares the game's name.
+            if (!isHostControlEntry(app) && PlaytimeManager::isTracked(app.name)) {
+                const PlaytimeRecord rec = PlaytimeManager::get()->recordFor(m_Computer->uuid, app.name);
+                if (rec.valid && rec.lastPlayed.isValid())
+                    r = qMax<qint64>(0, now - rec.lastPlayed.toSecsSinceEpoch());   // newest first
+            }
+            rank.insert(app.id, r);
+        }
+    }
+
+    std::stable_sort(out.begin(), out.end(), [&rank, &azLess](const NvApp& a, const NvApp& b) {
+        const qint64 ra = rank.value(a.id, -1), rb = rank.value(b.id, -1);
+        if ((ra >= 0) != (rb >= 0)) return ra >= 0;
+        if (ra >= 0 && ra != rb) return ra < rb;
+        return azLess(a, b);
+    });
+    return out;
+}
+
+// The order on screen with this one change, then the names the store had and the screen does
+// not show (hidden entries, a search) kept at the end — written as the section's Custom order.
+static QStringList withStoredTail(QStringList names, const QStringList& stored)
+{
+    QSet<QString> seen;
+    for (const QString& n : std::as_const(names)) seen.insert(normaliseGameName(n));
+    for (const QString& n : stored) {
+        if (!seen.contains(normaliseGameName(n))) names.append(n);
+    }
+    return names;
+}
+
+bool AppModel::moveInOrder(int appIndex, int delta)
+{
+    const QString section = orderSection();
+    if (m_Computer == nullptr || section.isEmpty() || sortMode() != PlaytimeManager::SortCustom
+            || appIndex < 0 || appIndex >= m_VisibleApps.count())
+        return false;
+    const int to = appIndex + (delta < 0 ? -1 : 1);
+    if (to < 0 || to >= m_VisibleApps.count())
+        return false;
+
+    QStringList names = visibleNames();
+    names.swapItemsAt(appIndex, to);
+    PlaytimeManager::get()->setCustomOrder(m_Computer->uuid, section,
+        withStoredTail(names, PlaytimeManager::get()->customOrderOn(m_Computer->uuid, section)));
+    sortVisibleApps();
+    return true;
+}
+
+void AppModel::placeAt(int appId, int pos)
+{
+    const QString section = orderSection();
+    if (m_Computer == nullptr || section.isEmpty() || sortMode() != PlaytimeManager::SortCustom)
+        return;
+    const int from = indexOfAppId(appId);
+    if (from < 0)
+        return;
+    QStringList names = visibleNames();
+    const QString name = names.takeAt(from);
+    names.insert(qBound(0, pos, int(names.size())), name);
+    PlaytimeManager::get()->setCustomOrder(m_Computer->uuid, section,
+        withStoredTail(names, PlaytimeManager::get()->customOrderOn(m_Computer->uuid, section)));
+    sortVisibleApps();
+}
+
+void AppModel::reload()
+{
+    if (m_Computer == nullptr)
+        return;
+    m_CategoryOverrides = PlaytimeManager::get()->categoryOverridesOn(m_Computer->uuid);
+    rebuildVisibleApps();
+    updateCounts();
+    emit sortModeChanged();
+}
+
+QVariantMap AppModel::orderSnapshot() const
+{
+    return m_Computer ? PlaytimeManager::get()->pageOrderSnapshot(m_Computer->uuid) : QVariantMap();
+}
+
+void AppModel::restoreOrder(const QVariantMap& snapshot)
+{
+    if (m_Computer == nullptr)
+        return;
+    PlaytimeManager::get()->restorePageOrder(m_Computer->uuid, snapshot);
+    reload();
 }
 
 void AppModel::updateCounts()
@@ -386,26 +519,31 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
         m_PlaytimeLabels.insert(app.id, label);
         return label;
     }
-    case SectionRole: {
-        // What the ListView groups on. Three values, and the sort order guarantees each is one
-        // contiguous run: "continue" is a single row at the top, "pinned" follows it (6.0.0),
-        // "all" is the rest — so every header is a caption that cannot repeat further down.
-        //
-        // Only row 0 can be "continue", which is what keeps this cheap: every other row
-        // answers from the pinned cache, where finding the last played game per row
-        // would be a settings read and a list scan on every repaint.
-        if (m_Computer == nullptr)
-            return QStringLiteral("all");
-
-        if (index.row() == 0) {
-            const QString lastPlayed = lastPlayedForSort();
-            if (!lastPlayed.isEmpty() && app.name.compare(lastPlayed, Qt::CaseInsensitive) == 0)
-                return QStringLiteral("continue");
+    case LastPlayedRole: {
+        // The game this client last played on this host: LAST PLAYED on its cover (9.0.0).
+        // Never an entry of APPS — see lastPlayedForSort().
+        if (m_Computer == nullptr || isApp(app) || isHostControlEntry(app))
+            return false;
+        if (!m_LastPlayedKnown) {
+            m_LastPlayedName = lastPlayedForSort();
+            m_LastPlayedKnown = true;
         }
-        return isPinnedApp(app) ? QStringLiteral("pinned") : QStringLiteral("all");
+        return !m_LastPlayedName.isEmpty() && app.name.compare(m_LastPlayedName, Qt::CaseInsensitive) == 0;
     }
-    case PinnedRole:
-        return isPinnedApp(app);
+    case AgoRole: {
+        // "3 days ago" for the line under the focused game (9.0.0); empty when never launched.
+        auto it = m_AgoLabels.constFind(app.id);
+        if (it != m_AgoLabels.constEnd())
+            return *it;
+        QString label;
+        if (m_Computer != nullptr && !isHostControlEntry(app) && PlaytimeManager::isTracked(app.name)) {
+            const PlaytimeRecord rec = PlaytimeManager::get()->recordFor(m_Computer->uuid, app.name);
+            if (rec.valid && rec.lastPlayed.isValid())
+                label = ComputerModel::formatAgo(rec.lastPlayed);
+        }
+        m_AgoLabels.insert(app.id, label);
+        return label;
+    }
     case IsAppRole:
         return isApp(app);
     case MovableRole:
@@ -443,6 +581,8 @@ QVariantMap AppModel::playtimeFor(int appIndex) const
     out[QStringLiteral("lastPlayed")]    = rec.lastPlayed.isValid()
                                            ? rec.lastPlayed.toLocalTime().toString(Qt::ISODate)
                                            : QString();
+    // "3 days ago", for the game page (9.0.0) — the wording of Home's Continue.
+    out[QStringLiteral("ago")]           = ComputerModel::formatAgo(rec.lastPlayed);
 
     // Metrics stay raw, -1 included: QML draws a dash for those, and rounding a "never
     // measured" into a number here would throw the distinction away at the only point that
@@ -479,21 +619,25 @@ void AppModel::resetPlaytime(int appIndex)
      * mattering: AppsScreen calls refreshPlaytime() from onClosedByUser.
      */
     m_PlaytimeLabels.clear();
+    m_AgoLabels.clear();
+    m_LastPlayedKnown = false;
     if (!m_VisibleApps.isEmpty()) {
         emit dataChanged(createIndex(0, 0), createIndex(m_VisibleApps.count() - 1, 0),
-                         { PlaytimeRole, SectionRole });
+                         { PlaytimeRole, LastPlayedRole, AgoRole });
     }
 }
 
 void AppModel::refreshPlaytime()
 {
     m_PlaytimeLabels.clear();
+    m_AgoLabels.clear();
+    m_LastPlayedKnown = false;
     if (m_VisibleApps.isEmpty() || m_Computer == nullptr)
         return;
 
     /*
      * ⚠️ A full reset, not a dataChanged() over the play-time role, because the ORDER can
-     * have moved: the game that just ended is now the one at the top, under Continue.
+     * have moved: under Last launched the game that just ended is now the first.
      *
      * This is the moment that needs it. A session does not rebuild the host page — it stays
      * alive behind the stream and comes back with the same model — so nothing else would ever
@@ -504,30 +648,7 @@ void AppModel::refreshPlaytime()
         return;   // the reset already redrew every row, labels included
 
     emit dataChanged(createIndex(0, 0), createIndex(m_VisibleApps.count() - 1, 0),
-                     { PlaytimeRole, SectionRole });
-}
-
-bool AppModel::togglePinned(int appIndex)
-{
-    if (m_Computer == nullptr || m_Category == QLatin1String("apps")
-            || appIndex < 0 || appIndex >= m_VisibleApps.count())
-        return false;
-
-    const NvApp app = m_VisibleApps.at(appIndex);
-    if (isApp(app))
-        return false;
-
-    const bool pinned = !isPinnedApp(app);
-    PlaytimeManager::get()->setPinned(m_Computer->uuid, app.name, pinned);
-
-    // sortVisibleApps() reloads the pins and resets the model when the order moved. When it
-    // did not — pinning the first game under ALL GAMES, which stays where it is — the rows
-    // still have to redraw their mark and their section.
-    if (!sortVisibleApps() && !m_VisibleApps.isEmpty()) {
-        emit dataChanged(createIndex(0, 0), createIndex(m_VisibleApps.count() - 1, 0),
-                         { PinnedRole, SectionRole });
-    }
-    return pinned;
+                     { PlaytimeRole, LastPlayedRole, AgoRole });
 }
 
 bool AppModel::moveToOtherTab(int appIndex)
@@ -544,8 +665,8 @@ bool AppModel::moveToOtherTab(int appIndex)
                                                 isAppsCategory(app));
     m_CategoryOverrides = PlaytimeManager::get()->categoryOverridesOn(m_Computer->uuid);
 
-    // The row leaves GAMES or APPS, and on ALL it can change section (a pinned game moved to
-    // APPS drops out of PINNED) — every tab needs the list rebuilt and sorted again.
+    // The row leaves GAMES or APPS — the list rebuilt and sorted again. The other section's
+    // model learns of it through reload().
     rebuildVisibleApps();
     updateCounts();
     return toApps;
@@ -562,13 +683,6 @@ void AppModel::saveTab(const QString& tab)
         PlaytimeManager::get()->setLastTab(m_Computer->uuid, tab);
 }
 
-QString AppModel::sectionAt(int row) const
-{
-    if (row < 0 || row >= m_VisibleApps.count())
-        return QString();
-    return data(createIndex(row, 0), SectionRole).toString();
-}
-
 QHash<int, QByteArray> AppModel::roleNames() const
 {
     QHash<int, QByteArray> names;
@@ -582,11 +696,11 @@ QHash<int, QByteArray> AppModel::roleNames() const
     names[AppCollectorGameRole] = "appCollectorGame";
     names[OverriddenRole] = "overridden";
     names[PlaytimeRole] = "playtime";
-    names[SectionRole] = "section";
-    names[PinnedRole] = "pinned";
     names[IsAppRole] = "isApp";
     names[ControlRole] = "control";
     names[MovableRole] = "movable";
+    names[LastPlayedRole] = "lastPlayed";
+    names[AgoRole] = "ago";
 
     return names;
 }
@@ -594,6 +708,11 @@ QHash<int, QByteArray> AppModel::roleNames() const
 void AppModel::quitRunningApp()
 {
     m_ComputerManager->quitRunningApp(m_Computer);
+}
+
+void AppModel::quitUnlockSession()
+{
+    m_ComputerManager->quitRunningApp(m_Computer, true);
 }
 
 bool AppModel::isAppCurrentlyVisible(const NvApp& app)
@@ -660,37 +779,20 @@ void AppModel::updateAppList(QVector<NvApp> newList)
         }
     }
 
-    // Read once for the whole pass, exactly as sortAppList() does — same value, same reason.
-    const QString lastPlayed = lastPlayedForSort();
-    reloadPinned();
-
-    // Process additions now
+    // Process additions now: each at the end, then sortVisibleApps() below puts them in the
+    // section's order (9.0.0 — the order is no longer one fixed rule an insertion can follow).
     for (const NvApp& newApp : std::as_const(newVisibleList)) {
-        int insertionIndex = m_VisibleApps.size();
         bool found = false;
-        // ⚠️ Shared with NvComputer::sortAppList() — see nvapp.h. The two must produce the
-        // same order or the assert at the end of this function fires in a debug build.
-        int ob = appSortOrder(newApp.name, lastPlayed, m_Pinned);
-
-        for (int i = 0; i < m_VisibleApps.count(); i++) {
-            const NvApp& existingApp = m_VisibleApps.at(i);
-
+        for (const NvApp& existingApp : std::as_const(m_VisibleApps)) {
             if (existingApp.id == newApp.id) {
                 found = true;
                 break;
             }
-            else {
-                int oa = appSortOrder(existingApp.name, lastPlayed, m_Pinned);
-                if (oa != ob ? ob < oa : existingApp.name.toLower() > newApp.name.toLower()) {
-                    insertionIndex = i;
-                    break;
-                }
-            }
         }
-
         if (!found) {
-            beginInsertRows(QModelIndex(), insertionIndex, insertionIndex);
-            m_VisibleApps.insert(insertionIndex, newApp);
+            const int at = m_VisibleApps.size();
+            beginInsertRows(QModelIndex(), at, at);
+            m_VisibleApps.append(newApp);
             endInsertRows();
         }
     }
@@ -720,23 +822,12 @@ bool AppModel::sortVisibleApps()
     if (m_VisibleApps.isEmpty() || m_Computer == nullptr)
         return false;
 
-    const QString lastPlayed = lastPlayedForSort();
-    reloadPinned();
-    const QSet<QString>& pinned = m_Pinned;
-
-    QVector<NvApp> sorted = m_VisibleApps;
-    std::stable_sort(sorted.begin(), sorted.end(),
-                     [&lastPlayed, &pinned](const NvApp& a, const NvApp& b) {
-        int oa = appSortOrder(a.name, lastPlayed, pinned), ob = appSortOrder(b.name, lastPlayed, pinned);
-        if (oa != ob) return oa < ob;
-        return a.name.toLower() < b.name.toLower();
-    });
-
+    const QVector<NvApp> sorted = ordered(m_VisibleApps);
     if (sorted == m_VisibleApps)
         return false;
 
-    // A reset rather than moveRows: the only time this fires is a session ending, which is
-    // also the moment the page is being rebuilt around the user anyway.
+    // A reset rather than moveRows: it fires after a session, a change of mode and a step of
+    // a move — the page finds its row again by id each time.
     beginResetModel();
     m_VisibleApps = sorted;
     endResetModel();

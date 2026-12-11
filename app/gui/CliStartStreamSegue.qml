@@ -1,8 +1,12 @@
 import QtQuick 2.0
 import QtQuick.Controls 2.2
 
+import Theme 1.0
+
 import ComputerManager 1.0
 
+// `StreamLight stream <host> <app>` until the curtain takes over (S53, 09/12/2026): on the app's
+// floor in the app's sizes, its error titled, its quit dialog the host page's (S24).
 Item {
     function onSearchingComputer() {
         stageLabel.text = qsTr("Connecting to the host…")
@@ -26,7 +30,7 @@ Item {
     }
 
     function onLaunchFailed(message) {
-        errorDialog.text = message
+        errorDialog.resultText = message
         errorDialog.open()
         console.error(message)
     }
@@ -36,7 +40,11 @@ Item {
         quitAppDialog.open()
     }
 
+    // For the capture tool only (S53, AppShell.devGlobal): the waiting line, with no launcher.
+    property string devText: ""
+
     StackView.onActivated: {
+        if (devText !== "") { stageLabel.text = devText; return }
         if (!launcher.isExecuted()) {
             // (toolbar removed in 3.0 redesign)
 
@@ -48,6 +56,8 @@ Item {
             launcher.execute(ComputerManager)
         }
     }
+
+    NebbiaBackground { anchors.fill: parent }
 
     Row {
         anchors.centerIn: parent
@@ -62,25 +72,30 @@ Item {
         Label {
             id: stageLabel
             height: stageSpinner.height
-            font.pointSize: 20
+            font.family: Theme.family
+            font.pixelSize: Theme.pxTitle
+            color: Theme.stageText
             verticalAlignment: Text.AlignVCenter
-
-            wrapMode: Text.Wrap
         }
     }
 
     ErrorMessageDialog {
         id: errorDialog
+        headerText: qsTr("Couldn't start the stream")
 
         onClosed: {
             Qt.quit();
         }
     }
 
+    // As the host page's (S24): the title the action and its object.
     NavigableMessageDialog {
         id: quitAppDialog
-        text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
-        standardButtons: Dialog.Yes | Dialog.No
+        text: qsTr("Unsaved progress will be lost")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        headerText: qsTr("Quit %1").arg(String(appName).replace(/</g, "‹"))
+        acceptText: qsTr("Quit")
+        affirmativeIsDanger: true
         property string appName : ""
 
         function quitApp() {

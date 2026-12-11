@@ -1,4 +1,6 @@
 #include "boxartmanager.h"
+#include <QDateTime>
+#include <QFileInfo>
 #include "../path.h"
 
 #include <QImageReader>
@@ -119,6 +121,12 @@ bool BoxArtManager::needsRefresh(const QString& path)
         return false;
     }
     s_Checked.insert(path);
+
+    // A week old: asked again (04/12/2026, Marcello: covers change now and then — an expansion, a
+    // new edition). Once per cover per run, from the host on the local network; the host refreshes
+    // its own from the stores every 30 days (StreamTweak's CoverArtFetcher.RefreshAfter).
+    if (QFileInfo(path).lastModified().secsTo(QDateTime::currentDateTime()) > 7 * 24 * 3600)
+        return true;
 
     QImageReader reader(path);
     QSize size = reader.size();

@@ -9,9 +9,11 @@ import ComputerModel 1.0
 import ComputerManager 1.0
 import StreamingPreferences 1.0
 import SdlGamepadKeyNavigation 1.0
+import InputHints 1.0
 import SystemProperties 1.0
 import AppUpdate 1.0
 import PyroWaveTest 1.0
+import GameArt 1.0
 
 /*
  * Home — the stage.
@@ -42,6 +44,22 @@ FocusScope {
     property int tabIndex: 0
     readonly property int  hostCount: hostProbes.count
     readonly property bool addTabSelected: tabIndex >= hostCount
+
+    // 9.0.0 «A · Quadro»: where the tile is, in this page's coordinates, and its corners — AppShell
+    // hands them to HomeBackdrop, which draws the tile under the page. The stage's anchored place,
+    // never its slide (that moves only what is inside).
+    readonly property rect stageRect: Qt.rect(hostStage.x, hostStage.y, hostStage.width, hostStage.height)
+    readonly property real stageRadius: hostStage.tileRadius
+    // Home C (26/11/2026): with a game to continue, the tile shows that game's wallpaper.
+    readonly property string continueHero: GameArt.revision >= 0 && hostStage._continueGame !== ""
+                                           ? GameArt.hero(hostStage._continueGame) : ""
+    // One focus ring at a time (G4, S2-S3 01/12/2026): Home draws its ring only while its keys land
+    // here — a popup opened from it (Options, Power, Rename…) takes the ring with the focus. With the
+    // window inactive Qt drops the focus chain, so the ring stays as it was there.
+    readonly property bool _keysHere: navRoot.activeFocus || !Window.active
+    // What A does now, for the status bar (G1 D8.2).
+    readonly property string focusedVerb: addTabSelected ? ""
+                                        : focusZone === 0 ? qsTr("Choose") : hostStage.focusedLabel
 
     // The host index, or -1 on the add tab. AppShell reads this to decide which host's
     // active profile greys out rows in Settings, and already guards on >= 0 — so the add
@@ -172,7 +190,8 @@ FocusScope {
     // ── The profile list (8.7.1, #53) ────────────────────────────────────────
     // Here the count IS the question, unlike the cycle above: there is no list to open on a host
     // without profiles. Read by AppShell for the Start prompt.
-    readonly property bool focusedHasProfiles: currentHost ? currentHost.profileCount >= 1 : false
+    // Not on *Add a host* (review 26/11/2026: the bar offered a list that W could not open there).
+    readonly property bool focusedHasProfiles: !addTabSelected && currentHost ? currentHost.profileCount >= 1 : false
 
     // Drops the list from the card's profile badge: Start / W, the status bar's prompt, or a click
     // on the badge. ⚠️ 8.8.0: holding LT/RT no longer opens it (8.7.1 did, from Home and the host
@@ -319,6 +338,114 @@ FocusScope {
         if (ok && i < 2) _wakeBeginStep(i + 1)
     }
 
+    // Only for the capture tool (docs/strumenti, `call HomeScreen.devWakePreview <state>`): the
+    // Wake window in one of its states with made-up times — nothing is sent, no timer runs.
+    // state: send · host · streamtweak · fail · done.
+    // For the capture tool only (docs/strumenti, S14): the link question as it comes after a
+    // stream, on the host in focus. Never reached otherwise.
+    function devLinkRestorePreview(unused) {
+        linkRestoreDialog.hostName = currentHost ? currentHost.name : "FOGGY"
+        linkRestoreDialog.pcUuid = currentHost ? hostUuidAt(currentHost.index) : ""
+        linkRestoreDialog.open()
+    }
+
+    // For the capture tool only (S16): the pairing popup with a made-up PIN, no pairing started;
+    // "error" adds the answer a wrong PIN gets.
+    function devPairPreview(state) {
+        pairDialog.pcName = currentHost ? currentHost.name : "FOGGY"
+        pairDialog.pcUuid = ""
+        if (!pairDialog.visible) pairDialog.open()
+        pairDialog.started("4827")
+        if (state === "error") pairingComplete(qsTr("The PIN from the PC didn't match. Please try again."))
+    }
+
+    // For the capture tool only (S17): the StreamTweak access PIN as it shows while the host's
+    // approval is pending; nothing is sent to the host.
+    function devStPinPreview(state) {
+        if (!currentHost) return
+        delete stPinDismissed[hostUuidAt(currentHost.index)]
+        stShowPin(currentHost.index, currentHost.name, "", "5318")
+        if (state === "denied") stHidePin(currentHost.index, "denied")
+    }
+
+    // For the capture tool only (S18): the Update host popup in one of its phases, with a made-up
+    // list; nothing is asked of the host and nothing polls. "off" clears it.
+    function devUpdatePreview(state) {
+        if (state === "off") { clearUpdateJob(); return }
+        updatePollTimer.stop()
+        updateJobHostUuid = currentHost ? hostUuidAt(currentHost.index) : ""
+        updateJobHostName = currentHost ? currentHost.name : "FOGGY"
+        updateJobActive = true
+        updateJobError = ""
+        updateJobUpdates = [
+            { title: "2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5072033)", kb: "KB5072033", category: "security", sizeMb: 812, selectable: true },
+            { title: "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.441.120.0)", kb: "KB2267602", category: "defender", sizeMb: 1400, selectable: true },
+            { title: "NVIDIA - Display - 32.0.15.9157", kb: "", category: "optional", sizeMb: 912, selectable: true },
+            { title: "Windows 11, version 26H1", kb: "", category: "upgrade", sizeMb: 4200, selectable: false }
+        ]
+        updateJobCounts = { security: 1, defender: 1, optional: 1, upgrade: 1 }
+        var m = { checking: ["CHECKING", ""], ready: ["CHECK_READY", ""],
+                  working: ["DOWNLOADING", "Downloading 1 of 2 updates…"],
+                  installing: ["INSTALLING", "Installing 2 updates…"],
+                  rebooting: ["REBOOTING", "Host is restarting to finish updates."],
+                  done: ["DONE", "Updates installed. No restart needed."],
+                  none: ["NO_UPDATES", "The host is up to date."],
+                  error: ["ERROR", "Couldn't install the updates."] }[state] || ["CHECKING", ""]
+        updateJobPhase = m[0]
+        updateJobMessage = m[1]
+        if (state === "error") updateJobError = "0x80240022"
+        openUpdateDialog()
+    }
+
+    // For the capture tool only (S19): the one-time «settings reset» notice.
+    function devSettingsResetPreview(unused) { settingsResetDialog.open() }
+
+    // For the capture tool only (S20): the Home's error as it shows — no Desktop entry to unlock with.
+    // (The «unsupported server» one went with Moonlight's compatibility check, 03/12/2026.)
+    function devErrorPreview(kind) {
+        var name = currentHost ? currentHost.name : "FOGGY"
+        errorDialog.headerText = qsTr("Couldn't unlock %1").arg(name)
+        errorDialog.resultText = qsTr("It has no Desktop entry")
+        errorDialog.text = qsTr("Add a Desktop app in the host's streaming server, then try again")
+        errorDialog.open()
+    }
+
+    // For the capture tool only: the selected host's page, as Open does — never through a key, so a
+    // script can never press Play again by mistake (03/12/2026: a stray Return launched a game).
+    function devOpenHostPage(unused) { runAction("open") }
+    // The same for the selected host's profiles (S30, 04/12/2026).
+    function devOpenProfiles(unused) { runAction("profiles") }
+    // And its Options menu (04/12/2026: the corners of the glass).
+    function devOpenOptions(unused) { runAction("options") }
+    // S42: the StreamTweak section, as its button on the dock opens it (reads only).
+    function devOpenHostSection(unused) { runAction("streamtweak") }
+    // S54: an Options entry by name, for the popups it opens — only the ones that open a window and
+    // send nothing (no Wake, Pair, Tailscale, Unlock, Continue or theme), so a script cannot act.
+    function devAction(kind) {
+        if (["viewDetails", "rename", "wakeMac", "delete", "background", "pyrowaveTest"].indexOf(kind) >= 0)
+            runAction(kind)
+    }
+
+    function devWakePreview(state) {
+        var now = Date.now()
+        wakeHostName = "FOGGY"
+        wakeDetail = ""
+        _wakeWaitsForStreamTweak = true
+        wakeNow = now
+        var start = [now - 400, now - 12300, now - 4100]
+        var ms = [-1, -1, -1], res = ["", "", ""], st = [0, 0, 0]
+        if (state === "send")             { st = [now - 200, 0, 0] }
+        else if (state === "host")        { st = [start[0], now - 12300, 0]; ms = [180, -1, -1]; res = ["ok", "", ""] }
+        else if (state === "streamtweak") { st = [start[0], now - 30000, now - 4100]; ms = [180, 25900, -1]; res = ["ok", "ok", ""] }
+        else if (state === "fail")        { st = [start[0], now - 90000, 0]; ms = [180, 90000, -1]; res = ["ok", "fail", ""]; wakeDetail = qsTr("The host never came online") }
+        else if (state === "done")        { st = [start[0], now - 30000, now - 4100]; ms = [180, 25900, 3900]; res = ["ok", "ok", "ok"] }
+        wakeStep = state === "send" ? 0 : state === "host" || state === "fail" ? 1 : 2
+        wakeStepStart = st
+        wakeStepMs = ms
+        wakeStepResult = res
+        wakeDialog.open()
+    }
+
     function startWake(idx, hostName) {
         // A launch is unlocking a host (#35) and owns the Desktop session's close; the wake
         // would share _waitingForQuit with it. Seconds at most, and a wake is pressed again.
@@ -454,7 +581,7 @@ FocusScope {
 
         if (h.busy) {
             appShell.showApps(h.index, computerModel, false,
-                              h.name, h.address, h.gpuModel, h.isTailscaleClone)
+                              h.name, h.gpuModel, h.isTailscaleClone)
             return
         }
 
@@ -485,7 +612,7 @@ FocusScope {
             // The gate said it was there when the card was drawn. If it has gone since, the
             // library is the honest place to land — it will show what the host does have.
             appShell.showApps(h.index, computerModel, false,
-                              h.name, h.address, h.gpuModel, h.isTailscaleClone)
+                              h.name, h.gpuModel, h.isTailscaleClone)
             return
         }
 
@@ -522,7 +649,7 @@ FocusScope {
             // The session ended, or moved to something the list does not name, between drawing
             // the card and the press. The host page shows what is actually there.
             appShell.showApps(h.index, computerModel, false,
-                              h.name, h.address, h.gpuModel, h.isTailscaleClone)
+                              h.name, h.gpuModel, h.isTailscaleClone)
             return
         }
 
@@ -530,7 +657,7 @@ FocusScope {
         if (!session) {
             console.warn("[resume] could not create a session for the running game")
             appShell.showApps(h.index, computerModel, false,
-                              h.name, h.address, h.gpuModel, h.isTailscaleClone)
+                              h.name, h.gpuModel, h.isTailscaleClone)
             return
         }
 
@@ -550,11 +677,19 @@ FocusScope {
         // again by uuid rather than trusting the row it had at launch (see hostIndexOf()).
         var hostUuid = hostUuidAt(h.index)
 
+        // The dock's link badge (HostStage), for the curtain (10/12/2026).
+        var v = h.linkVia ? h.linkVia : ""
+        var hostBadge = h.linkText && h.linkText.length > 0
+            ? { text: v === "wifi" ? qsTr("Wi-Fi") : h.linkText,
+                glyph: v === "wifi" ? "" : v === "tailscale" || v === "other" ? "" : "" }
+            : null
+
         var segue = comp.createObject(stackView, {
-            "appName":  name,
-            "boxArt":   (cover !== undefined ? cover : ""),
-            "session":  session,
-            "isResume": isResume,
+            "appName":   name,
+            "boxArt":    (cover !== undefined ? cover : ""),
+            "session":   session,
+            "isResume":  isResume,
+            "hostBadge": hostBadge,
             /*
              * ⚠️ This does NOT come back to Home, and the difference is not a preference.
              *
@@ -579,7 +714,7 @@ FocusScope {
                 if (idx < 0) return                     // the host was removed meanwhile
                 homeScreen.appShell.noteStreamEnded(idx, h.name)
                 homeScreen.appShell.showApps(idx, computerModel, false,
-                                             h.name, h.address, h.gpuModel,
+                                             h.name, h.gpuModel,
                                              h.isTailscaleClone)
             }
         })
@@ -685,7 +820,16 @@ FocusScope {
 
     function _wakeUnlockDone(ok) {
         wakeUnlocking = false
-        if (!ok) { _endWake(); return }
+        if (!ok) {
+            // ⚠️ 26/11/2026 (the SER9's log): a pad closed without unlocking — B, Esc, the host
+            // dropping us — left the Desktop carrier running on the host. The card's Unlock then
+            // took it for the user's own session, rejoined it and left it open, and Open resumed
+            // it. Nobody asked for it: close it, without waiting, and end the wake as before.
+            console.log("[unlock] PIN pad closed without unlocking — closing the Desktop session")
+            unlockAppModel.quitUnlockSession()
+            _endWake()
+            return
+        }
         _noteUnlocked(wakeUuid)
         console.log("[unlock] unlocked — closing the Desktop session on the host")
         _closeUnlockSession("wake")
@@ -703,7 +847,9 @@ FocusScope {
         _afterQuit = then
         _waitingForQuit = true
         quitWaitTimer.restart()
-        unlockAppModel.quitRunningApp()
+        // ⚠️ Forced (26/11/2026): this client may never have seen the Desktop running — see
+        // ComputerManager::quitRunningApp().
+        unlockAppModel.quitUnlockSession()
     }
 
     // Set while the host is being asked to close the unlock session.
@@ -795,8 +941,15 @@ FocusScope {
         if (r === "") return
         if (!_lcLaunchFn) {
             // The card's Unlock: there is no launch to fall back on, so say why nothing opened.
-            errorDialog.text = (r === "wait") ? qsTr("This host has no Desktop entry") : r
-            errorDialog.helpText = ""
+            // S20: what failed, what happened, what to do.
+            errorDialog.headerText = qsTr("Couldn't unlock %1").arg(_lcHostName)
+            if (r === "wait") {
+                errorDialog.resultText = qsTr("It has no Desktop entry")
+                errorDialog.text = qsTr("Add a Desktop app in the host's streaming server, then try again")
+            } else {
+                errorDialog.resultText = r
+                errorDialog.text = ""
+            }
             errorDialog.open()
             _lcEnd()
             return
@@ -813,6 +966,8 @@ FocusScope {
             // Backed out of the pad, or the host dropped the session: nothing is launched. The
             // user is back where they pressed, and pressing again asks again.
             console.log("[unlock] PIN pad closed without unlocking — no launch")
+            // Our Desktop carrier is closed, as after a wake (26/11/2026); a rejoined game is not.
+            if (!_lcRejoin) unlockAppModel.quitUnlockSession()
             _lcEnd()
             return
         }
@@ -918,26 +1073,6 @@ FocusScope {
      */
     property string _unlockCarrierUuid : ""
     readonly property int _unlockCarrierIndex : hostIndexOf(_unlockCarrierUuid)
-
-    /*
-     * Any host is streaming right now (6.0.0). AppShell hands it to AmbientBackground, whose
-     * waves run twice as fast while it is true.
-     *
-     * Over every host, not just the one on screen: the floor is the whole app's, and a session
-     * running on the host you have scrolled away from is still a session. Each probe works out
-     * its own answer (pStreaming) with the card's rule; this only ORs them.
-     *
-     * ⚠️ The early return is correct, not a shortcut that loses updates: a binding tracks what
-     * it actually read, so it listens to every probe up to the first streaming one, and when
-     * that one stops it re-runs and reads further.
-     */
-    readonly property bool anyStreaming: {
-        for (var i = 0; i < hostProbes.count; i++) {
-            var p = hostProbes.itemAt(i)
-            if (p && p.pStreaming) return true
-        }
-        return false
-    }
 
     function _runningFor(idx, live) {
         if (!live) return ({})
@@ -1149,7 +1284,16 @@ FocusScope {
         stepMs:     homeScreen.wakeStepMs
         stepResult: homeScreen.wakeStepResult
         nowMs:      homeScreen.wakeNow
+        appShell:   homeScreen.appShell
         onCancelled: homeScreen._endWake()
+        // Try again (S6): the same host, a fresh wake.
+        onRetry: {
+            var u = homeScreen.wakeUuid
+            var n = homeScreen.wakeHostName
+            homeScreen._endWake()
+            var i = homeScreen.hostIndexOf(u)
+            if (i >= 0) homeScreen.startWake(i, n)
+        }
     }
 
     // Used to find one app by name and launch it: the Desktop for an unlock, and the game
@@ -1411,7 +1555,6 @@ FocusScope {
     // must confirm matches the prompt on the host. Auto-closes once approved.
     property string stPinValue: ""
     property string stPinHostName: ""
-    property string stPinHostAddr: ""
     // Both by uuid, see hostIndexOf(): a dismissal filed under a row would silence whichever
     // host took that row next, and leave the one dismissed free to nag again.
     property string stPinHostUuid: ""
@@ -1421,15 +1564,17 @@ FocusScope {
         if (stPinDismissed[uuid]) return    // don't re-nag after a manual dismiss
         stPinValue = pin
         stPinHostName = name
-        stPinHostAddr = addr
         stPinHostUuid = uuid
-        stPinDialog.open()
+        stPinDialog.showPending()
     }
-    function stHidePin(idx) {
+    // S17 (03/12/2026): a refusal is said in the popup, which stays up until closed; any other answer
+    // (authorized, unknown) closes it. The uuid is cleared first, so neither counts as a dismissal.
+    function stHidePin(idx, state) {
         var uuid = hostUuidAt(idx)
         if (stPinHostUuid === uuid) {
             stPinHostUuid = ""
-            stPinDialog.close()
+            if (state === "denied" && stPinDialog.visible) stPinDialog.showDenied()
+            else stPinDialog.close()
         }
         delete stPinDismissed[uuid]         // state changed → allow showing again later
     }
@@ -1457,25 +1602,28 @@ FocusScope {
         ComputerManager.computerAddCompleted.disconnect(addComplete)
     }
 
+    // S16 (03/12/2026): a failure stays in the pairing popup (Try again | Cancel). Success closes it.
+    // Once the user has cancelled, a late answer (the host giving up on the PIN) says nothing: they
+    // walked away from it on purpose.
     function pairingComplete(error) {
-        pairDialog.close()
-        if (error !== undefined) {
-            errorDialog.text = error
-            errorDialog.helpText = ""
-            errorDialog.open()
+        if (error === undefined) {
+            if (pairDialog.visible) pairDialog.close()
+            return
         }
+        if (pairDialog.visible) pairDialog.failed(error)
     }
 
+    function _startPairing(idx) {
+        if (idx < 0) return
+        var pin = computerModel.generatePinString()
+        computerModel.pairComputer(idx, pin)
+        pairDialog.started(pin)
+    }
+
+    // S15 (03/12/2026): the Add a host dialog answers its own search — inside it while open, as a
+    // notice once closed. The error dialog with Help to Moonlight's guide is no longer used here.
     function addComplete(success, detectedPortBlocking) {
-        if (!success) {
-            errorDialog.text = qsTr("Could not connect to that host.")
-            if (detectedPortBlocking) {
-                errorDialog.text += "\n\n" + qsTr("This network is blocking StreamLight. Streaming over the Internet may not work while you are on it.")
-            } else {
-                errorDialog.helpText = qsTr("Open Help for possible solutions.")
-            }
-            errorDialog.open()
-        }
+        addPcDialog.addFinished(success, detectedPortBlocking)
     }
 
     function createModel() {
@@ -1534,6 +1682,8 @@ FocusScope {
             readonly property bool   stEnabled: model.streamTweakEnabled
 
             property string stAuth: ""
+            // The host's clock less this device's, in seconds (CAPS "time=", StreamTweak 10.5.0).
+            property int stClockSkew: 0
 
             /*
              * The host is at its lock screen (7.0.0, #35): the card offers Unlock instead of
@@ -1558,6 +1708,9 @@ FocusScope {
             property bool   stLinkChanging: false
             property double stLinkChangedAt: 0
             property string stSpeedRaw: ""
+            // How this device reaches the host, from NETINFO's "via" (StreamTweak 10.5.0): the
+            // dock's link badge draws a cable, Wi-Fi or Tailscale with it. "" = an older host.
+            property string stVia: ""
             property bool   stAllowsLink: false
             property bool   stSwitched: false
             property int    stLocalMbps: 0
@@ -1633,7 +1786,6 @@ FocusScope {
                     asleep:            model.asleep,
                     serverRestart:     model.serverRestart,
                     pyroWaveTest:      model.pyroWaveTest,
-                    serverSupported:   model.serverSupported,
                     details:           model.details,
                     address:           model.address,
                     physicalAddress:   model.physicalAddress,
@@ -1650,12 +1802,14 @@ FocusScope {
                     // activeProfileSlot, so cycling profiles with LB/RB moves the badges.
                     streamOverride:    stOverride,
                     stageImage:        model.stageImage,
-                    stageOpacity:      model.stageOpacity,
+                    homeDim:           model.homeDim,
                     auth:              stAuth,
+                    clockSkew:         stClockSkew,
                     stEnabled:         stEnabled,
                     hostSection:       stHostSection,
                     hostVersion:       stHostVersion,
                     linkText:          homeScreen.formatStreamTweakStatus(stSpeedRaw),
+                    linkVia:           stVia,
                     willSwitchLink:    willSwitchLink,
                     cantSwitchLink:    cantSwitchLink,
                     localMbps:         stLocalMbps,
@@ -1697,29 +1851,16 @@ FocusScope {
 
             function push() { if (isCurrent) homeScreen.currentHost = record() }
 
-            /*
-             * This host is streaming right now (6.0.0), for the background's waves —
-             * see anyStreaming on the root. The SAME expression as the card's runningApp
-             * above, on purpose: the flow must speed up exactly when "Streaming now" shows,
-             * which means the PIN unlock's own Desktop session and a wake in progress do not
-             * count. _runningFor() already knows both; a second rule here would drift from it.
-             *
-             * It re-evaluates on model.busy / model.online and on the wake and unlock state
-             * that _runningFor() reads — the same dependencies that keep the card current.
-             */
-            readonly property bool pStreaming:
-                homeScreen._runningFor(index, model.busy && model.online).name !== undefined
-
             // An array binding re-evaluates when any element does, and yields a new object
             // each time, so this fires on every model role change without needing a handler
             // per role. It is the cheapest way to keep one plain record in step with a model.
             readonly property var _watch: [
                 model.name, model.online, model.paired, model.busy, model.statusUnknown,
-                model.wakeable, model.serverSupported, model.address, model.physicalAddress,
+                model.wakeable, model.address, model.physicalAddress,
                 model.tailscaleAddress, model.hasTailscale, model.tailscaleActive,
                 model.gpuModel, model.profileCount, model.activeProfileSlot,
                 model.activeProfileName, model.stageImage,
-                model.stageOpacity, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion,
+                model.homeDim, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion, stClockSkew,
                 willSwitchLink, cantSwitchLink, stLastPlayed, stMatchLink,
                 stLinkChanging, stSwitched, stAllowsLink, stSessionActive, stLocked,
                 // What _runningFor() reads to hide the PIN unlock's own session (6.0.0).
@@ -1888,16 +2029,18 @@ FocusScope {
                     // A settled answer: this host speaks NETINFO, so STATUS can stop (8.8.2).
                     // With STATUS off, "no speed" has to be said here as STATUS said it.
                     probe.stNetInfoOk = true
+                    if (info.via !== undefined) probe.stVia = info.via
                     if (info.currentMbps !== undefined && info.currentMbps > 0)
                         probe.stSpeedRaw = String(info.currentMbps)
                     else if (info.currentMbps !== undefined)
                         probe.stSpeedRaw = "UNKNOWN"
                 }
 
-                function onStreamTweakCapsReceived(idx, hostSection, version) {
+                function onStreamTweakCapsReceived(idx, hostSection, version, clockSkew) {
                     if (idx !== index) return
                     probe.stHostSection = hostSection
                     probe.stHostVersion = version
+                    probe.stClockSkew = clockSkew
                 }
 
                 function onStreamTweakAuthReceived(idx, state, pin) {
@@ -1916,7 +2059,7 @@ FocusScope {
                     if (state === "pending" && pin.length > 0)
                         homeScreen.stShowPin(index, model.name, model.address, pin)
                     else
-                        homeScreen.stHidePin(index)
+                        homeScreen.stHidePin(index, state)
                 }
             }
         }
@@ -1956,9 +2099,11 @@ FocusScope {
         anchors.fill: parent
         focus: true
 
+        // The host strip wraps round, as every strip does (G1 D4): from the last stop to the first.
         function _selectTab(i) {
-            if (i < 0 || i > homeScreen.hostCount) return false
-            homeScreen.tabIndex = i
+            var n = homeScreen.hostCount + 1          // the hosts and «Add a host»
+            if (n <= 0) return false
+            homeScreen.tabIndex = ((i % n) + n) % n
             return true
         }
 
@@ -1985,19 +2130,14 @@ FocusScope {
             } else if (event.key === Qt.Key_E) {
                 homeScreen.cycleFocusedProfile(1);  event.accepted = true
             }
-            // The profile list (8.7.1, #53): Start on the pad (Key_F18, free on Home), W on the
-            // keyboard — between Q and E, as the list sits between the two triggers.
-            else if (event.key === Qt.Key_F18 || event.key === Qt.Key_W) {
-                if (!event.isAutoRepeat) homeScreen.openProfileList()
-                event.accepted = true
-            } else if (event.key === Qt.Key_P) {
+            // The grammar's keys (G1 of docs/grammatica-ui.md, S1 01/12/2026): the keyboard is the pad
+            // one to one, no other letters. X = Power, Y = Settings. Start, RS and View do nothing on
+            // Home: the profile list opens with A on the profile chip, the theme and the host's details
+            // are in Options (S2, 01/12/2026).
+            else if (event.key === Qt.Key_X) {
                 homeScreen.openPowerForCurrent(); event.accepted = true
-            } else if (event.key === Qt.Key_S) {
+            } else if (event.key === Qt.Key_Y) {
                 if (appShell) appShell.openSettings(); event.accepted = true
-            }
-            // The theme toggle (7.0.0): right stick click (Key_F19) on the pad, T on the keyboard.
-            else if (event.key === Qt.Key_F19 || event.key === Qt.Key_T) {
-                if (appShell) appShell.toggleTheme(); event.accepted = true
             }
         }
 
@@ -2011,19 +2151,28 @@ FocusScope {
             else                            hostStage.moveAction(1)
             event.accepted = true
         }
+        // 9.0.0 «Copertina»: Up/Down walk host pill → Continue → dock, and back (Marcello,
+        // 23/11/2026). Coming down from the pill the focus lands where the stage starts it —
+        // Play again / Resume when there is one (HostStage.resetFocus).
         Keys.onUpPressed: function(event) {
+            if (homeScreen.focusZone === 1 && hostStage.moveVertical(-1)) { event.accepted = true; return }
             homeScreen.focusZone = 0
             event.accepted = true
         }
         Keys.onDownPressed: function(event) {
-            homeScreen.focusZone = 1
+            if (homeScreen.focusZone === 0) {
+                homeScreen.focusZone = 1
+                hostStage.resetFocus()
+            } else {
+                hostStage.moveVertical(1)
+            }
             event.accepted = true
         }
 
-        // A — activate. On the tab strip it means "take me to this host's actions", which is
-        // the only sensible reading of pressing A on something already selected.
+        // A — activate. On the host pill it means "take me to this host", which is the only
+        // sensible reading of pressing A on something already selected.
         function _activate() {
-            if (homeScreen.focusZone === 0) homeScreen.focusZone = 1
+            if (homeScreen.focusZone === 0) { homeScreen.focusZone = 1; hostStage.resetFocus() }
             else                            hostStage.activateFocused()
         }
         Keys.onReturnPressed: function(event) { _activate(); event.accepted = true }
@@ -2044,8 +2193,8 @@ FocusScope {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: homeScreen._px(44)
-        anchors.rightMargin: homeScreen._px(44)
+        anchors.leftMargin: Math.round(48 * Theme.k)       // the page margin (G6 D2)
+        anchors.rightMargin: Math.round(48 * Theme.k)
         /*
          * 22 and 60 are the clock's own top and height, not free numbers — at the clock's own
          * scale too (see homeScreen._u), or they stop matching the moment the window is not
@@ -2077,39 +2226,33 @@ FocusScope {
             width: homeScreen._px(46); height: homeScreen._px(46)
             // Rasterise at device-pixel resolution so HiDPI displays get a sharp image
             // regardless of Windows scaling (100% / 150% / 200%).
-            sourceSize.width:  homeScreen._px(46) * Screen.devicePixelRatio
-            sourceSize.height: homeScreen._px(46) * Screen.devicePixelRatio
+            sourceSize.width:  width * Screen.devicePixelRatio
+            sourceSize.height: height * Screen.devicePixelRatio
             fillMode: Image.PreserveAspectFit
             smooth: true
             mipmap: true
         }
 
-        Column {
+        /*
+         * 9.0.0 «A · Quadro» (25/11/2026): the wordmark alone, centred on the icon — no "a Moonlight
+         * fork" under it — with its capitals about half the icon's height (DM Sans caps ≈ 0.7 of the
+         * size: 31 against 46, the mockup's 40 against 60) and wide tracking. It stands on the
+         * theme's ground now, outside the tile, so it is the theme's text, no shadow.
+         */
+        Text {
+            id: brandWord
             anchors.left: brandIcon.right
-            anchors.leftMargin: homeScreen._px(14)
+            anchors.leftMargin: homeScreen._px(13)
             anchors.verticalCenter: brandIcon.verticalCenter
-            // The cluster's own spacing, so the gap under the wordmark matches the gap under
-            // the clock opposite it.
-            spacing: homeScreen._px(4)
-
-            // Uniform wordmark: "STREAMLIGHT" all caps, single size, Black weight, wide
-            // letter-spacing. Avoids the optical-weight mismatch of synthesised small-caps.
-            Label {
-                text: "STREAMLIGHT"
-                font.family: Theme.family
-                font.pixelSize: homeScreen._px(Theme.fontH1)
-                font.weight: Font.Black
-                font.bold: true
-                font.letterSpacing: 3.6 * homeScreen._u
-                color: Theme.text
-            }
-
-            Label {
-                text: qsTr("a Moonlight fork")
-                font.family: Theme.family
-                font.pixelSize: homeScreen._px(Theme.fontSmall)
-                color: Theme.text3
-            }
+            anchors.verticalCenterOffset: Math.max(1, homeScreen._px(1))
+            // ⚠️ The wordmark keeps its spaced capitals (Marcello, 01/12/2026: «preferivo il vecchio
+            // stile»): the app's name is a mark, the one declared exception to G5 D6.
+            text: "STREAMLIGHT"
+            color: Theme.text
+            font.family: Theme.family
+            font.pixelSize: homeScreen._px(31)
+            font.weight: Font.DemiBold
+            font.letterSpacing: homeScreen._px(31) * 0.225
         }
 
         // (The clock, the date and the battery used to close this row. They are the shell's
@@ -2120,15 +2263,42 @@ FocusScope {
     // ═════════════════════════════════════════════════════════════════════════
     // Tab strip — zone 1
     // ═════════════════════════════════════════════════════════════════════════
+    /*
+     * ⚠️ 9.0.0 «Copertina»: the hosts are a PILL OF GLASS at the top centre, on the brand's line
+     * (it was a strip under the brand, left-aligned). Since «A · Quadro» it stands
+     * on the theme's ground, the theme's glass. When the hosts do not fit, the pill scrolls — the
+     * selected one is kept in view, and the wheel scrolls it too (§9.7, §100.16).
+     */
+    // 9.0.0 «A · Quadro» (25/11/2026): the pill stands on the theme's ground, outside the tile —
+    // the theme's glass and words in both themes, picture or not.
+    // Where the strip rests (its centre), for the glide to and from the host page.
+    readonly property real stripRestCx: (tabStrip._leftEdge + tabStrip._rightEdge) / 2
     Item {
         id: tabStrip
-        anchors.top: brandRow.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: homeScreen._px(18)
-        anchors.leftMargin: homeScreen._px(44)
-        anchors.rightMargin: homeScreen._px(44)
-        height: homeScreen._px(44)
+        anchors.verticalCenter: brandRow.verticalCenter
+        // Centred in the room between the wordmark and the clock (03/12/2026, Marcello), not on the
+        // window: the empty space on its two sides is the same.
+        readonly property real _leftEdge: brandRow.x + brandWord.x + brandWord.width
+        readonly property real _rightEdge: homeScreen.appShell ? homeScreen.appShell.statusClusterLeft : parent.width
+        // On the way to and from the host page it glides to the ring's place (AppShell.stripCx).
+        x: Math.round((homeScreen.appShell ? homeScreen.appShell.stripCx(0, homeScreen.stripRestCx)
+                                           : homeScreen.stripRestCx) - width / 2)
+        // Between the brand and the clock: what is left of the width, minus their room.
+        // ⚠️ From the tabs and the shoulders, never from stripRow: its width follows the
+        // Flickable's, which follows this — a binding loop.
+        readonly property real _shoulders: homeScreen.hostCount >= 1 ? 2 * (homeScreen._px(44) + homeScreen._px(6)) : 0
+        width: Math.min(tabRow.implicitWidth + _shoulders + homeScreen._px(40),   // 20 each side: the glyphs clear the rounded ends (25/11/2026)
+                        Math.max(homeScreen._px(200), _rightEdge - _leftEdge - 2 * homeScreen._px(24)))
+        height: homeScreen._px(50)
+
+        GlassPanel {
+            anchors.fill: parent
+            // A rounded rectangle, not a pill (26/11/2026, Marcello): the shape of every other control;
+            // the tabs' radius plus the 6 between them and the edge, so the two curves run together.
+            radius: homeScreen._px(14)
+            onPicture: false
+            shadow: false
+        }
 
         /*
          * The strip, with its triggers as its two ends.
@@ -2140,9 +2310,8 @@ FocusScope {
          */
         Row {
             id: stripRow
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: homeScreen._px(14)
+            anchors.centerIn: parent
+            spacing: homeScreen._px(6)
 
             // One host is enough: the strip always carries "Add a host" as its last tab, so
             // there are still two stops and the shoulders do move. Requiring two would hide
@@ -2158,6 +2327,7 @@ FocusScope {
                         buttonKey: modelData.btn
                         keyLabel:  modelData.key
                         size: homeScreen._px(28)
+                        onDark: false
                         opacity: ltMouse.containsMouse ? 1.0 : 0.85
                     }
                     // Clickable, because a mouse has no triggers and the strip must not become
@@ -2172,11 +2342,55 @@ FocusScope {
                 }
             }
 
+        Flickable {
+            id: tabFlick
+            anchors.verticalCenter: parent.verticalCenter
+            // What the pill has left after its two shoulders.
+            width: Math.max(0, Math.min(tabRow.implicitWidth,
+                                        tabStrip.width - homeScreen._px(40) - tabStrip._shoulders))
+            height: tabRow.implicitHeight
+            contentWidth: tabRow.implicitWidth
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: contentWidth > width
+            interactive: contentWidth > width
+
+            // The selected host stays in view.
+            function _reveal() {
+                var t = tabRepeater.itemAt(homeScreen.tabIndex)
+                if (!t) return
+                if (t.x < contentX) contentX = t.x
+                else if (t.x + t.width > contentX + width) contentX = t.x + t.width - width
+            }
+            Connections {
+                target: homeScreen
+                function onTabIndexChanged() { tabFlick._reveal() }
+            }
+            onWidthChanged: _reveal()
+
+            // A Flickable that only moves sideways ignores the wheel (Qt 6.12, §100.16). A
+            // MouseArea that takes no button: HomeScreen's old QtQuick import has no WheelHandler.
+            MouseArea {
+                parent: tabFlick
+                anchors.fill: parent
+                z: 1
+                acceptedButtons: Qt.NoButton
+                enabled: tabFlick.interactive
+                onWheel: function(wheel) {
+                    var d = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x
+                    tabFlick.contentX = Math.max(0, Math.min(tabFlick.contentWidth - tabFlick.width,
+                                                             tabFlick.contentX - d))
+                    wheel.accepted = true
+                }
+            }
+
         Row {
             id: tabRow
-            spacing: homeScreen._px(8)
+            spacing: homeScreen._px(6)
 
             Repeater {
+                id: tabRepeater
                 model: hostProbes.count + 1     // hosts, then "Add a host"
 
                 delegate: Rectangle {
@@ -2187,23 +2401,25 @@ FocusScope {
                     readonly property bool _selected: index === homeScreen.tabIndex
                     readonly property bool _focused:
                         _selected && homeScreen.focusZone === 0 && !homeScreen._pointerMode
+                        && homeScreen._keysHere
                     readonly property bool _hovered:  tabMouse.containsMouse && homeScreen._pointerMode
 
-                    height: homeScreen._px(40)
-                    width: tabContent.implicitWidth + homeScreen._px(40)
-                    radius: homeScreen._px(9)
-                    // Glass (05/11/2026, variant A of docs/mockups/pulsanti): the selected host
-                    // is the wash tinted by the accent under a 55% hairline, the focus 22% under a
-                    // 2 px accent border, the pointer a plain wash. It was a solid Theme.cardHigh.
-                    color: _focused  ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : _selected ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.18)
-                         : _hovered  ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
+                    // 9.0.0: a pill inside the glass pill (HomeCopertinaMockup's HostTab) — the
+                    // selected host the accent at 20 % under its 70 % line, the focus 22 % under
+                    // 2 px, the pointer a plain wash; no grey line around anything.
+                    readonly property color _ink: Theme.accentFill
+                    readonly property color _fg:  Theme.text
+                    readonly property color _fg2: Theme.text2
+                    height: homeScreen._px(38)
+                    width: tabContent.implicitWidth + homeScreen._px(32)
+                    radius: homeScreen._px(8)   // a button's corner (26/11/2026), not a pill
+                    color: _focused  ? Qt.rgba(_ink.r, _ink.g, _ink.b, 0.14)
+                         : _selected ? Qt.rgba(_ink.r, _ink.g, _ink.b, 0.20)
+                         : _hovered  ? Qt.rgba(_fg.r, _fg.g, _fg.b, 0.08)
                          :             "transparent"
-                    border.width: _focused ? 2 : 1
-                    border.color: _focused  ? Theme.accentFill
-                                : _selected ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-                                : _hovered  ? Theme.lineHigh
-                                :             "transparent"
+                    border.width: !_focused && _selected ? 1.5 : 0
+                    border.color: Qt.rgba(_ink.r, _ink.g, _ink.b, 0.7)
+                    FocusGlow { anchors.fill: parent; radius: parent.radius; visible: tabItem._focused }
 
                     Row {
                         id: tabContent
@@ -2228,9 +2444,10 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: tabItem._isAdd ? "+  " + qsTr("Add a host")
                                                  : (tabItem._probe ? tabItem._probe.pName.toUpperCase() : "")
-                            color: tabItem._selected ? Theme.text : Theme.text3
+                            textFormat: Text.PlainText
+                            color: tabItem._selected ? tabItem._fg : tabItem._fg2
                             font.family: Theme.family
-                            font.pixelSize: homeScreen._px(Theme.fontTitle)
+                            font.pixelSize: Theme.pxBody
                             font.weight: Font.DemiBold
                         }
                     }
@@ -2249,6 +2466,7 @@ FocusScope {
                 }
             }
         }
+        }
 
             Repeater {
                 model: homeScreen.hostCount >= 1
@@ -2261,6 +2479,7 @@ FocusScope {
                         buttonKey: modelData.btn
                         keyLabel:  modelData.key
                         size: homeScreen._px(28)
+                        onDark: false
                         opacity: rtMouse.containsMouse ? 1.0 : 0.85
                     }
                     MouseArea {
@@ -2288,27 +2507,29 @@ FocusScope {
         var dir = tabIndex > _lastTabIndex ? 1 : -1
         _lastTabIndex = tabIndex
         if (Theme.reduceAnimations) return
-        stageShift.x = dir * homeScreen._px(60)
+        hostStage.slideX = dir * homeScreen._px(60)
         hostStage.opacity = 0.25
         stageIn.restart()
     }
     ParallelAnimation {
         id: stageIn
-        NumberAnimation { target: stageShift; property: "x"; to: 0; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { target: hostStage; property: "opacity"; to: 1; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: hostStage; property: "slideX"; to: 0; duration: Theme.motionBase; easing.type: Easing.OutCubic }
+        NumberAnimation { target: hostStage; property: "opacity"; to: 1; duration: Theme.motionBase; easing.type: Easing.OutCubic }
     }
 
     HostStage {
         id: hostStage
-        transform: Translate { id: stageShift }
-        anchors.top: tabStrip.bottom
+        // 9.0.0: under the brand's band, where the host pill now sits too.
+        anchors.top: brandRow.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.topMargin: homeScreen._px(14)
-        anchors.leftMargin: homeScreen._px(44)
-        anchors.rightMargin: homeScreen._px(44)
-        anchors.bottomMargin: homeScreen._px(18)
+        // A real frame round the tile (Home C, 26/11/2026): 64 at the sides, where 44 read as a
+        // margin that slipped rather than a frame.
+        anchors.topMargin: homeScreen._px(24)
+        anchors.leftMargin: homeScreen._px(64)
+        anchors.rightMargin: homeScreen._px(64)
+        anchors.bottomMargin: homeScreen._px(24)
 
         readonly property var _h: homeScreen.currentHost
 
@@ -2323,10 +2544,7 @@ FocusScope {
         locked:            _h ? _h.locked === true   : false
         asleep:            _h ? _h.asleep            : false
         serverRestart:     _h && _h.serverRestart ? _h.serverRestart : ""
-        serverSupported:   _h ? _h.serverSupported   : true
         hasTailscale:      _h ? _h.hasTailscale      : false
-        tailscaleActive:   _h ? _h.tailscaleActive   : false
-        tailscaleAddress:  _h ? _h.tailscaleAddress  : ""
         gpuModel:          _h ? _h.gpuModel          : ""
         profileCount:      _h ? _h.profileCount      : 0
         activeProfileSlot: _h ? _h.activeProfileSlot : -1
@@ -2335,6 +2553,7 @@ FocusScope {
         authState:         _h ? _h.auth              : ""
         streamTweakReason: homeScreen.streamTweakReasonFor(_h)
         hostLinkText:      _h ? _h.linkText          : ""
+        hostLinkVia:       _h && _h.linkVia ? _h.linkVia : ""
         willSwitchLink:    _h ? _h.willSwitchLink    : false
         cantSwitchLink:    _h ? _h.cantSwitchLink    : false
         linkSwitchText:    _h ? homeScreen.formatMbpsShort(_h.localMbps) : ""
@@ -2358,25 +2577,33 @@ FocusScope {
         justReadyText:     homeScreen._restoredHere && homeScreen.linkRestoreSpeed.length > 0
                                ? qsTr("Link back to %1").arg(homeScreen.linkRestoreSpeed)
                                : qsTr("Ready")
-        hideAddresses:     StreamingPreferences.hideHostIps
         lastPlayed:        (_h && _h.lastPlayed) ? _h.lastPlayed : ({})
+        // Read again whenever the record moves (the comma keeps lastPlayed as a dependency).
         runningApp:        (_h && _h.runningApp) ? _h.runningApp : ({})
 
-        // The physical (LAN) address stays the headline even when we are reaching the host
-        // over Tailscale — the 100.x one gets its own field rather than replacing it.
-        address: _h ? (_h.hasTailscale
-                       ? (_h.physicalAddress && _h.physicalAddress.length ? _h.physicalAddress : _h.address)
-                       : _h.address)
-                    : ""
+        // 9.0.0 (plan phase 4): the Continue game's logo. Asked for whenever the game or the host
+        // changes — GameArt looks a game up once, so asking again costs nothing — and read
+        // through `revision`, which moves when a picture arrives.
+        readonly property string _continueGame: _h && _h.runningApp && _h.runningApp.name ? _h.runningApp.name
+                                              : _h && _h.lastPlayed && _h.lastPlayed.name ? _h.lastPlayed.name : ""
+        gameLogo: GameArt.revision >= 0 && _continueGame !== "" ? GameArt.logo(_continueGame) : ""
+        function _askArt() {
+            if (_continueGame !== "" && homeScreen._selectedUuid !== "" && homeScreen.computerModel)
+                homeScreen.computerModel.requestGameArt(homeScreen._selectedUuid, _continueGame)
+        }
+        on_ContinueGameChanged: _askArt()
+        // An offline host is not asked (and not passed over for Steam): once it is up.
+        onOnlineChanged: _askArt()
+        Component.onCompleted: _askArt()
+        Connections {
+            target: homeScreen
+            function on_SelectedUuidChanged() { hostStage._askArt() }
+        }
 
-        // 7.0.0: the card is the theme's surface; a host may only add a picture over it.
-        backdropImage: (_h && _h.stageImage) ? _h.stageImage : ""
-        // Percent in the model, 0..1 on the card. The model already applies the default to a
-        // host that never set one, so the fallback here only covers the moment before a record.
-        backdropOpacity: ((_h && _h.stageOpacity) ? _h.stageOpacity
-                                                  : homeScreen.computerModel.stageOpacityDefault) / 100
 
-        zoneActive:  homeScreen.focusZone === 1
+        // One focus ring at a time (G4): a popup opened from Home holds the ring, not the dock
+        // or Continue under it (S2-S3, 01/12/2026).
+        zoneActive:  homeScreen.focusZone === 1 && homeScreen._keysHere
         pointerMode: homeScreen._pointerMode
 
         onActivated: function(kind) {
@@ -2413,6 +2640,10 @@ FocusScope {
         case "refresh":
             ComputerManager.startPolling()
             return
+        // S2 (01/12/2026): the theme from Options — its key (RS) went in G1.
+        case "theme":
+            if (appShell) appShell.toggleTheme()
+            return
         }
 
         if (!h) return
@@ -2427,14 +2658,8 @@ FocusScope {
             // Locked between the card being drawn and the press: unlock rather than open a
             // page AppShell would leave at once (7.0.0, #35).
             if (h.locked) { startUnlock(h); return }
-            if (!h.serverSupported) {
-                errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of StreamLight. You must update StreamLight to stream from %1.").arg(h.name)
-                errorDialog.helpText = ""
-                errorDialog.open()
-                return
-            }
             appShell.showApps(h.index, computerModel, false,
-                              h.name, h.address, h.gpuModel, h.isTailscaleClone)
+                              h.name, h.gpuModel, h.isTailscaleClone)
             break
 
         case "continue":
@@ -2446,10 +2671,10 @@ FocusScope {
             break
 
         case "pair":
-            var pin = computerModel.generatePinString()
-            computerModel.pairComputer(h.index, pin)
-            pairDialog.pin = pin
+            pairDialog.pcName = h.name
+            pairDialog.pcUuid = hostUuidAt(h.index)
             pairDialog.open()
+            _startPairing(h.index)
             break
 
         case "wake":
@@ -2458,16 +2683,15 @@ FocusScope {
 
         // The dialogs below are handed the host by uuid and read its row back through a
         // binding: any of them can stay open while the list moves (see hostIndexOf()).
+        // 9.0.0 (plan phase 6): a page of AppShell, no longer a popup.
         case "profiles":
-            hostProfilesDialog.pcUuid   = hostUuidAt(h.index)
-            hostProfilesDialog.hostName = h.name
-            hostProfilesDialog.reload()
-            hostProfilesDialog.open()
+            if (appShell) appShell.openProfilesPage(computerModel, hostUuidAt(h.index), h.name)
             break
 
         case "options":
             hostOptionsDialog.hostName = h.name
             hostOptionsDialog.items    = menuItemsFor(h)
+            hostOptionsDialog.anchorItem = hostStage.actionButton("options")
             hostOptionsDialog.open()
             break
 
@@ -2482,7 +2706,7 @@ FocusScope {
             // 100.x endpoint.
             if (computerModel.prepareTailscaleSession(h.index)) {
                 appShell.showApps(h.index, computerModel, true,
-                                  h.name, h.tailscaleAddress, h.gpuModel, true)
+                                  h.name, h.gpuModel, true)
             }
             break
 
@@ -2510,16 +2734,20 @@ FocusScope {
             break
 
         case "viewDetails":
-            showPcDetailsDialog.pcDetails = h.details
+            showPcDetailsDialog.details = h.details
             showPcDetailsDialog.open()
             break
 
         case "background":
             stageBackgroundDialog.hostName     = h.name
-            stageBackgroundDialog.currentImage = h.stageImage    || ""
-            stageBackgroundDialog.opacityMin     = homeScreen.computerModel.stageOpacityMin
-            stageBackgroundDialog.currentOpacity = h.stageOpacity
-                                                   || homeScreen.computerModel.stageOpacityDefault
+            // Each theme's own choice, and whether they share one (10/12/2026).
+            stageBackgroundDialog.currentImage      = homeScreen.computerModel.hostStageImageFor(h.index, false)
+            stageBackgroundDialog.currentImageLight = homeScreen.computerModel.hostStageImageFor(h.index, true)
+            stageBackgroundDialog.currentShared     = homeScreen.computerModel.hostStageShared(h.index)
+            stageBackgroundDialog.gameImage    = homeScreen.continueHero
+            stageBackgroundDialog.dimMax     = homeScreen.computerModel.homeDimMax
+            stageBackgroundDialog.currentDim = h.homeDim !== undefined ? h.homeDim
+                                                                       : homeScreen.computerModel.homeDimDefault
             stageBackgroundDialog.pcUuid       = hostUuidAt(h.index)
             stageBackgroundDialog.open()
             break
@@ -2598,6 +2826,12 @@ FocusScope {
         if (!h) return ""
         if (h.statusUnknown)           return qsTr("Checking the host…")
         if (!h.paired && h.online)     return qsTr("Pair this host first")
+        // The clocks (04/12/2026): past ±60 s StreamTweak refuses every signed command and says
+        // nothing; 50 leaves a margin. The fix is Windows' own «Sync now».
+        if (h.clockSkew !== undefined && Math.abs(h.clockSkew) > 50)
+            return h.clockSkew < 0
+                ? qsTr("This device's clock is %1 s ahead of %2's · sync it in Windows").arg(-h.clockSkew).arg(h.name)
+                : qsTr("This device's clock is %1 s behind %2's · sync it in Windows").arg(h.clockSkew).arg(h.name)
         return ""
     }
 
@@ -2677,14 +2911,16 @@ FocusScope {
         // 8.1.0 (issue #45): a second MAC for the magic packet, for a PC whose streaming card is
         // not the one that wakes it. The note says one is set; NEW only while it has nothing to say.
         var extraMac = computerModel.hostWakeMacs(h.index).extra || ""
-        items.push({ kind: "wakeMac", icon: "🔌", label: qsTr("Wake-on-LAN"),
+        // 9.0.0 (25/11/2026): ⚡ and 📶 for 🔌 and 📡, which read poorly on the glass — the plug nearly
+        // black on Dark, the dish pale grey on Light; these two carry a filled shape of their own.
+        items.push({ kind: "wakeMac", icon: "⚡", label: qsTr("Wake-on-LAN"),
                      since: extraMac.length ? "" : "8.1.0",
                      note: extraMac.length ? qsTr("+1 MAC") : "" })
         // 8.0.0: Match / Restore link speed, Windows Update and Request Access moved to the
         // host section (StreamTweak's mark on the card): its Dashboard and its access page. Their
         // actions are still here — runAction("linkSpeed" / "updateHost" / "requestStAuth") — and
         // the section calls them through runActionFor(), so one implementation serves both.
-        items.push({ kind: "testNetwork", icon: "📡", label: qsTr("Test Network") })
+        items.push({ kind: "testNetwork", icon: "📶", label: qsTr("Test Network") })
         // PyroWave Test (7.0.0): only on a host that offers PyroWave at all. Greyed with the
         // reason when it can't run; once run, the tile says when and what it found.
         if (h.online && h.paired && h.pyroWaveTest > 0) {
@@ -2702,10 +2938,12 @@ FocusScope {
                                                                             .arg(Math.round(pwSaved.bitrateKbps / 1000))
                                                    : "" })
         }
+        // The theme (S2, 01/12/2026): named by the theme it leads to.
+        items.push({ kind: "theme", label: Theme.light ? qsTr("Dark theme") : qsTr("Light theme") })
         items.push({ kind: "viewDetails", icon: "ℹ️", label: qsTr("Details") })
         items.push({ kind: "rename",      icon: "✏️", label: qsTr("Rename") })
         // since: the release that rebuilt it, for the NEW badge on the tile (7.0.0).
-        items.push({ kind: "background",  icon: "🎨", label: qsTr("Background"), since: "7.0.0" })
+        items.push({ kind: "background",  icon: "🏞️", label: qsTr("Background"), since: "7.0.0" })
         // Last, so the destructive one is never where the cursor happens to land.
         items.push({ kind: "delete",      icon: "🗑️", label: qsTr("Delete"), danger: true })
         return items
@@ -2719,11 +2957,13 @@ FocusScope {
     ProfileListPopup {
         id: profileListPopup
         computerModel: homeScreen.computerModel
+        appShell: homeScreen.appShell
     }
 
     // Options chooser — wide centred tile grid.
     HostOptionsDialog {
         id: hostOptionsDialog
+        appShell: homeScreen.appShell
         // Close before running, never after: several of these actions open a dialog of their
         // own, and opening one modal on top of another leaves the focus in the wrong popup.
         onChosen: function(kind) {
@@ -2733,19 +2973,8 @@ FocusScope {
         onClosed: navRoot.forceActiveFocus()
     }
 
-    // Per-host streaming profiles manager.
-    HostProfilesDialog {
-        id: hostProfilesDialog
-        computerModel: homeScreen.computerModel
-        property string pcUuid: ""
-        pcIndex: homeScreen.hostIndexOf(pcUuid)
-        // Restore gamepad focus so navigation keeps working after the modal closes
-        // (otherwise nothing is focused on a handheld).
-        onClosed: navRoot.forceActiveFocus()
-    }
-
-    // Per-host stage backdrop, a side panel since 7.0.0. Every move is applied to the card at
-    // once — the card is the preview — and the panel puts it back itself unless A confirms.
+    // Per-host background (Options → Background). Every change is applied to Home at once —
+    // Home behind the popup is the preview — and every way out keeps it.
     StageBackgroundDialog {
         id: stageBackgroundDialog
         property string pcUuid: ""
@@ -2753,32 +2982,42 @@ FocusScope {
         computerModel: homeScreen.computerModel
         hostIndex: pcIndex
         appShell: homeScreen.appShell
-        // Centred beside the card, in the part of the stage the card does not cover.
-        dockItem: hostStage
-        dockLeft: hostStage._cardW
-        onChosen: function(imagePath) {
+        // 10/12/2026: standing on the dock, flush with its right edge — the dock stays in sight.
+        dockItem: hostStage.dockPanel
+        // Into the theme the row is for, whichever is on screen (10/12/2026).
+        onChosen: function(imagePath, lightTheme) {
             if (pcIndex < 0) return
-            homeScreen.computerModel.setHostStageBackground(pcIndex, imagePath)
-            currentImage = imagePath
+            homeScreen.computerModel.setHostStageBackgroundFor(pcIndex, imagePath, lightTheme)
         }
-        // Applied as it moves, like the colour: the card behind the dialog is the preview.
-        onOpacityChosen: function(percent) {
+        onSharedChosen: function(shared) {
             if (pcIndex < 0) return
-            homeScreen.computerModel.setHostStageOpacity(pcIndex, percent)
+            homeScreen.computerModel.setHostStageShared(pcIndex, shared)
+        }
+        // Applied as it moves: Home behind the dialog is the preview.
+        onDimChosen: function(percent) {
+            if (pcIndex < 0) return
+            homeScreen.computerModel.setHostHomeDim(pcIndex, percent)
         }
         onClosed: navRoot.forceActiveFocus()
     }
 
     ErrorMessageDialog {
         id: errorDialog
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide"
+        appShell: homeScreen.appShell
+        onClosed: navRoot.forceActiveFocus()
     }
 
-    PairDialog { id: pairDialog }
+    PairDialog {
+        id: pairDialog
+        appShell: homeScreen.appShell
+        onClosed: navRoot.forceActiveFocus()
+        onTryAgain: homeScreen._startPairing(homeScreen.hostIndexOf(pcUuid))
+    }
 
     // PyroWave Test (7.0.0), from Options. The notice after "Use" is the shell's.
     PyroWaveTestDialog {
         id: pyroWaveTestDialog
+        appShell: homeScreen.appShell
         notify: function(text) { if (homeScreen.appShell) homeScreen.appShell.notice(text) }
         onClosed: navRoot.forceActiveFocus()
     }
@@ -2788,37 +3027,51 @@ FocusScope {
         property string pcUuid: ""
         readonly property int pcIndex: homeScreen.hostIndexOf(pcUuid)
         property string pcName: ""
-        headerText: qsTr("DELETE HOST")
+        // S13 (Marcello, 03/12/2026, variant A of docs/mockups/serie/elimina): the action and its
+        // object as the title, then what goes with the host — the deletion task forgets its
+        // profiles, per-game settings and play time (computermanager.cpp). True for every tile:
+        // Tailscale clones that shared a uuid are folded into their parent at load.
+        headerText: qsTr("Delete %1").arg(pcName)
         affirmativeIsDanger: true
-        text: qsTr("Are you sure you want to remove '%1'?").arg(pcName)
-        standardButtons: Dialog.Yes | Dialog.No
+        text: qsTr("Its profiles, game settings and play time on this device go with it")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        acceptText: qsTr("Delete")
+        appShell: homeScreen.appShell
         onAccepted: if (pcIndex >= 0) computerModel.deleteComputer(pcIndex)
         onClosed: navRoot.forceActiveFocus()
     }
 
     NavigableMessageDialog {
         id: testConnectionDialog
-        headerText: qsTr("NETWORK TEST")
+        // S12 (Marcello, 02/12/2026): it tests THIS device's network, not the host — the title says
+        // so; the result as a mark and one line, then one sentence on what to do. The Moonlight
+        // Internet Hosting Tool's advice is gone.
+        headerText: qsTr("Test this network")
         closePolicy: Popup.CloseOnEscape
         standardButtons: Dialog.Ok
+        appShell: homeScreen.appShell
         onClosed: navRoot.forceActiveFocus()
 
         onAboutToShow: {
-            text = qsTr("StreamLight is testing your network connection to determine if any required ports are blocked.") +
-                   "\n\n" + qsTr("This may take a few seconds…")
+            resultMark = ""
+            resultText = ""
+            text = qsTr("Checking the ports StreamLight needs · a few seconds")
             showSpinner = true
         }
 
         function connectionTestComplete(result, blockedPorts) {
             if (result === -1) {
-                text = qsTr("The test could not run — none of StreamLight's test servers were reachable. Check this device's Internet connection and try again.")
+                resultMark = "fail"
+                resultText = qsTr("Couldn't run the test")
+                text = qsTr("No test server answered: check this device's Internet connection and try again.")
             } else if (result === 0) {
-                text = qsTr("This network does not appear to be blocking StreamLight. If connecting still fails, check the host's firewall.") + "\n\n" +
-                       qsTr("To stream over the Internet, run the Moonlight Internet Hosting Tool on the host and use its Internet Streaming Tester.")
+                resultMark = "ok"
+                resultText = qsTr("Nothing blocked")
+                text = qsTr("If connecting still fails, check the host's firewall.")
             } else {
-                text = qsTr("This network is blocking StreamLight. Streaming over the Internet may not work while you are on it.") + "\n\n" +
-                       qsTr("The following network ports were blocked:") + "\n"
-                text += blockedPorts
+                resultMark = "fail"
+                resultText = qsTr("Blocked: %1").arg(String(blockedPorts).trim().split("\n").join(", "))
+                text = qsTr("Streaming over the Internet may not work on this network.")
             }
             showSpinner = false
         }
@@ -2826,11 +3079,16 @@ FocusScope {
 
     NavigableDialog {
         id: renamePcDialog
-        property string label: qsTr("Enter the new name for this host")
         property string originalName
+        appShell: homeScreen.appShell
+        // A on the field: with the pad it opens the on-screen keyboard; on a keyboard Enter renames.
+        fieldHint: InputHints.padActive ? qsTr("Edit") : qsTr("Rename")
+        keyboard: renameKeyboard
+        onFieldActivated: { if (InputHints.padActive) renameKeyboard.open(); else renamePcDialog.accept() }
         property string pcUuid: ""
         readonly property int pcIndex: homeScreen.hostIndexOf(pcUuid)
         standardButtons: Dialog.Ok | Dialog.Cancel
+        acceptText: qsTr("Rename")
         onOpened: {
             editText.text = renamePcDialog.originalName
             editText.forceActiveFocus()
@@ -2847,27 +3105,19 @@ FocusScope {
         ColumnLayout {
             spacing: renamePcDialog._px(22)
 
-            Label {
-                text: qsTr("RENAME HOST")
-                font.family: Theme.family
-                font.pixelSize: renamePcDialog._px(Theme.fontSmall)
-                font.bold: true
-                font.letterSpacing: 1.6 * renamePcDialog._u
-                color: Theme.text3
-                Layout.alignment: Qt.AlignHCenter
-            }
-
+            // One line, the action and the host (S9, Marcello 01/12/2026); the sentence that said
+            // it again is gone.
             Label {
                 // Plain text: a name from the host, never markup (8.5.0, security review).
                 textFormat: Text.PlainText
-                text: renamePcDialog.label
+                text: qsTr("Rename %1").arg(renamePcDialog.originalName)
                 font.family: Theme.family
-                font.pixelSize: renamePcDialog._px(Theme.fontTitle)
+                font.pixelSize: Theme.pxH2
+                font.weight: Font.DemiBold
                 color: Theme.text
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                Layout.alignment: Qt.AlignHCenter
+                elide: Text.ElideRight
                 Layout.maximumWidth: renamePcDialog._px(520)
+                Layout.alignment: Qt.AlignHCenter
             }
 
             TextField {
@@ -2894,16 +3144,15 @@ FocusScope {
                 selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
                 selectedTextColor: Theme.text
                 font.family: Theme.family
-                font.pixelSize: renamePcDialog._px(Theme.fontTitle)
+                font.pixelSize: Theme.pxTitle
                 font.bold: true
                 horizontalAlignment: TextInput.AlignHCenter
                 focus: true
 
-                background: Rectangle {
-                    color: Theme.ground
+                // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+                background: ReliefFill {
                     radius: renamePcDialog._px(8)
-                    border.color: editText.activeFocus ? Theme.ink : Theme.line
-                    border.width: editText.activeFocus ? 2 : 1
+                    hot: editText.activeFocus
                 }
 
                 // The pad's A opens the on-screen keyboard (8.0.0); Enter on a keyboard accepts.
@@ -2911,12 +3160,25 @@ FocusScope {
                 Keys.onEnterPressed:  function(event) { if (!renameKeyboard.offer(event)) renamePcDialog.accept() }
                 Keys.onSpacePressed:  function(event) { event.accepted = renameKeyboard.offer(event) }
             }
+
+            // The limit, in small (S9): it is the only thing the sentence above the field said that
+            // the field itself does not.
+            Label {
+                text: qsTr("15 characters at most")
+                font.family: Theme.family
+                font.pixelSize: Theme.pxCaption
+                color: Theme.text3
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: -renamePcDialog._px(12)
+            }
         }
 
         VirtualKeyboard {
             id: renameKeyboard
             target: editText
             mode: "text"
+            appShell: homeScreen.appShell
+            liftDialog: renamePcDialog
             onAccepted: { close(); renamePcDialog.accept() }
         }
     }
@@ -2925,24 +3187,25 @@ FocusScope {
     WakeMacDialog {
         id: wakeMacDialog
         property string pcUuid: ""
+        appShell: homeScreen.appShell
         model: computerModel
         pcIndex: homeScreen.hostIndexOf(pcUuid)
         onClosed: navRoot.forceActiveFocus()
     }
-    NavigableMessageDialog {
+    // 9.0.0 (25/11/2026): the details in two columns, the name as the title — HostDetailsDialog.qml.
+    HostDetailsDialog {
         id: showPcDetailsDialog
-        headerText: qsTr("HOST DETAILS")
-        property string pcDetails: ""
-        text: pcDetails
-        standardButtons: Dialog.Ok
+        appShell: homeScreen.appShell
         onClosed: navRoot.forceActiveFocus()
     }
 
-    // NB: no onClosed override here — AddHostDialog uses its own to clear the address field,
-    // and replacing it would leave the last typed IP sitting there on the next open.
+    // S15: it searches itself (ComputerManager.addNewHostManually) and hears the answer through
+    // addComplete() above.
     AddHostDialog {
         id: addPcDialog
-        onAccepted: function(ip) { ComputerManager.addNewHostManually(ip) }
+        appShell: homeScreen.appShell
+        notify: function(text) { if (homeScreen.appShell) homeScreen.appShell.notice(text) }
+        onClosed: navRoot.forceActiveFocus()
     }
 
     // ── One-time notice: 5.4.0 moved off Moonlight's shared settings store ────
@@ -2950,6 +3213,7 @@ FocusScope {
     // stamps the marker that makes SystemProperties.settingsWereReset false forever.
     SettingsResetDialog {
         id: settingsResetDialog
+        appShell: homeScreen.appShell
         onClosed: {
             SystemProperties.acknowledgeSettingsReset()
             navRoot.forceActiveFocus()
@@ -2960,6 +3224,7 @@ FocusScope {
         id: linkRestoreDialog
         property string pcUuid: ""
         pcIndex: homeScreen.hostIndexOf(pcUuid)
+        appShell: homeScreen.appShell
         onClosed: navRoot.forceActiveFocus()
         onRestoreChosen: function(index) {
             homeScreen.startLinkRestoreWatch(index, linkRestoreDialog.hostName)
@@ -2971,6 +3236,7 @@ FocusScope {
     // command: once this device is asleep or off, nothing is left to send it.
     PowerDialog {
         id: powerDialog
+        appShell: homeScreen.appShell
         property string pcUuid: ""
         pcIndex: homeScreen.hostIndexOf(pcUuid)
         onClosed: navRoot.forceActiveFocus()
@@ -3058,6 +3324,7 @@ FocusScope {
     // ── Remote "Update host" — dialog, poll timer, progress wiring ─────────────
     UpdateDialog {
         id: updateDialog
+        appShell:  homeScreen.appShell
         hostName:  homeScreen.updateJobHostName
         phase:     homeScreen.updateJobPhase
         message:   homeScreen.updateJobMessage
@@ -3121,7 +3388,7 @@ FocusScope {
         id: stPinDialog
         pin: homeScreen.stPinValue
         hostName: homeScreen.stPinHostName
-        hostAddress: homeScreen.stPinHostAddr
+        appShell: homeScreen.appShell
 
         /*
          * Every way out is a dismissal: the button (A or a click) and B alike (6.3.1).

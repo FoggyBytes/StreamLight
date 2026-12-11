@@ -14,8 +14,13 @@ import ComputerManager 1.0
 // frames as large as the target implies, so the pace it finds belongs to that target. Moving
 // the target after a result turns the popup back into "Start" for the new one.
 //
-// Pad: ◀ ▶ target · A Start / Use · X Test again · B Cancel / Close. Keyboard: arrows, Enter,
-// R, Esc. The status bar sits under the scrim, so the prompts are printed in the footer.
+// Pad: ◀ ▶ target (on the selector) · ▲ ▼ between the selector and the buttons · A the focused
+// button · X Test again · B Cancel / Close. Keyboard: arrows, Enter, R, Esc.
+//
+// 9.0.0 (25/11/2026, Marcello: «non è coerente con il resto»): built like Power — the targets are
+// a SegmentedSelector (they were hand-drawn boxes with a grey line), the buttons take the focus and
+// show it (the one to press used to sit in white relief while the keys went elsewhere), and the
+// little row of prompts under them is gone, as in every other Lastra.
 Popup {
     id: dlg
 
@@ -31,19 +36,14 @@ Popup {
     enter: PopEnter {}
     exit: PopExit {}
     modal: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: LastraScrim { }
     focus: true
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnPressOutside
     padding: dlg._px(32)
     width: dlg._px(760)
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: dlg._px(14)
-    }
+    background: LastraBackground {}
 
     // ── state ────────────────────────────────────────────────────────────────────────────────
     property int _target: 1
@@ -82,8 +82,51 @@ Popup {
         var saved = PyroWaveTest.savedResult(dlg.hostUuid)
         dlg._target = saved.target !== undefined ? saved.target : 1
     }
-    onOpened: keys.forceActiveFocus()
+    onOpened: {
+        dlg._focusPrimary()
+        if (appShell) appShell.takeOverBar(dlg)
+    }
     onClosed: if (dlg._running) PyroWaveTest.cancel()
+
+    // The button that answers A in this state: Start / Try again, Cancel, Use (or Test again when
+    // PyroWave is not this host's codec). The focus follows the state, so A always means it.
+    readonly property Item _primary: dlg._idle ? startBtn : dlg._running ? cancelBtn
+                                   : (dlg._settings.pyroWave === true ? useBtn : againBtn)
+    function _focusPrimary() { if (dlg.opened) Qt.callLater(function() { dlg._primary.forceActiveFocus() }) }
+    on_PrimaryChanged: {
+        // Only when the focus was on the buttons (or nowhere): never pulled off the selector —
+        // except when a test starts, which greys the selector out and leaves Cancel to press.
+        if (!targetSel.activeFocus || dlg._running) _focusPrimary()
+    }
+    // ◀ ▶ along the visible buttons; ▲ to the selector.
+    function _buttons() {
+        var b = [], all = [startBtn, closeBtn, cancelBtn, useBtn, againBtn]
+        for (var i = 0; i < all.length; i++) if (all[i].visible) b.push(all[i])
+        return b
+    }
+    function _stepButton(from, d) {
+        var b = _buttons(), i = b.indexOf(from)
+        if (i >= 0 && i + d >= 0 && i + d < b.length) b[i + d].forceActiveFocus()
+    }
+
+    // The status bar while the test is open (G1 D6.2): A with the focused button's word (on the
+    // targets ◀ ▶ choose and A is not printed), X Test again after a result, B the way out.
+    property var appShell: null
+    property Item _focusedBtn: null
+    readonly property var barHints: {
+        var h = []
+        var b = dlg._focusedBtn
+        if (b && b.activeFocus && b.visible) h.push({ btn: "A", key: "Enter", act: b.text, kind: "a" })
+        if (dlg._done) h.push({ btn: "X", key: "R", act: qsTr("Test again"), kind: "again" })
+        h.push({ btn: "B", key: "Esc", act: dlg._running ? qsTr("Cancel") : dlg._idle ? qsTr("Cancel") : qsTr("Close"), kind: "b" })
+        return h
+    }
+    function barAction(kind) {
+        if (kind === "a") { if (dlg._focusedBtn) dlg._focusedBtn.activated() }
+        else if (kind === "again") dlg._start()
+        else if (kind === "b") dlg._back()
+    }
+    onAboutToHide: if (appShell) appShell.releaseBar(dlg)
 
     // ── pieces ───────────────────────────────────────────────────────────────────────────────
     component Line: Label {
@@ -91,83 +134,71 @@ Popup {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         font.family: Theme.family
-        font.pixelSize: dlg._px(Theme.fontSmall)
+        font.pixelSize: Theme.pxSmall
         color: Theme.text2
     }
 
-    // One step: number or check, name, what is happening, its bar.
+    // One step, drawn as Wake's (S11, Marcello 02/12/2026): a glyph — the tick when done, the
+    // spinner while it runs, nothing before —, the name, what it found on the right; the progress
+    // bar only under the step that is running. The row keeps its height either way.
     component StepRow: Item {
         id: step
-        property int n: 1
         property string name: ""
         property string status: ""
         property real p: 0
         property bool active: false
         property bool done: false
         width: parent ? parent.width : 0
-        height: dlg._px(58)
+        height: dlg._px(50)
 
-        Rectangle {
-            id: dot
-            width: dlg._px(28); height: width; radius: width / 2
-            anchors.verticalCenter: parent.verticalCenter
-            color: step.done ? Qt.rgba(Theme.online.r, Theme.online.g, Theme.online.b, 0.16)
-                 : step.active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent"
-            border.color: step.done ? Theme.online : step.active ? Theme.ink : Theme.lineHigh
-            border.width: 1.5
-            Label {
+        Item {
+            id: glyph
+            width: dlg._px(26); height: dlg._px(26)
+            y: dlg._px(4)
+            SuccessTick {
                 anchors.centerIn: parent
-                text: step.done ? "✓" : step.n
-                font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall); font.bold: true
-                color: step.done ? Theme.online : step.active ? Theme.inkText : Theme.text3
+                size: dlg._px(18)
+                visible: step.done
+                onVisibleChanged: if (visible) play()
+                Component.onCompleted: if (visible) play()
+            }
+            Spinner {
+                anchors.centerIn: parent
+                bodySize: dlg._px(15)
+                visible: step.active
+                running: visible
             }
         }
-        Column {
-            anchors.left: dot.right; anchors.leftMargin: dlg._px(14); anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: dlg._px(7)
-            Item {
-                width: parent.width; height: stepName.implicitHeight
-                Label {
-                    id: stepName
-                    text: step.name
-                    font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontBody); font.bold: true
-                    color: step.active || step.done ? Theme.text : Theme.text3
-                }
-                Label {
-                    anchors.right: parent.right
-                    anchors.left: stepName.right; anchors.leftMargin: dlg._px(16)
-                    horizontalAlignment: Text.AlignRight
-                    elide: Text.ElideLeft
-                    text: step.status
-                    font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall)
-                    color: step.active ? Theme.text : Theme.text2
-                }
-            }
-            Rectangle {
-                width: parent.width; height: dlg._px(4); radius: height / 2
-                color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.10)
-                Rectangle {
-                    height: parent.height; radius: parent.radius
-                    width: parent.width * (step.done ? 1 : step.active ? Math.max(0.02, step.p) : 0)
-                    color: step.done ? Theme.online : Theme.accentFill
-                    Behavior on width { enabled: !Theme.reduceAnimations; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                }
-            }
-        }
-    }
-
-    component Prompt: Row {
-        property string buttonKey: ""
-        property string keyLabel: ""
-        property string action: ""
-        spacing: dlg._px(6)
-        ActionHint { anchors.verticalCenter: parent.verticalCenter; buttonKey: parent.buttonKey; keyLabel: parent.keyLabel; size: dlg._px(18) }
         Label {
-            anchors.verticalCenter: parent.verticalCenter
-            text: parent.action
-            font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontCaption)
-            color: Theme.text3
+            id: stepName
+            anchors.left: glyph.right; anchors.leftMargin: dlg._px(10)
+            anchors.verticalCenter: glyph.verticalCenter
+            text: step.name
+            font.family: Theme.family; font.pixelSize: Theme.pxBody
+            color: step.active || step.done ? Theme.text : Theme.text3
+        }
+        Label {
+            anchors.right: parent.right
+            anchors.left: stepName.right; anchors.leftMargin: dlg._px(16)
+            anchors.verticalCenter: glyph.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideLeft
+            text: step.status
+            font.family: Theme.family; font.pixelSize: Theme.pxSmall
+            color: step.active ? Theme.text : step.done ? Theme.text2 : Theme.text3
+        }
+        Rectangle {
+            visible: step.active
+            anchors.left: stepName.left; anchors.right: parent.right
+            y: glyph.y + glyph.height + dlg._px(8)
+            height: dlg._px(4); radius: height / 2
+            color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.10)
+            Rectangle {
+                height: parent.height; radius: parent.radius
+                width: parent.width * Math.max(0.02, step.p)
+                color: Theme.accentFill
+                Behavior on width { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionSlow; easing.type: Easing.OutCubic } }
+            }
         }
     }
 
@@ -177,11 +208,10 @@ Popup {
         focus: true
         implicitHeight: body.implicitHeight
 
+        // What the focused selector or button did not take.
         Keys.onPressed: function(event) {
             var k = event.key
-            if (k === Qt.Key_Left || k === Qt.Key_Right) {
-                if (!dlg._running) dlg._target = Math.max(0, Math.min(3, dlg._target + (k === Qt.Key_Left ? -1 : 1)))
-            } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
                 if (dlg._done && dlg._settings.pyroWave) dlg._use()
                 else if (dlg._idle) dlg._start()
             } else if (k === Qt.Key_Menu || k === Qt.Key_R) {
@@ -204,9 +234,11 @@ Popup {
                 spacing: dlg._px(6)
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("PYROWAVE TEST") + (dlg.hostName.length ? "  ·  " + dlg.hostName : "")
-                    font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall); font.bold: true; font.letterSpacing: 1.6
-                    color: Theme.text3
+                    // Action and host (S11, Marcello 02/12/2026).
+                    textFormat: Text.PlainText
+                    text: dlg.hostName.length ? qsTr("Test PyroWave on %1").arg(dlg.hostName) : qsTr("Test PyroWave")
+                    font.family: Theme.family; font.pixelSize: Theme.pxH2; font.weight: Font.DemiBold
+                    color: Theme.text
                 }
                 Line {
                     text: dlg._idle && dlg._phase !== 4
@@ -215,44 +247,21 @@ Popup {
                 }
             }
 
-            // The targets, chosen before the test
-            Row {
+            // The targets, chosen before the test.
+            SegmentedSelector {
+                id: targetSel
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: dlg._px(8)
-                Repeater {
-                    model: dlg._targets
-                    Rectangle {
-                        readonly property bool sel: index === dlg._target
-                        width: Math.floor((body.width - dlg._px(24)) / 4)
-                        height: dlg._px(44)
-                        radius: dlg._px(10)
-                        opacity: dlg._running && !sel ? 0.45 : 1
-                        // Glass (05/11/2026, variant A of docs/mockups/pulsanti): the chosen level is
-                        // the wash tinted by the accent, never a solid fill.
-                        color: sel ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.18)
-                                   : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                        border.color: sel ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-                                          : Theme.lineHigh
-                        border.width: 1
-                        Label {
-                            anchors.centerIn: parent
-                            text: modelData.name
-                            font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall); font.bold: true
-                            color: parent.sel ? Theme.text : Theme.text2
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: !dlg._running
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: dlg._target = index
-                        }
-                    }
-                }
+                labels: dlg._targets.map(function(t) { return t.name })
+                currentIndex: dlg._target
+                enabled: !dlg._running
+                onActivated: function(i) { dlg._target = i }
+                Keys.onDownPressed: function(event) { dlg._primary.forceActiveFocus(); event.accepted = true }
+                Keys.onUpPressed: function(event) { event.accepted = true }
             }
             Line { text: dlg._targets[dlg._target].what; color: Theme.text3 }
 
             StepRow {
-                n: 1; name: qsTr("Network")
+                name: qsTr("Network")
                 active: dlg._phase === 1; done: dlg._done || dlg._phase === 2
                 p: dlg._phase === 1 ? PyroWaveTest.progress : 0
                 status: dlg._phase === 1 ? PyroWaveTest.status
@@ -261,7 +270,7 @@ Popup {
                       : qsTr("this device ↔ %1, wired").arg(dlg.hostName)
             }
             StepRow {
-                n: 2; name: qsTr("Decoder")
+                name: qsTr("Decoder")
                 active: dlg._phase === 2; done: dlg._done
                 p: dlg._phase === 2 ? PyroWaveTest.progress : 0
                 status: dlg._phase === 2 ? PyroWaveTest.status
@@ -279,7 +288,7 @@ Popup {
                     anchors.horizontalCenter: parent.horizontalCenter
                     topPadding: dlg._px(6)
                     text: qsTr("%1 Mbps").arg(Math.round((dlg._result.bitrateKbps || 0) / 1000))
-                    font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontDisplay); font.bold: true
+                    font.family: Theme.family; font.pixelSize: Theme.pxDisplay; font.bold: true
                     color: Theme.text
                 }
                 Line {
@@ -299,7 +308,7 @@ Popup {
                     text: qsTr("Every PyroWave stream to %1 now asks for its frames at %2 Mbps%3")
                           .arg(dlg.hostName).arg(dlg._result.paceMbps)
                           .arg(dlg._result.paceQualified ? "" : qsTr(", the best this network managed"))
-                    font.pixelSize: dlg._px(Theme.fontCaption)
+                    font.pixelSize: Theme.pxCaption
                     color: Theme.text3
                 }
                 Line {
@@ -309,7 +318,7 @@ Popup {
                 }
                 Line {
                     text: qsTr("Tested %1 · %2").arg(dlg._result.testedDay || "").arg(dlg._result.format || "")
-                    font.pixelSize: dlg._px(Theme.fontCaption)
+                    font.pixelSize: Theme.pxCaption
                     color: Theme.text3
                 }
             }
@@ -324,43 +333,58 @@ Popup {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: dlg._px(12)
                 DialogButton {
+                    id: startBtn
+                    onActiveFocusChanged: if (activeFocus) dlg._focusedBtn = startBtn
                     visible: dlg._idle
                     affirmative: true
                     text: dlg._phase === 4 ? qsTr("Try again") : qsTr("Start")
                     onActivated: dlg._start()
+                    Keys.onUpPressed: function(event) { targetSel.forceActiveFocus(); event.accepted = true }
+                    Keys.onLeftPressed: function(event) { dlg._stepButton(startBtn, -1); event.accepted = true }
+                    Keys.onRightPressed: function(event) { dlg._stepButton(startBtn, 1); event.accepted = true }
+                }
+                // At rest the verb and Cancel, as every dialog (S11, Marcello 02/12/2026).
+                DialogButton {
+                    id: closeBtn
+                    onActiveFocusChanged: if (activeFocus) dlg._focusedBtn = closeBtn
+                    visible: dlg._idle
+                    text: qsTr("Cancel")
+                    onActivated: dlg.close()
+                    Keys.onUpPressed: function(event) { targetSel.forceActiveFocus(); event.accepted = true }
+                    Keys.onLeftPressed: function(event) { dlg._stepButton(closeBtn, -1); event.accepted = true }
+                    Keys.onRightPressed: function(event) { dlg._stepButton(closeBtn, 1); event.accepted = true }
                 }
                 DialogButton {
+                    id: cancelBtn
+                    onActiveFocusChanged: if (activeFocus) dlg._focusedBtn = cancelBtn
                     visible: dlg._running
                     text: qsTr("Cancel")
                     onActivated: PyroWaveTest.cancel()
+                    Keys.onUpPressed: function(event) { event.accepted = true }
+                    Keys.onLeftPressed: function(event) { event.accepted = true }
+                    Keys.onRightPressed: function(event) { event.accepted = true }
                 }
                 DialogButton {
+                    id: useBtn
+                    onActiveFocusChanged: if (activeFocus) dlg._focusedBtn = useBtn
                     visible: dlg._done && dlg._settings.pyroWave === true
                     affirmative: true
                     text: qsTr("Use %1 Mbps").arg(Math.round((dlg._result.bitrateKbps || 0) / 1000))
                     onActivated: dlg._use()
+                    Keys.onUpPressed: function(event) { targetSel.forceActiveFocus(); event.accepted = true }
+                    Keys.onLeftPressed: function(event) { dlg._stepButton(useBtn, -1); event.accepted = true }
+                    Keys.onRightPressed: function(event) { dlg._stepButton(useBtn, 1); event.accepted = true }
                 }
                 DialogButton {
+                    id: againBtn
+                    onActiveFocusChanged: if (activeFocus) dlg._focusedBtn = againBtn
                     visible: dlg._done
                     text: qsTr("Test again")
                     onActivated: dlg._start()
+                    Keys.onUpPressed: function(event) { targetSel.forceActiveFocus(); event.accepted = true }
+                    Keys.onLeftPressed: function(event) { dlg._stepButton(againBtn, -1); event.accepted = true }
+                    Keys.onRightPressed: function(event) { dlg._stepButton(againBtn, 1); event.accepted = true }
                 }
-            }
-
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: dlg._px(22)
-                Label {
-                    visible: !dlg._running
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "◀ ▶  " + qsTr("Target")
-                    font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontCaption)
-                    color: Theme.text3
-                }
-                Prompt { visible: dlg._idle; buttonKey: "A"; keyLabel: "Enter"; action: qsTr("Start") }
-                Prompt { visible: dlg._done && dlg._settings.pyroWave === true; buttonKey: "A"; keyLabel: "Enter"; action: qsTr("Use") }
-                Prompt { visible: dlg._done; buttonKey: "X"; keyLabel: "R"; action: qsTr("Test again") }
-                Prompt { buttonKey: "B"; keyLabel: "Esc"; action: dlg._running ? qsTr("Cancel") : qsTr("Close") }
             }
         }
     }

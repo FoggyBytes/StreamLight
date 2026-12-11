@@ -237,7 +237,18 @@ ApplicationWindow {
     }
 
     // Minimize, maximize and close on the app's floor, with no title bar under them (8.3.0, #48).
-    CaptionButtons { }
+    CaptionButtons {
+        // The page behind them: AppShell's own flag at the base of the stack; above it only the
+        // curtains, dark — except the PIN pad on the pale Nebbia of Light (StreamSegue.captionOnDark).
+        onDark: {
+            if (stackView.depth > 1) {
+                var top = stackView.currentItem
+                return !(top && top.captionOnDark === false)
+            }
+            var shell = stackView.depth > 0 ? stackView.get(0) : null
+            return !shell || shell._onStage !== false
+        }
+    }
 
     Component.onCompleted: {
         // Before the window is shown: from here on Windows' caption belongs to the page.
@@ -281,12 +292,8 @@ ApplicationWindow {
 
     function hasHardwareAccelerationChanged() {
         if (!SystemProperties.hasHardwareAcceleration && StreamingPreferences.videoDecoderSelection !== StreamingPreferences.VDS_FORCE_SOFTWARE) {
-            if (SystemProperties.isRunningXWayland) {
-                xWaylandDialog.open()
-            }
-            else {
-                noHwDecoderDialog.open()
-            }
+            // (S53: the XWayland dialog went — StreamLight ships for Windows only.)
+            noHwDecoderDialog.open()
         }
     }
 
@@ -303,6 +310,8 @@ ApplicationWindow {
 
     StackView {
         id: stackView
+        // Found by name at exit, to take its pages down while the window is whole (main.cpp, S54).
+        objectName: "pageStack"
         anchors.fill: parent
         focus: true
 
@@ -494,40 +503,30 @@ ApplicationWindow {
         onActivated: Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide")
     }
 
+    // S53 (Marcello, 09/12/2026): the two start-up warnings as the app's error (S20) — what did not
+    // work as the title, what happened in red, what to do in grey; Moonlight's Help links gone.
     ErrorMessageDialog {
         id: noHwDecoderDialog
-        headerText: qsTr("HARDWARE ACCELERATION")
-        text: qsTr("No functioning hardware accelerated video decoder was detected by StreamLight. " +
-                   "Your streaming performance may be severely degraded in this configuration.")
-        helpText: qsTr("Open Help for more on solving this.")
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
-    }
-
-    ErrorMessageDialog {
-        id: xWaylandDialog
-        headerText: qsTr("DISPLAY SERVER")
-        text: qsTr("Hardware acceleration doesn't work on XWayland. Continuing on XWayland may result in poor streaming performance. " +
-                   "Try running with QT_QPA_PLATFORM=wayland or switch to X11.")
-        helpText: qsTr("Open Help for more.")
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
+        headerText: qsTr("No hardware video decoder")
+        resultText: qsTr("This device decodes video in software")
+        text: qsTr("Streams may stutter · update the graphics driver")
     }
 
     ErrorMessageDialog {
         id: unmappedGamepadDialog
-        headerText: qsTr("UNMAPPED CONTROLLER")
+        headerText: qsTr("Controller not recognised")
         property string unmappedGamepads : ""
-        text: qsTr("StreamLight detected controllers without a mapping:") + "\n" + unmappedGamepads
-        helpTextSeparator: "\n\n"
-        helpText: qsTr("Open Help for how to map controllers.")
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
+        resultText: qsTr("No button mapping for %1").arg(unmappedGamepads.trim().split("\n").join(", "))
+        text: qsTr("Its buttons may be wrong while streaming")
     }
 
-    // This dialog appears when quitting via keyboard or gamepad button
+    // This dialog appears when quitting via keyboard or gamepad button. The title and the verb
+    // say it all (S53): no sentence under them.
     NavigableMessageDialog {
         id: quitConfirmationDialog
-        headerText: qsTr("QUIT STREAMLIGHT")
-        standardButtons: Dialog.Yes | Dialog.No
-        text: qsTr("Are you sure you want to quit?")
+        headerText: qsTr("Quit StreamLight")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        acceptText: qsTr("Quit")
         // For keyboard/gamepad navigation
         onAccepted: quitApp()
     }
@@ -541,7 +540,8 @@ ApplicationWindow {
     // try to dismiss the dialog.
     ErrorMessageDialog {
         id: streamSegueErrorDialog
-        headerText: qsTr("STREAM ERROR")
+        // S49: StreamSegue sets the title for each case (_setError); this one is only a fallback.
+        headerText: qsTr("The stream stopped")
 
         property bool quitAfter: false
 
@@ -553,6 +553,8 @@ ApplicationWindow {
             // StreamSegue assumes its dialog will be re-created each time we
             // start streaming, so fake it by wiping out the text each time.
             text = ""
+            resultText = ""
+            headerText = qsTr("The stream stopped")
         }
     }
 

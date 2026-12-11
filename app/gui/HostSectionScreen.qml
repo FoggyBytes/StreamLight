@@ -20,8 +20,8 @@ import AppUpdate 1.0
  * Tabs: Dashboard, Sessions (SessionsTab.qml), Library (LibraryTab.qml, with Sync and restart),
  * Apps, NVIDIA Sentinel (only on a host with an NVIDIA GPU), Setup.
  *
- * What travels on the bridge (StreamTweak 10.0.0): one read per tab — DASHBOARD, APPS, NVIDIA,
- * plus STATS for the numbers — and three writes, all switches: SETAUDIO, SETAPP <id>,
+ * What travels on the bridge (StreamTweak 10.0.0): one read per tab — DASHBOARD, APPS, NVIDIA
+ * (STATS for the row of numbers went in 9.0.0) — and three writes, all switches: SETAUDIO, SETAPP <id>,
  * SETSENTINEL. No path and no command line ever leaves this device. A write needs the device's
  * Host management permission on the host; without it every switch here is greyed and the page
  * says where to grant it.
@@ -48,8 +48,6 @@ FocusScope {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    // Text a size smaller than the rest of the app, in one proportion (Theme.textScale, 21/10/2026).
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
 
     // StreamTweak's version (CAPS ver=, "x.y.z") is at least `min`. False when unknown.
     function _versionAtLeast(ver, min) {
@@ -66,11 +64,13 @@ FocusScope {
     // out in columns so a label and its value stay close — numbers in a row of five, cards in
     // rows of three — fewer of them as the window narrows.
     readonly property int _side: _px(30)
+    // Room kept around the cards inside the scrolling view, for their shadows (23/11/2026): the
+    // view clips, and cards flush with its edges had their shadows cut straight at the sides.
+    readonly property int _shadowPad: _px(24)
     // ⚠️ In design units (width / _u), not against _px(): everything here grows with the window,
     // so a threshold in scaled pixels grows with it and is never reached — at 4K and 150 % the
     // numbers sat on three columns however wide the screen (21/10/2026).
     readonly property real _designW: width / _u
-    readonly property int _metricCols: _designW >= 1000 ? 5 : _designW >= 640 ? 3 : 2
 
     // ── The host as the card sees it ───────────────────────────────────────────────────
     // Home's own record (auth, link, online…), re-read every second: the section must follow
@@ -84,7 +84,29 @@ FocusScope {
     readonly property bool   _online: (host ? host.online === true || !!host.serverRestart : false) || libraryTab.holdOnline
     readonly property bool   _access: _online && _auth === "authorized"
     // The tabs that read the host need StreamTweak 10.0.0 too; without it they are greyed.
-    readonly property bool   _full: _access && !!host && host.hostSection === true && host.stEnabled !== false
+    readonly property bool   _full: !_devLocked && _access && !!host && host.hostSection === true && host.stEnabled !== false
+    // S42 capture hooks: a tab by key, and the greyed state drawn without touching the host.
+    property bool _devLocked: false
+    function devTab(key) {
+        for (var i = 0; i < _tabs.length; i++) if (_tabs[i].key === key) { tabBar.currentIndex = i; return }
+    }
+    function devLocked(state) { _devLocked = state === "on" }
+    // Capture hook (S48): the Setup tab as it reads with StreamTweak missing ("missing") or behind
+    // the latest release ("behind", as 10.3.0) — nothing is asked of the host; "" puts it back.
+    property string _devSetup: ""
+    function devSetup(state) {
+        _devSetup = state === "off" ? "" : state
+        setupPage.presence = state === "missing" ? "missing" : "found"
+    }
+    // Capture hook (S45): the Apps tab with a made-up list — nothing is sent to the host, the rows
+    // are drawn read-only (live false) so a stray A changes nothing.
+    property var _devApps: null
+    function devApps(state) {
+        _devApps = state === "on" ? [
+            { id: "d1", name: "Discord", managed: true, found: true, icon: "" },
+            { id: "d2", name: "OneDrive", managed: false, found: true, icon: "" },
+            { id: "d3", name: "Wallpaper Engine", managed: true, found: false, icon: "" } ] : null
+    }
 
     // ── What the host answered ─────────────────────────────────────────────────────────
     property var dash:  ({})
@@ -114,11 +136,9 @@ FocusScope {
     property var _pendingAt: ({})
     function _shown(key, value) { return _pending[key] !== undefined ? _pending[key] : value }
 
-    // The numbers of the Dashboard, the last STATS. Encoder and network out were here and went
-    // (20/10/2026): at rest they sit at zero; system RAM took their place (StreamTweak 10.0.0).
-    // The last minute is no longer kept: the charts it fed went on 03/11/2026.
-    property var stats: ({})
-    property bool _statsLoaded: false
+    // The row of numbers that opened the Dashboard (GPU load and temperature, VRAM, CPU, RAM, from
+    // STATS) went in 9.0.0 — Marcello, 25/11/2026: «piuttosto inutile». The host still answers
+    // STATS: the in-stream overlay reads it.
 
     // ── Tabs ───────────────────────────────────────────────────────────────────────────
     // Every tab is always listed; without StreamTweak at work they are greyed (`dim`) but can be
@@ -145,14 +165,15 @@ FocusScope {
 
     // Why the greyed tabs have nothing to show, in one line — the same states as Setup's.
     readonly property string _lockReason: {
-        if (_full && _tab === "hue")          return qsTr("Hue Sync needs StreamTweak 10.1 on %1.").arg(hostName)
-        if (!_online)                         return qsTr("%1 is offline.").arg(hostName)
-        if (setupPage.presence === "missing") return qsTr("StreamTweak was not found on %1.").arg(hostName)
-        if (host && host.stEnabled === false) return qsTr("StreamTweak is off for %1 on this device.").arg(hostName)
-        if (_auth === "pending")              return qsTr("Waiting for approval on the host.")
-        if (_auth === "denied")               return qsTr("Access denied on the host.")
+        if (_devLocked)                       return qsTr("%1 is offline").arg(hostName)
+        if (_full && _tab === "hue")          return qsTr("Hue Sync needs StreamTweak 10.1 on %1").arg(hostName)
+        if (!_online)                         return qsTr("%1 is offline").arg(hostName)
+        if (setupPage.presence === "missing") return qsTr("StreamTweak was not found on %1").arg(hostName)
+        if (host && host.stEnabled === false) return qsTr("StreamTweak is off for %1 on this device").arg(hostName)
+        if (_auth === "pending")              return qsTr("Waiting for approval on the host")
+        if (_auth === "denied")               return qsTr("Access denied on the host")
         if (_auth === "authorized" && host && host.hostSection !== true)
-                                              return qsTr("These tabs need StreamTweak 10.0 on the host.")
+                                              return qsTr("These tabs need StreamTweak 10.0 on the host")
         if (setupPage.presence === "")        return qsTr("Checking for StreamTweak on %1…").arg(hostName)
         return qsTr("Connecting to StreamTweak…")
     }
@@ -203,12 +224,6 @@ FocusScope {
                 root.nv = data; root._nvLoaded = true; root._clearPending("sentinel")
             } else if (verb === "HUESYNC") {
                 root.hue = data; root._hueLoaded = true; root._clearPending("hue")
-            } else if (verb === "STATS") {
-                root.stats = data
-                // The first answer can arrive cold, while the host is still discovering its
-                // counters (every field -1): it is waited out, not drawn as "not available".
-                if (data.gpu !== undefined && (data.gpu >= 0 || data.cpu >= 0))
-                    root._statsLoaded = true
             }
         }
         function onHostSettingResult(idx, command, reply) {
@@ -228,14 +243,14 @@ FocusScope {
 
     function _refusal(reply) {
         if (reply === "ERR_NO_MANAGEMENT")
-            return qsTr("This device has no Host management on %1. Turn it on in StreamTweak, under Setup › Clients.").arg(hostName)
-        if (reply === "ERR_NO_PROFILE")  return qsTr("Save your profile first: Save current as my profile, in StreamTweak on the host.")
-        if (reply === "ERR_UNKNOWN_APP") return qsTr("That app is no longer in the host's list.")
-        if (reply === "ERR_UNSUPPORTED") return qsTr("The host cannot do that.")
-        if (reply === "ERR_BUSY")        return qsTr("Pairing is already under way.")
-        if (reply === "ERR_NO_BRIDGE")   return qsTr("No Hue bridge found on %1's network.").arg(hostName)
-        if (reply === "")                return qsTr("%1 did not answer.").arg(hostName)
-        return qsTr("%1 refused the change.").arg(hostName)
+            return qsTr("This device has no Host management on %1 · turn it on in StreamTweak, under Setup › Clients").arg(hostName)
+        if (reply === "ERR_NO_PROFILE")  return qsTr("Save your profile first: Save current as my profile, in StreamTweak on the host")
+        if (reply === "ERR_UNKNOWN_APP") return qsTr("That app is no longer in the host's list")
+        if (reply === "ERR_UNSUPPORTED") return qsTr("The host cannot do that")
+        if (reply === "ERR_BUSY")        return qsTr("Pairing is already under way")
+        if (reply === "ERR_NO_BRIDGE")   return qsTr("No Hue bridge found on %1's network").arg(hostName)
+        if (reply === "")                return qsTr("%1 did not answer").arg(hostName)
+        return qsTr("%1 refused the change").arg(hostName)
     }
 
     Timer {
@@ -249,13 +264,6 @@ FocusScope {
     Timer {
         interval: 1000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: root._refreshHost()
-    }
-    // STATS once a second, only while the Dashboard is on screen (plan: "una richiesta al
-    // secondo solo mentre la scheda è visibile").
-    Timer {
-        interval: 1000; repeat: true; triggeredOnStart: true
-        running: root._full && root._tab === "dashboard"
-        onTriggered: root._ask("STATS")
     }
     // The rest of the Dashboard every few seconds: streaming state and spatial audio change
     // slowly, and the audio read enumerates devices on the host.
@@ -287,8 +295,8 @@ FocusScope {
     // controls of the tab in order; A (Return) or Space flips the focused switch. B/Esc is left
     // to the shell, which goes back to the hosts.
     Keys.onPressed: function(event) {
-        // S: Settings, as the status bar says (Y on the pad reaches main.qml by itself).
-        if (event.key === Qt.Key_S && event.modifiers === Qt.NoModifier) {
+        // Y (S): Settings, as the status bar says (Y on the pad reaches main.qml by itself).
+        if ((event.key === Qt.Key_Y || event.key === Qt.Key_S) && event.modifiers === Qt.NoModifier) {
             if (root.appShell) root.appShell.openSettings()
             event.accepted = true
             return
@@ -389,10 +397,16 @@ FocusScope {
         width: parent ? parent.width : 0
         implicitHeight: inner.implicitHeight + Math.round(32 * Theme.uiScale)
         height: implicitHeight
-        radius: Math.round(12 * Theme.uiScale)
-        color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-        border.color: Theme.line
-        border.width: 1
+        radius: Math.round(18 * Theme.uiScale)
+        // 9.0.0 (plan phase 3 bis, Settings' scheme): a card of glass, no grey border.
+        color: "transparent"
+        GlassPanel {
+            z: -1
+            anchors.fill: parent
+            radius: card.radius
+            // Flat, as the cards of 8.8.4 (26/11/2026, Marcello): its tint and hairline, no shadow under it.
+            shadow: false
+        }
         Column {
             id: inner
             x: Math.round(20 * Theme.uiScale)
@@ -430,10 +444,8 @@ FocusScope {
                     text: card.title
                     color: Theme.text3
                     font.family: Theme.family
-                    font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale * Theme.textScale)
-                    font.bold: true
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 0.8
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true     // S42: in sentence case, as Settings' section titles (G5 D6)
                 }
             }
         }
@@ -446,7 +458,7 @@ FocusScope {
         wrapMode: Text.WordWrap
         color: dim ? Theme.text2 : Theme.text
         font.family: Theme.family
-        font.pixelSize: Math.round((dim ? Theme.fontSmall : Theme.fontBody) * Theme.uiScale * Theme.textScale)
+        font.pixelSize: dim ? Theme.pxSmall : Theme.pxBody
     }
 
     // Settings' row: a title in bold and its hint on the left, the control on the right, 58 tall.
@@ -489,7 +501,7 @@ FocusScope {
                 text: sr.title
                 color: Theme.text
                 font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale * Theme.textScale)
+                font.pixelSize: Theme.pxBody
                 font.bold: true
             }
             Text {
@@ -499,7 +511,7 @@ FocusScope {
                 text: sr.hint
                 color: Theme.text2
                 font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale * Theme.textScale)
+                font.pixelSize: Theme.pxSmall
             }
         }
         OnOffSelector {
@@ -515,8 +527,9 @@ FocusScope {
         // and a second ring here showed as a double outline (20/10/2026).
     }
 
-    // The same row with a small button on the right — Settings' PillButton, not the big dialog
-    // button, which looked out of place on a row (21/10/2026).
+    // The same row with a button on the right. S46 (08/12/2026, Marcello): the app's one button
+    // (DialogButton, as About, S41, and Library, S44) — it was Settings' PillButton, drawn as a
+    // segment of a strip. One change here moves NVIDIA, Hue Sync, Setup and the greyed card's Open Setup.
     component ButtonRow: Item {
         id: br
         property string title: ""
@@ -542,7 +555,7 @@ FocusScope {
                 text: br.title
                 color: Theme.text
                 font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale * Theme.textScale)
+                font.pixelSize: Theme.pxBody
                 font.bold: true
             }
             Text {
@@ -552,17 +565,17 @@ FocusScope {
                 text: br.hint
                 color: Theme.text2
                 font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale * Theme.textScale)
+                font.pixelSize: Theme.pxSmall
             }
         }
-        PillButton {
+        DialogButton {
             id: pill
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: br.buttonText
+            affirmative: true
             enabled: br.live
-            opacity: br.live ? 1.0 : 0.45
-            onClicked: br.activated()
+            onActivated: br.activated()
         }
     }
 
@@ -583,7 +596,7 @@ FocusScope {
             text: parent.label
             color: Theme.text
             font.family: Theme.family
-            font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale * Theme.textScale)
+            font.pixelSize: Theme.pxBody
             font.bold: true
         }
         Text {
@@ -596,7 +609,7 @@ FocusScope {
             text: parent.value
             color: Theme.text2
             font.family: Theme.family
-            font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale * Theme.textScale)
+            font.pixelSize: Theme.pxBody
         }
     }
 
@@ -613,6 +626,7 @@ FocusScope {
         height: root._px(56)
 
         Row {
+            id: headerRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: root._px(14)
             Image {
@@ -628,7 +642,7 @@ FocusScope {
                 text: qsTr("StreamTweak")
                 color: Theme.text
                 font.family: Theme.family
-                font.pixelSize: root._fpx(Theme.fontH1)
+                font.pixelSize: Theme.pxH1
                 font.bold: true
             }
             Text {
@@ -637,20 +651,24 @@ FocusScope {
                 text: root.hostName
                 color: Theme.text2
                 font.family: Theme.family
-                font.pixelSize: root._fpx(Theme.fontTitle)
+                font.pixelSize: Theme.pxTitle
             }
         }
     }
 
     // ── Tabs ───────────────────────────────────────────────────────────────────────────
+    // S42 (08/12/2026, Marcello): on the title's row; never over the logo and the host's name,
+    // which may be long. S54 (09/12/2026, Marcello): centred in the room between the host's name
+    // and the clock, as Home's strip and the host page's ring — not on the window, which left an
+    // empty band on the right.
     SectionTabBar {
         id: tabBar
-        anchors.top: header.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: root._side
-        anchors.rightMargin: root._side
-        anchors.topMargin: root._px(8)
+        readonly property real _leftEdge: header.x + headerRow.x + headerRow.width
+        readonly property real _rightEdge: root.appShell ? root.appShell.statusClusterLeft
+                                                         : root.width - root._px(190)
+        anchors.verticalCenter: header.verticalCenter
+        x: Math.round((_leftEdge + _rightEdge) / 2 - width / 2)
+        width: Math.max(root._px(300), _rightEdge - _leftEdge - 2 * root._px(24))
         height: root._px(48)
         u: root._u
         tabs: root._tabs
@@ -689,6 +707,7 @@ FocusScope {
     // the scrolling column of the other tabs rather than inside it.
     SessionsTab {
         id: sessionsTab
+        appShell: root.appShell
         anchors.top: lockCard.visible ? lockCard.bottom : tabBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -717,6 +736,7 @@ FocusScope {
     // The Library tab: the server's board and one shelf of covers, the same way beside the column.
     LibraryTab {
         id: libraryTab
+        appShell: root.appShell
         anchors.top: lockCard.visible ? lockCard.bottom : tabBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -736,8 +756,38 @@ FocusScope {
         transform: tabSlide.shift
     }
 
-    readonly property var barHints: !_full ? null : _tab === "sessions" ? sessionsTab.barHints
-                                  : _tab === "library" ? libraryTab.barHints : null
+    readonly property var barHints: _full && _tab === "sessions" ? sessionsTab.barHints
+                                  : _full && _tab === "library" ? libraryTab.barHints : _tabHints
+    // S45 (08/12/2026, G1 D8: a prompt only when it is true): A is printed only with the focus on
+    // a control of this page — «Change» on an Off/On strip, the button's own word on a button —
+    // and never on a tab where A does nothing (an empty Apps, the Dashboard's figures).
+    readonly property var _tabHints: {
+        var f = Window.activeFocusItem
+        var a = ""
+        if (f && f.enabled && f.visible && root._within(f)) {
+            if (f.labels !== undefined && f.checked !== undefined) a = qsTr("Change")
+            else if (typeof f.text === "string" && f.text.length > 0) a = f.text
+        }
+        var l = []
+        if (a.length > 0) l.push({ btn: "A", key: "Enter", act: a, kind: "change" })
+        l.push({ btn: "LB", key: "PgUp", act: "", kind: "prevTab" },
+               { btn: "RB", key: "PgDn", act: qsTr("Tab"), kind: "nextTab" },
+               { btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" },
+               { btn: "B", key: "Esc", act: qsTr("Back"), kind: "back" })
+        return l
+    }
+    // S47: a control that hides while it holds the focus keeps it in Qt — the Hue tab's Pair
+    // button, shown until the host answers «paired», kept it unseen and A would have paired again.
+    // The focus moves on to the first control on screen.
+    readonly property bool _focusHidden: {
+        var f = Window.activeFocusItem
+        return !!f && f !== root && root._within(f) && !f.visible
+    }
+    on_FocusHiddenChanged: if (_focusHidden) Qt.callLater(root.focusFirst)
+    function _within(it) {
+        for (var p = it; p; p = p.parent) if (p === root) return true
+        return false
+    }
     function barAction(kind) {
         if (!_full) return
         if (_tab === "sessions") sessionsTab.barAction(kind)
@@ -751,8 +801,8 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: root._side
-        anchors.rightMargin: root._side
+        anchors.leftMargin: root._side - root._shadowPad
+        anchors.rightMargin: root._side - root._shadowPad
         anchors.topMargin: root._px(16)
         anchors.bottomMargin: root._px(20)
         visible: root._tab !== "sessions" && root._tab !== "library"
@@ -761,6 +811,7 @@ FocusScope {
         contentWidth: width
         contentHeight: (root._tab === "apps" ? appsPage : root._tab === "nvidia" ? nvPage
                        : root._tab === "hue" ? huePage : root._tab === "setup" ? setupPage : dashPage).height
+                       + root._shadowPad
         Keys.forwardTo: [root]
 
         // Keep the focused control in view as the D-pad walks.
@@ -788,7 +839,9 @@ FocusScope {
         }
 
         Item {
-            width: contentFlick.width
+            // Inside the view's shadow margin on both sides.
+            x: root._shadowPad
+            width: contentFlick.width - 2 * root._shadowPad
             height: contentFlick.contentHeight
             opacity: tabSlide.opacity
             transform: tabSlide.shift
@@ -846,84 +899,7 @@ FocusScope {
                               + (_game.length ? " · " + _game : "")
                         color: Theme.text
                         font.family: Theme.family
-                        font.pixelSize: root._fpx(Theme.fontBody)
-                    }
-                }
-
-                // The numbers, from STATS, as figures (Marcello, 03/11/2026): the minute-long
-                // charts that were here went — nobody read them on this page — and the row is about
-                // half as tall. Memory shows its installed size in whole GB after the value.
-                GridLayout {
-                    width: parent.width
-                    columns: root._metricCols
-                    uniformCellWidths: true
-                    columnSpacing: root._px(12)
-                    rowSpacing: root._px(12)
-
-                    Repeater {
-                        model: [
-                            { key: "gpu",       label: qsTr("GPU load"), unit: "%"  },
-                            { key: "gpu_temp",  label: qsTr("GPU temp"), unit: "°C" },
-                            { key: "vram_used", label: qsTr("VRAM"),     unit: "GB" },
-                            { key: "cpu",       label: qsTr("CPU"),      unit: "%"  },
-                            { key: "ram_used",  label: qsTr("RAM"),      unit: "GB" }
-                        ]
-                        Rectangle {
-                            id: tile
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: tileCol.implicitHeight + root._px(24)
-                            radius: root._px(12)
-                            color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-                            border.color: Theme.line
-
-                            readonly property real _raw: root.stats[modelData.key] !== undefined
-                                                         ? root.stats[modelData.key] : -1
-                            // Memory's total rides next to its value: vram_total, ram_total (MB).
-                            readonly property real _totalMb: modelData.unit === "GB"
-                                ? (root.stats[modelData.key.replace("_used", "_total")] || 0) : 0
-                            // ⚠️ Installed memory in whole GB: Windows reports a little less than the
-                            // modules (31.8 for 32), and the figure names what is installed.
-                            readonly property int _totalGb: _totalMb > 0 ? Math.round(_totalMb / 1024) : 0
-                            readonly property string _value: {
-                                if (!root._statsLoaded) return root._full ? "…" : "—"
-                                if (_raw < 0) return "—"
-                                if (modelData.unit === "GB")
-                                    return (_raw / 1024).toFixed(1) + (_totalGb > 0 ? " / " + _totalGb : "")
-                                return Math.round(_raw)
-                            }
-                            Column {
-                                id: tileCol
-                                x: root._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - root._px(32)
-                                spacing: root._px(2)
-                                Text {
-                                    text: modelData.label
-                                    color: Theme.text2
-                                    font.family: Theme.family
-                                    font.pixelSize: root._fpx(Theme.fontCaption)
-                                }
-                                Row {
-                                    spacing: root._px(5)
-                                    Text {
-                                        id: valueText
-                                        text: tile._value
-                                        color: Theme.text
-                                        font.family: Theme.family
-                                        font.pixelSize: root._fpx(Theme.fontH1)
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        anchors.baseline: valueText.baseline
-                                        visible: tile._raw >= 0 && root._statsLoaded
-                                        text: modelData.unit
-                                        color: Theme.text2
-                                        font.family: Theme.family
-                                        font.pixelSize: root._fpx(Theme.fontBody)
-                                    }
-                                }
-                            }
-                        }
+                        font.pixelSize: Theme.pxBody
                     }
                 }
 
@@ -998,7 +974,7 @@ FocusScope {
                 enabled: root._full
                 opacity: root._full ? 1 : 0.4
 
-                readonly property var _list: root.apps.apps || []
+                readonly property var _list: root._devApps || root.apps.apps || []
 
                 Line {
                     text: qsTr("Read-only · Host management is off for this device in StreamTweak")
@@ -1011,12 +987,13 @@ FocusScope {
                     Line {
                         dim: true
                         visible: !root._appsLoaded
-                        text: root._full ? qsTr("Asking the host…") : qsTr("No apps to show.")
+                        text: root._full ? qsTr("Asking the host…") : qsTr("No apps to show")
                     }
+                    // S45: empty, one line that also says where apps come from.
                     Line {
                         dim: true
                         visible: root._appsLoaded && appsPage._list.length === 0
-                        text: qsTr("No apps in the list yet.")
+                        text: qsTr("No managed apps yet · add them in StreamTweak, on the host")
                     }
                     Repeater {
                         model: appsPage._list
@@ -1028,7 +1005,7 @@ FocusScope {
                                   : checked ? qsTr("Closed when a stream starts, relaunched when it ends")
                                             : qsTr("Not managed")
                             checked: root._shown(_key, modelData.managed === true)
-                            live: root.hostManagement
+                            live: root.hostManagement && root._devApps === null
                             onToggled: function(value) {
                                 root._set(_key, "SETAPP " + String(modelData.id).toUpperCase()
                                                 + (value ? " ON" : " OFF"), value)
@@ -1037,7 +1014,8 @@ FocusScope {
                     }
                     Line {
                         dim: true
-                        text: qsTr("Apps are added and removed in StreamTweak, on the host.")
+                        visible: appsPage._list.length > 0
+                        text: qsTr("Added and removed in StreamTweak, on the host")
                     }
                 }
             }
@@ -1075,13 +1053,13 @@ FocusScope {
                     }
                 }
 
+                // S46: no title — the row says it (as the first card of Network and Overlay).
                 Card {
-                    title: qsTr("Auto-restore")
                     SwitchRow {
                         title: qsTr("Auto-restore my profile")
-                        hint: nvPage._profile.saved !== true ? qsTr("No profile saved · Save current as my profile in StreamTweak")
+                        hint: nvPage._profile.saved !== true ? qsTr("No profile saved · save one in StreamTweak, on the host")
                               : nvPage._sentinel.last_restore
-                                ? qsTr("Last auto-restore: %1").arg(nvPage._sentinel.last_restore)
+                                ? qsTr("Last restored %1").arg(nvPage._sentinel.last_restore)
                                 : qsTr("Re-applies your saved profile if NVIDIA App resets it")
                         checked: root._shown("sentinel", nvPage._sentinel.enabled === true)
                         // Off is always allowed; On needs a saved profile to put back.
@@ -1090,7 +1068,7 @@ FocusScope {
                     }
                     Line {
                         visible: nvPage._sentinel.stuck === true
-                        text: qsTr("Auto-restore is not working: the driver refused the profile. Save it again in StreamTweak.")
+                        text: qsTr("Auto-restore is not working · the driver refused the profile, save it again in StreamTweak")
                         color: Theme.danger
                     }
                 }
@@ -1105,7 +1083,7 @@ FocusScope {
                               ? ((nvPage._profile.count || 0) === 1 ? qsTr("1 setting in your profile")
                                                                     : qsTr("%1 settings in your profile").arg(nvPage._profile.count || 0))
                                 + (nvPage._profile.saved_at ? " · " + qsTr("saved %1").arg(nvPage._profile.saved_at) : "")
-                              : qsTr("No profile saved · Save current as my profile in StreamTweak")
+                              : qsTr("No profile saved · save one in StreamTweak, on the host")
                     }
                     // One under the other: side by side the longer names and values were cut.
                     Repeater {
@@ -1143,6 +1121,7 @@ FocusScope {
                 readonly property var _rules: root.hue.rules || ({})
                 readonly property var _areas: root.hue.areas || []
                 readonly property bool _paired: _bridge.paired === true
+                readonly property bool _unreadable: _paired && root._hueLoaded && _bridge.readable === false
                 readonly property var _active: {
                     for (var i = 0; i < _areas.length; i++) if (_areas[i].active) return _areas[i]
                     return null
@@ -1176,7 +1155,7 @@ FocusScope {
                     target: root.computerModel
                     function onHueTakeBackDone(ok) {
                         huePage._takingBack = false
-                        if (!ok) root.appShell && root.appShell.notice(qsTr("Hue Sync could not be started on this device."))
+                        if (!ok) root.appShell && root.appShell.notice(qsTr("Hue Sync could not be started on this device"))
                         settleTimer.verb = "HUESYNC"; settleTimer.restart()
                     }
                 }
@@ -1187,7 +1166,7 @@ FocusScope {
                     visible: root._hueOk && root._hueLoaded && !root.hostManagement && !root.hue.host_management
                 }
                 Line {
-                    text: qsTr("Hue Sync is not installed on this device.")
+                    text: qsTr("Hue Sync is not installed on this device")
                     dim: true
                     visible: !huePage._installed
                 }
@@ -1202,9 +1181,9 @@ FocusScope {
                         visible: !huePage._paired
                         title: qsTr("Not paired")
                         hint: huePage._bridge.pairing === true ? qsTr("Press the button on the bridge now…")
-                            : huePage._bridge.pair_result === "timeout"   ? qsTr("The button was not pressed in time. Try again.")
-                            : huePage._bridge.pair_result === "no_bridge" ? qsTr("No Hue bridge found on %1's network.").arg(root.hostName)
-                            : huePage._bridge.pair_result === "bad_cert"  ? qsTr("That device did not identify itself as a Hue bridge.")
+                            : huePage._bridge.pair_result === "timeout"   ? qsTr("The button was not pressed in time · try again")
+                            : huePage._bridge.pair_result === "no_bridge" ? qsTr("No Hue bridge found on %1's network").arg(root.hostName)
+                            : huePage._bridge.pair_result === "bad_cert"  ? qsTr("That device did not identify itself as a Hue bridge")
                             : qsTr("Pair, then press the button on the bridge within a minute")
                         buttonText: qsTr("Pair")
                         live: root.hostManagement && huePage._bridge.pairing !== true
@@ -1212,8 +1191,9 @@ FocusScope {
                     }
 
                     // The areas, the one streaming lit — three to a row, fewer as the window narrows.
+                    // S47: hidden with no area to show — it left an empty band under the title.
                     Flow {
-                        visible: huePage._paired
+                        visible: huePage._paired && huePage._areas.length > 0
                         width: parent.width
                         spacing: root._px(14)
                         topPadding: root._px(6)
@@ -1231,8 +1211,9 @@ FocusScope {
                                 radius: root._px(10)
                                 color: on ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.light ? 0.16 : 0.10)
                                           : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.03)
-                                border.color: on ? Theme.ink : Theme.line
-                                border.width: on ? 2 : 1
+                                // The active area: the selected one's 55 % hairline; no grey line at rest.
+                                border.color: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
+                                border.width: on ? 1 : 0
                                 Column {
                                     id: tileCol
                                     x: root._px(16); y: root._px(14)
@@ -1247,7 +1228,7 @@ FocusScope {
                                         text: areaTile.modelData.name
                                         color: Theme.text
                                         font.family: Theme.family
-                                        font.pixelSize: root._fpx(Theme.fontTitle)
+                                        font.pixelSize: Theme.pxTitle
                                         font.bold: true
                                     }
                                     Text {
@@ -1256,7 +1237,7 @@ FocusScope {
                                             : qsTr("%1 lights").arg(areaTile.modelData.lights)
                                         color: Theme.text3
                                         font.family: Theme.family
-                                        font.pixelSize: root._fpx(Theme.fontSmall)
+                                        font.pixelSize: Theme.pxSmall
                                     }
                                     Row {
                                         spacing: root._px(8)
@@ -1274,7 +1255,7 @@ FocusScope {
                                             text: areaTile.on ? huePage._owner(areaTile.modelData) : qsTr("Not syncing")
                                             color: Theme.text2
                                             font.family: Theme.family
-                                            font.pixelSize: root._fpx(Theme.fontSmall)
+                                            font.pixelSize: Theme.pxSmall
                                         }
                                     }
                                 }
@@ -1285,13 +1266,18 @@ FocusScope {
                     // What the host will do, in a sentence — and the way to get the lights back.
                     ButtonRow {
                         visible: huePage._paired
-                        title: huePage._hostHas ? qsTr("Hue Sync is syncing on %1").arg(root.hostName)
-                             : huePage._hostWaits ? qsTr("%1 waits: the lights are in use").arg(root.hostName)
-                             : huePage._active === null ? qsTr("Free: Hue Sync on %1 can start").arg(root.hostName)
+                        // StreamTweak 10.5.0: an unreadable bridge says so (no areas would read as «Free»),
+                        // and with the rule on the host waits for it rather than starting Hue Sync.
+                        title: huePage._unreadable ? qsTr("%1 cannot read the bridge").arg(root.hostName)
+                             : huePage._hostHas ? qsTr("Hue Sync is syncing on %1").arg(root.hostName)
+                             : huePage._hostWaits ? qsTr("%1 waits · the lights are in use").arg(root.hostName)
+                             : huePage._active === null ? qsTr("Free · Hue Sync on %1 can start").arg(root.hostName)
                              : qsTr("%1 takes the lights when Hue Sync starts there").arg(root.hostName)
-                        hint: huePage._hostWaits ? qsTr("Hue Sync starts there when they are free") : ""
+                        hint: huePage._unreadable ? (huePage._hold ? qsTr("Hue Sync waits there until it answers") : "")
+                            : huePage._hostWaits ? qsTr("Hue Sync starts there when they are free") : ""
                         buttonText: huePage._takingBack ? qsTr("Taking back…") : qsTr("Take back")
-                        button.visible: !huePage._mine
+                        // S47: only while another device has the lights — free ones have nothing to take back.
+                        button.visible: huePage._active !== null && !huePage._mine && !huePage._unreadable
                         live: huePage._installed && !huePage._takingBack
                         onActivated: huePage._takeBack()
                     }
@@ -1331,7 +1317,7 @@ FocusScope {
                                     text: qsTr("Give way to")
                                     color: Theme.text
                                     font.family: Theme.family
-                                    font.pixelSize: root._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                 }
                                 Text {
@@ -1341,11 +1327,11 @@ FocusScope {
                                     textFormat: Text.PlainText
                                     text: huePage._giveWay === "any" ? qsTr("Any device: this one, another PC, a TV")
                                         : huePage._rules.give_way_mine === true || root._pending["huegiveway"] !== undefined
-                                          ? qsTr("Only this device; any other is taken over as before")
+                                          ? qsTr("Only this device · any other is taken over as before")
                                           : qsTr("Only %1, chosen from that device").arg(huePage._rules.give_way_device || qsTr("another device"))
                                     color: Theme.text2
                                     font.family: Theme.family
-                                    font.pixelSize: root._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                 }
                             }
                             SegmentedSelector {
@@ -1355,7 +1341,7 @@ FocusScope {
                                 labels: [qsTr("Any device"), qsTr("This device")]
                                 currentIndex: huePage._giveWay === "this" ? 1 : 0
                                 enabled: root.hostManagement && huePage._paired && huePage._hold
-                                opacity: enabled ? 1.0 : 0.45
+                                opacity: enabled ? 1.0 : 0.4
                                 onActivated: function(index) {
                                     root._set("huegiveway", index === 1 ? "SETHUE GIVEWAY THIS" : "SETHUE GIVEWAY ANY",
                                               index === 1 ? "this" : "any")
@@ -1367,7 +1353,7 @@ FocusScope {
                         // read on the host, never changed from here (Marcello, 03/11/2026).
                         Line {
                             visible: huePage._hold && root.hue.startup_task === true
-                            text: qsTr("Hue Sync also starts with Windows on %1: turn it off there, in Settings › Apps › Startup, or it takes the lights first.").arg(root.hostName)
+                            text: qsTr("Hue Sync also starts with Windows on %1 · turn it off there, in Settings › Apps › Startup, or it takes the lights first").arg(root.hostName)
                             color: Theme.warning
                             topPadding: root._px(4)
                             bottomPadding: root._px(12)
@@ -1431,7 +1417,7 @@ FocusScope {
                 Connections {
                     target: root.computerModel
                     function onStreamTweakPresenceReceived(idx, found, clip) {
-                        if (idx !== root.hostIndex) return
+                        if (idx !== root.hostIndex || root._devSetup !== "") return
                         setupPage.presence = found ? "found" : "missing"
                         setupPage.clip = clip
                     }
@@ -1440,11 +1426,28 @@ FocusScope {
                 readonly property bool _on: root.host ? root.host.stEnabled !== false : false
                 readonly property string _pin:
                     (root.home && root.home.stPinHostUuid === root.hostUuid) ? root.home.stPinValue : ""
-                readonly property string _version: root.host && root.host.hostVersion ? root.host.hostVersion : ""
+                readonly property string _version: root._devSetup === "behind" ? "10.3.0"
+                                                 : root.host && root.host.hostVersion ? root.host.hostVersion : ""
+                // S48 (08/12/2026, Marcello: «solo quando serve»): what StreamTweak adds and where to get
+                // it are shown only when the host needs it — not found, switched off here, or too old for
+                // this section — and the release line only when the host is behind it.
+                readonly property string _latest: AppUpdate.latestStreamTweak.replace(/^v/i, "")
+                function _older(a, b) {
+                    var x = a.split("."), y = b.split(".")
+                    for (var i = 0; i < Math.max(x.length, y.length); i++) {
+                        var p = parseInt(x[i] || "0"), q = parseInt(y[i] || "0")
+                        if (p !== q) return p < q
+                    }
+                    return false
+                }
+                readonly property bool _missing: presence === "missing"
+                readonly property bool _tooOld: root._auth === "authorized" && !!root.host && root.host.hostSection !== true
+                readonly property bool _behind: _version.length > 0 && _latest.length > 0 && _older(_version, _latest)
+                readonly property bool _pitch: _missing || (presence === "found" && !_on) || _tooOld
 
                 // One line on where things stand with this host.
                 readonly property string _status: {
-                    if (!root._online)                return qsTr("Offline — can't check right now")
+                    if (!root._online)                return qsTr("Offline · can't check right now")
                     if (presence === "missing")       return qsTr("Not found on this host")
                     if (presence === "")              return qsTr("Checking…")
                     if (!_on)                         return qsTr("Found on this host · off on this device")
@@ -1479,14 +1482,14 @@ FocusScope {
                             Rectangle {
                                 width: root._px(40); height: root._px(48)
                                 radius: root._px(8)
-                                color: "transparent"
-                                border.color: Theme.lineHigh
+                                // A wash, no grey line (25/11/2026).
+                                color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData
                                     color: Theme.inkText
                                     font.family: Theme.family
-                                    font.pixelSize: root._fpx(Theme.fontH2)
+                                    font.pixelSize: Theme.pxH2
                                     font.bold: true
                                 }
                             }
@@ -1495,12 +1498,12 @@ FocusScope {
                     Line {
                         dim: true
                         visible: setupPage._on && root._auth === "pending"
-                        text: qsTr("Approve the request with this PIN in StreamTweak, on the host. Streaming is never affected.")
+                        text: qsTr("Approve the request with this PIN in StreamTweak, on the host · streaming is never affected")
                     }
                     ButtonRow {
                         visible: setupPage._on && root._auth === "denied"
                         title: qsTr("Ask again")
-                        hint: qsTr("You can still stream; the host's management waits for the approval")
+                        hint: qsTr("You can still stream · the host's management waits for the approval")
                         buttonText: qsTr("Request access")
                         onActivated: if (root.home) root.home.runActionFor(root.hostUuid, "requestStAuth")
                     }
@@ -1545,8 +1548,10 @@ FocusScope {
                     }
                 }
 
-                // What switching StreamTweak on gives this device, as Settings listed it.
+                // What switching StreamTweak on gives this device, as Settings listed it — only while
+                // the host does not give it yet (S48).
                 Card {
+                    visible: setupPage._pitch
                     title: qsTr("Features")
                     GridLayout {
                         width: parent.width
@@ -1562,7 +1567,7 @@ FocusScope {
                                   qsTr("Wait until the game is on screen") ],
                                 [ qsTr("Remote"),
                                   qsTr("Sleep, restart or power off the host"),
-                                  qsTr("Windows Update: check, install, restart"),
+                                  qsTr("Windows Update · check, install, restart"),
                                   qsTr("Unlock with your PIN after waking it"),
                                   qsTr("Copy on one side, paste on the other") ],
                                 [ qsTr("On screen"),
@@ -1579,10 +1584,8 @@ FocusScope {
                                     text: modelData[0]
                                     color: Theme.text3
                                     font.family: Theme.family
-                                    font.pixelSize: root._fpx(Theme.fontCaption)
-                                    font.bold: true
-                                    font.capitalization: Font.AllUppercase
-                                    font.letterSpacing: 1.2
+                                    font.pixelSize: Theme.pxCaption
+                                    font.bold: true     // S48: in sentence case, as the cards' titles
                                 }
                                 Repeater {
                                     model: modelData.slice(1)
@@ -1592,7 +1595,7 @@ FocusScope {
                                         text: "▸  " + modelData
                                         color: Theme.text
                                         font.family: Theme.family
-                                        font.pixelSize: root._fpx(Theme.fontSmall)
+                                        font.pixelSize: Theme.pxSmall
                                     }
                                 }
                             }
@@ -1600,13 +1603,20 @@ FocusScope {
                     }
                 }
 
+                // Where to get it: StreamTweak missing, too old for the section, or behind the latest
+                // release — compared with the host's own version (S48).
                 Card {
+                    visible: setupPage._missing || setupPage._tooOld || setupPage._behind
                     title: qsTr("StreamTweak")
                     ButtonRow {
-                        title: AppUpdate.latestStreamTweak.length > 0
-                               ? qsTr("Latest release %1").arg(AppUpdate.latestStreamTweak)
-                               : qsTr("A companion app for the host")
-                        hint: qsTr("by FoggyBytes · install it on the host to use the tabs of this section")
+                        title: setupPage._missing
+                               ? qsTr("Install it on %1").arg(root.hostName)
+                               : setupPage._latest.length > 0
+                                 ? qsTr("StreamTweak %1 is out").arg(setupPage._latest)
+                                 : qsTr("Update it on %1").arg(root.hostName)
+                        hint: setupPage._missing ? qsTr("by FoggyBytes · it gives this section its tabs")
+                              : setupPage._version.length > 0 ? qsTr("%1 has %2").arg(root.hostName).arg(setupPage._version)
+                              : ""
                         buttonText: qsTr("GitHub releases")
                         onActivated: Qt.openUrlExternally("https://github.com/FoggyBytes/StreamTweak/releases")
                     }
@@ -1614,4 +1624,5 @@ FocusScope {
             }
         }
     }
+    EdgeFade { view: contentFlick }
 }

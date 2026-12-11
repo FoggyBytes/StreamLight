@@ -16,6 +16,7 @@
 #include "uisound.h"
 
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QFile>
 #include <QJSValue>
 #include <QKeyEvent>
@@ -36,13 +37,15 @@ namespace
 
     // The fastest each sound may repeat. A held D-pad steps every ~100 ms and keyboard
     // auto-repeat about every 33: Move keeps up with the first and thins out the second.
-    constexpr qint64 MinGapMs[3] = { 45, 90, 90 };
+    constexpr qint64 MinGapMs[4] = { 45, 90, 90, 300 };
 
     // Voices per sound: Move overlaps itself when held, the other two hardly ever do.
-    constexpr int VoiceCount[3] = { 4, 2, 2 };
+    constexpr int VoiceCount[4] = { 4, 2, 2, 1 };
 
-    const char* const ClipPath[3] = {
-        ":/sounds/move.wav", ":/sounds/confirm.wav", ":/sounds/back.wav"
+    // 9.0.0 (G2 of docs/grammatica-ui.md): the «Tocco» set and the «Scatto» launch, from
+    // docs/mockups/suoni/console/gen-console.mjs (A_move, A_confirm, A_back, A_launch_7).
+    const char* const ClipPath[4] = {
+        ":/sounds/move.wav", ":/sounds/confirm.wav", ":/sounds/back.wav", ":/sounds/launch.wav"
     };
 
     // How far up from what took a click soundForClick() looks for the button it belongs to:
@@ -174,7 +177,7 @@ struct UiSound::Impl
     IXAudio2*               engine = nullptr;
     IXAudio2MasteringVoice* master = nullptr;
     EngineCallback          callback;
-    Clip                    clips[3];
+    Clip                    clips[4];
     bool                    loaded = false;
     HPOWERNOTIFY            displayNotify = nullptr;
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS displayParams {};
@@ -290,7 +293,7 @@ void UiSound::setScreenOn(bool on)
 
 void UiSound::play(int kind)
 {
-    if (kind < Move || kind > Back) return;
+    if (kind < Move || kind > Launch) return;
     // The dedupe described in the header: a QML request that follows the key that caused it.
     if (m_Clock.elapsed() - m_LastMs[kind] < 200) return;
     playNow(kind);
@@ -313,10 +316,18 @@ int UiSound::kindForKey(int key, Qt::KeyboardModifiers modifiers)
     case Qt::Key_Hangup:   // Y: Settings
     case Qt::Key_F13:      // Select: per-game settings
     case Qt::Key_F18:      // Start: pin
-    case Qt::Key_F19:      // right stick: move to the other tab, theme on Home
+    case Qt::Key_F19:      // right stick: take and move an entry (G1)
         return Confirm;
     case Qt::Key_Escape: case Qt::Key_Back:
         return Back;
+    // The keyboard is the pad one to one (G1 D5), so its letters sound like their buttons (G2 D9):
+    // Q/E the profile (Move), X Y P G V M the actions (Confirm). Never in a text field — see
+    // focusIsText(), checked before this is asked.
+    case Qt::Key_Q: case Qt::Key_E:
+        return Move;
+    case Qt::Key_X: case Qt::Key_Y: case Qt::Key_P: case Qt::Key_G: case Qt::Key_V: case Qt::Key_M:
+    case Qt::Key_F20:      // LS: the view (G2 D10)
+        return Confirm;
     default:
         return -1;
     }
@@ -401,9 +412,19 @@ bool UiSound::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::KeyPress) {
         if (auto* window = qobject_cast<QQuickWindow*>(watched)) {
-            const auto* ke = static_cast<QKeyEvent*>(event);
-            if (!focusIsText(window)) {
-                noteKey(window, ke->key(), ke->modifiers(), ke->isAutoRepeat(), true, false);
+            auto* ke = static_cast<QKeyEvent*>(event);
+            if (!focusIsText(window) && kindForKey(ke->key(), ke->modifiers()) >= 0) {
+                /*
+                 * G2 D2/D9 (28/11/2026): the keyboard sounds like the pad, so it must know, as the
+                 * pad does, whether a control used the key — against the edge of a list it is
+                 * silent. The window gets THIS event now, the very object Qt was delivering: not a
+                 * copy, so spontaneous() still holds for whoever reads it (the Steam echo filter
+                 * and InputHints ran already — installed after this filter, they run before it).
+                 * Returning true tells Qt it has been delivered.
+                 */
+                static_cast<QObject*>(window)->event(event);
+                noteKey(window, ke->key(), ke->modifiers(), ke->isAutoRepeat(), event->isAccepted(), false);
+                return true;
             }
         }
     }
@@ -423,6 +444,9 @@ bool UiSound::eventFilter(QObject* watched, QEvent* event)
 void UiSound::playNow(int kind)
 {
     if (m_Streaming || m_ScreenOff || m_Volume == 0) return;
+    // G2 D8: silent with the window not active, and behind the curtains (but their Launch).
+    if (QGuiApplication::applicationState() != Qt::ApplicationActive) return;
+    if (m_Hushed && kind != Launch) return;
     const qint64 now = m_Clock.elapsed();
     if (now - m_LastMs[kind] < MinGapMs[kind]) return;
     m_LastMs[kind] = now;
@@ -455,7 +479,7 @@ bool UiSound::ensureEngine()
     if (d->callback.broken) teardown();
 
     if (!d->loaded) {
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 4; k++) {
             if (!loadClip(ClipPath[k], d->clips[k])) {
                 qWarning() << "UiSound: could not read" << ClipPath[k];
             }
@@ -474,7 +498,7 @@ bool UiSound::ensureEngine()
             return false;
         }
         applyVolume();
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 4; k++) {
             Clip& clip = d->clips[k];
             if (!clip.valid) continue;
             for (int v = 0; v < VoiceCount[k]; v++) {

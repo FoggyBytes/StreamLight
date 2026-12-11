@@ -211,7 +211,6 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     : m_Prefs(prefs),
       m_PollingRef(0),
       m_MdnsBrowser(nullptr),
-      m_CompatFetcher(nullptr),
       m_NeedsDelayedFlush(false)
 {
     QSettings settings;
@@ -240,8 +239,11 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     }
     settings.endArray();
 
-    // Fetch latest compatibility data asynchronously
-    m_CompatFetcher.start();
+    // 9.0.0 (03/12/2026): no more fetch of Moonlight's compatibility list (moonlight-stream.org/
+    // compatibility/v1) - a GeForce Experience version ceiling, 99.99.99.99 at the time, that a host
+    // of the Sunshine family (which reports "7.1.431") could never pass; a request to a third party
+    // at every start for nothing. The key it cached goes too.
+    settings.remove(QStringLiteral("latestsupportedversion-v1"));
 
     // Start the delayed flush thread to handle saveHosts() calls
     m_DelayedFlushThread = new DelayedFlushThread(this);
@@ -830,8 +832,8 @@ class PendingQuitTask : public QObject, public QRunnable
     Q_OBJECT
 
 public:
-    PendingQuitTask(ComputerManager* computerManager, NvComputer* computer)
-        : m_Computer(computer)
+    PendingQuitTask(ComputerManager* computerManager, NvComputer* computer, bool force)
+        : m_Computer(computer), m_Force(force)
     {
         connect(this, &PendingQuitTask::quitAppFailed,
                 computerManager, &ComputerManager::quitAppCompleted);
@@ -846,7 +848,16 @@ private:
         NvHTTP http(m_Computer);
 
         try {
-            if (m_Computer->currentGameId != 0) {
+            /*
+             * 9.0.0 (26/11/2026): `force` sends it whatever this client last saw. The PIN
+             * unlock launches its Desktop right after a wake, polling is stopped for the stream,
+             * and currentGameId was still the 0 of the sleeping host when the unlock closed the
+             * session — so no /cancel went out and the Desktop stayed open on the host (Vibeshine
+             * log, 26/11 17:48: launch, end of stream, no cancel, two resumes after).
+             */
+            if (m_Force || m_Computer->currentGameId != 0) {
+                if (m_Force && m_Computer->currentGameId == 0)
+                    qInfo() << "[unlock] quitting the Desktop session although no app was seen running";
                 http.quitApp();
             }
         } catch (const GfeHttpResponseException& e) {
@@ -875,14 +886,15 @@ private:
     }
 
     NvComputer* m_Computer;
+    bool m_Force;
 };
 
-void ComputerManager::quitRunningApp(NvComputer* computer)
+void ComputerManager::quitRunningApp(NvComputer* computer, bool force)
 {
     QWriteLocker lock(&computer->lock);
     computer->pendingQuit = true;
 
-    PendingQuitTask* quit = new PendingQuitTask(this, computer);
+    PendingQuitTask* quit = new PendingQuitTask(this, computer, force);
     QThreadPool::globalInstance()->start(quit);
 }
 
@@ -1321,7 +1333,7 @@ bool ComputerManager::setStageBackground(QString uuid, QString imagePath, bool l
     return true;
 }
 
-bool ComputerManager::setStageOpacity(QString uuid, int percent)
+bool ComputerManager::setStageBackgroundShared(QString uuid, bool shared)
 {
     if (uuid.isEmpty()) {
         return false;
@@ -1338,7 +1350,39 @@ bool ComputerManager::setStageOpacity(QString uuid, int percent)
 
     {
         QWriteLocker cLock(&computer->lock);
-        computer->stageOpacity = percent;
+        if (shared) {
+            computer->stageImagePathLight.clear();
+            computer->stageImageLightSet = false;
+        }
+        else if (!computer->stageImageLightSet) {
+            computer->stageImagePathLight = computer->stageImagePath;
+            computer->stageImageLightSet = true;
+        }
+    }
+
+    saveHost(computer);
+    emit computerStateChanged(computer);
+    return true;
+}
+
+bool ComputerManager::setHomeDim(QString uuid, int percent)
+{
+    if (uuid.isEmpty()) {
+        return false;
+    }
+
+    NvComputer* computer = nullptr;
+    {
+        QReadLocker lock(&m_Lock);
+        computer = m_KnownHosts.value(uuid);
+    }
+    if (computer == nullptr) {
+        return false;
+    }
+
+    {
+        QWriteLocker cLock(&computer->lock);
+        computer->homeDim = percent;
     }
 
     saveHost(computer);

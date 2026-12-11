@@ -164,6 +164,10 @@ Item {
         source: art
         maskEnabled: true
         maskSource: coverMask
+        // A smooth curve, as every other mask of the app (04/12/2026): with the defaults the corner's
+        // soft edge was kept at full opacity.
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1.0
         autoPaddingEnabled: false
     }
 

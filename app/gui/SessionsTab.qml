@@ -1,4 +1,5 @@
-import QtQuick 2.15
+// Unversioned (01/12/2026): FrameAnimation is Qt 6.4, and a versioned "2.15" import cannot see it.
+import QtQuick
 import QtQuick.Controls 2.15
 import Theme 1.0
 import SdlGamepadKeyNavigation 1.0
@@ -37,6 +38,8 @@ import "sessionfmt.js" as Fmt
 FocusScope {
     id: tab
     property var computerModel: null
+    // The shell, so the delete dialogs take the status bar (S43).
+    property var appShell: null
     property int hostIndex: -1
     property bool shown: false
     // False while the host cannot answer (StreamTweak off, missing, too old…): the tab is shown
@@ -48,7 +51,6 @@ FocusScope {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
     function _gradeColor(g) { return g === 1 ? Theme.online : g === 2 ? Theme.gradeGood : g === 3 ? Theme.danger : Theme.text3 }
     // The dot and the badge: Good's mark is brighter than its word (Theme.gradeGoodMark).
     function _gradeMark(g) { return g === 2 ? Theme.gradeGoodMark : _gradeColor(g) }
@@ -182,20 +184,14 @@ FocusScope {
     // The right stick, sideways, moves the timeline's cursor (21/10/2026): by speed, not by
     // step, so a nudge creeps from one sample to the next and a full push crosses the window in
     // under two seconds. Measured in windows per second, so the zoom makes it finer still. The
-    // stick's speed (250-2500 px/s, already quadratic) is read as a 0-1 push. A Timer and not a
-    // FrameAnimation: this file imports QtQuick 2.15.
-    Timer {
+    // stick's speed (250-2500 px/s, already quadratic) is read as a 0-1 push. One step per drawn
+    // frame (FrameAnimation, 01/12/2026; it was a 16 ms Timer).
+    FrameAnimation {
         id: cursorStick
-        interval: 16
-        repeat: true
         running: tab.zone === "report" && tab.activeFocus && tab.points.length > 0
                  && SdlGamepadKeyNavigation.scrollVelocityX !== 0
-        property double _last: 0
-        onRunningChanged: _last = Date.now()
         onTriggered: {
-            var now = Date.now()
-            var dt = Math.min(0.05, (now - _last) / 1000)
-            _last = now
+            var dt = Math.min(0.05, frameTime)
             var v = SdlGamepadKeyNavigation.scrollVelocityX
             var push = Math.max(0, Math.min(1, (Math.abs(v) - 250) / 2250))
             var windowsPerSec = 0.02 + 0.58 * push
@@ -276,9 +272,9 @@ FocusScope {
             var id = command.substring(14)
             if (reply === "OK" || reply === "ERR_UNKNOWN_SESSION") { tab._dropLocally(id); tab._refresh(); return }
             deleteFailed.text = reply === "ERR_NO_MANAGEMENT"
-                ? qsTr("This device has no Host management on %1. Turn it on in StreamTweak, under Setup › Clients.").arg(tab.hostName)
-                : reply === "" ? qsTr("%1 did not answer.").arg(tab.hostName)
-                               : qsTr("%1 could not delete the session.").arg(tab.hostName)
+                ? qsTr("This device has no Host management on %1 · turn it on in StreamTweak, under Setup › Clients").arg(tab.hostName)
+                : reply === "" ? qsTr("%1 did not answer").arg(tab.hostName)
+                               : qsTr("%1 could not delete the session").arg(tab.hostName)
             deleteFailed.open()
         }
     }
@@ -287,7 +283,7 @@ FocusScope {
     function askDelete() {
         if (!canDelete || !sel || (zone !== "list" && zone !== "report")) return
         deleteConfirm.sessionId = sel.id
-        deleteConfirm.text = qsTr("Delete the session of %1, %2 at %3? It is deleted from StreamTweak on %4 as well.")
+        deleteConfirm.text = qsTr("%1, %2 at %3 · it also goes from StreamTweak on %4")
                                 .arg(Fmt.games(sel)).arg(Fmt.day(sel.start)).arg(Fmt.time(sel.start)).arg(tab.hostName)
         deleteConfirm.open()
     }
@@ -310,16 +306,44 @@ FocusScope {
     NavigableMessageDialog {
         id: deleteConfirm
         parent: Overlay.overlay
+        appShell: tab.appShell
         property string sessionId: ""
-        headerText: qsTr("DELETE SESSION")
+        headerText: qsTr("Delete session")
         standardButtons: Dialog.Yes | Dialog.No
+        acceptText: qsTr("Delete")
+        rejectText: qsTr("Cancel")
+        affirmativeIsDanger: true
         onAccepted: if (sessionId !== "") tab.computerModel.setHostSetting(tab.hostIndex, "DELETESESSION " + sessionId)
     }
     NavigableMessageDialog {
         id: deleteFailed
         parent: Overlay.overlay
-        headerText: qsTr("DELETE SESSION")
+        appShell: tab.appShell
+        headerText: qsTr("Delete session")
         standardButtons: Dialog.Ok
+    }
+
+    // S43 capture hooks. A zone: "list", "report" (the first session) or "compare" (the first two
+    // marked). The delete dialogs: "confirm" opens with NO session behind it (sessionId ""), so
+    // even its Delete does nothing; "failed" shows the refusal.
+    function devZone(z) {
+        if (z === "compare") {
+            if (items.length < 2) return
+            marked = [items[0].id, items[1].id]
+            openCompare()
+        } else { cur = 0; zone = z }
+    }
+    function devDelete(kind) {
+        if (kind === "failed") {
+            deleteFailed.text = qsTr("%1 could not delete the session").arg(tab.hostName)
+            deleteFailed.open()
+            return
+        }
+        if (!sel) return
+        deleteConfirm.sessionId = ""
+        deleteConfirm.text = qsTr("%1, %2 at %3 · it also goes from StreamTweak on %4")
+                                .arg(Fmt.games(sel)).arg(Fmt.day(sel.start)).arg(Fmt.time(sel.start)).arg(tab.hostName)
+        deleteConfirm.open()
     }
 
     // ── Actions ──────────────────────────────────────────────────────────────────────
@@ -345,7 +369,7 @@ FocusScope {
         var markAct = sel && markIndex(sel.id) >= 0 ? qsTr("Unmark") : qsTr("Mark to compare")
         if (zone === "filter")
             return [ { btn: "DPADX", key: "← →", act: qsTr("Filter"), kind: "section:filter" },
-                     { btn: "B", key: "Esc", act: qsTr("Hosts"), kind: "back" } ]
+                     { btn: "B", key: "Esc", act: qsTr("Back"), kind: "back" } ]
         if (zone === "compare")
             return [ { btn: "B", key: "Esc", act: qsTr("Sessions"), kind: "section:back" } ]
         if (zone === "report") {
@@ -365,10 +389,11 @@ FocusScope {
                         { btn: "X", key: "X", act: markAct, kind: "section:mark" })
         if (sel && canDelete) l.push({ btn: "RS", key: "Del", act: qsTr("Delete"), kind: "section:delete" })
         if (two) l.push({ btn: "START", key: "C", act: qsTr("Compare"), kind: "section:compare" })
-        l.push({ btn: "LB", key: "PgUp", act: qsTr("Prev tab"), kind: "prevTab" },
-               { btn: "RB", key: "PgDn", act: qsTr("Next tab"), kind: "nextTab" },
-               { btn: "Y", key: "S", act: qsTr("Settings"), kind: "settings" },
-               { btn: "B", key: "Esc", act: qsTr("Hosts"), kind: "back" })
+        // One prompt for the pair, as Settings' (S33, G1 D8.3).
+        l.push({ btn: "LB", key: "PgUp", act: "", kind: "prevTab" },
+               { btn: "RB", key: "PgDn", act: qsTr("Tab"), kind: "nextTab" },
+               { btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" },
+               { btn: "B", key: "Esc", act: qsTr("Back"), kind: "back" })
         return l
     }
     function barAction(kind) {
@@ -451,15 +476,17 @@ FocusScope {
                 // Glass (05/11/2026, variant A of docs/mockups/pulsanti): the chosen filter is
                 // the wash tinted by the accent, the focus a 2 px accent border on it.
                 readonly property bool _focus: tab.zone === "filter" && _on && tab.activeFocus
-                color: _on ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, _focus ? 0.22 : 0.18)
+                color: _on ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, _focus ? 0.14 : 0.18)
                            : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                border.color: _focus ? Theme.accentFill
-                            : _on    ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-                            :          Theme.lineHigh
-                border.width: _focus ? 2 : 1
+                // The chosen filter keeps its 55 % accent line; the others the 8.8.4 hairline
+                // (25/11/2026); the focus has its own.
+                border.color: _on ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
+                                  : Theme.lineHigh
+                border.width: _focus ? 0 : 1
+                FocusGlow { anchors.fill: parent; radius: parent.radius; visible: parent._focus }
                 Text { id: fText; anchors.centerIn: parent; text: modelData[1] + "  " + modelData[2]
                        color: Theme.text
-                       font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall); font.bold: parent._on }
+                       font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: parent._on }
                 MouseArea { anchors.fill: parent; onClicked: { tab.filter = modelData[0]; tab.forceActiveFocus() } }
             }
         }
@@ -470,7 +497,7 @@ FocusScope {
                 : tab.marked.length === 1 ? qsTr("1 marked · mark one more to compare")
                 : qsTr("2 marked · Start compares them")
             color: Theme.inkText
-            font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall); font.bold: true
+            font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
         }
     }
 
@@ -481,7 +508,7 @@ FocusScope {
         width: Math.round(22 * Theme.uiScale); height: width; radius: width / 2
         color: Theme.accentFill
         Text { anchors.centerIn: parent; text: parent.n + 1; color: Theme.onAccent
-               font.family: Theme.family; font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale * Theme.textScale); font.bold: true }
+               font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true }
     }
 
     ListView {
@@ -495,7 +522,7 @@ FocusScope {
         model: tab.items
         currentIndex: tab.cur
         spacing: tab._px(6)
-        highlightMoveDuration: Theme.reduceAnimations ? 0 : 120
+        highlightMoveDuration: Theme.reduceAnimations ? 0 : Theme.motionBase
         boundsBehavior: Flickable.StopAtBounds
         onAtYEndChanged: if (atYEnd) tab._more()
         delegate: Rectangle {
@@ -504,10 +531,12 @@ FocusScope {
             width: list.width
             height: tab._px(64)
             radius: tab._px(10)
-            color: current ? Qt.rgba(Theme.cardHigh.r, Theme.cardHigh.g, Theme.cardHigh.b, 0.95)
-                           : Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-            border.color: current && tab.zone === "list" && tab.activeFocus ? Theme.ink : Theme.line
-            border.width: current && tab.zone === "list" && tab.activeFocus ? 3 : 1
+            // 9.0.0: glass; the session under the cursor is the glass tinted by the accent, and its
+            // ring (the list has the pad) the accent's — no grey border.
+            color: "transparent"
+            // inset (S43, 08/12/2026): drawn outside, the ring was cut by the list's clip and only its bottom showed.
+            FocusGlow { anchors.fill: parent; radius: parent.radius; inset: true; visible: parent.current && tab.zone === "list" && tab.activeFocus }
+            GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius; selected: parent.current; shadow: false }
             Component.onCompleted: tab.needCover(s.id)
             Rectangle {
                 id: rc
@@ -527,11 +556,11 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: tab._px(2)
                 Text { width: parent.width; elide: Text.ElideRight; text: Fmt.games(s); color: Theme.text
-                       font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontBody); font.bold: true }
+                       font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true }
                 Text { width: parent.width; elide: Text.ElideRight
                        text: Fmt.day(s.start) + " · " + Fmt.time(s.start) + " · " + Fmt.duration(s.start, s.end)
                              + (tab.filter === "all" ? " · " + (s.client || qsTr("Unknown client")) : "")
-                       color: Theme.text2; font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall) }
+                       color: Theme.text2; font.family: Theme.family; font.pixelSize: Theme.pxSmall }
             }
             Row {
                 id: gradeTag
@@ -541,7 +570,7 @@ FocusScope {
                 Rectangle { width: tab._px(9); height: width; radius: width / 2; color: tab._gradeMark(s.grade)
                             anchors.verticalCenter: parent.verticalCenter }
                 Text { text: Fmt.gradeName(s.grade); color: tab._gradeColor(s.grade)
-                       font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall); font.bold: true }
+                       font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true }
             }
             MarkBadge { n: tab.markIndex(s.id); x: tab._px(4); y: tab._px(4) }
             MouseArea {
@@ -551,6 +580,7 @@ FocusScope {
             }
         }
     }
+    EdgeFade { view: list }
 
     // Nothing to list: why, in one line.
     Text {
@@ -559,13 +589,13 @@ FocusScope {
         visible: tab.zone !== "compare" && tab.items.length === 0
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        text: !tab.available ? qsTr("No sessions to show.")
-            : tab.failed ? qsTr("The host did not answer.")
+        text: !tab.available ? qsTr("No sessions to show")
+            : tab.failed ? qsTr("The host did not answer")
             : tab.loading || tab.filter === "" ? qsTr("Loading the sessions…")
-            : tab.filter === "mine" ? qsTr("No sessions from this device yet.")
-            : qsTr("No sessions recorded on this host yet.")
+            : tab.filter === "mine" ? qsTr("No sessions from this device yet")
+            : qsTr("No sessions recorded on this host yet")
         color: Theme.text3
-        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontBody)
+        font.family: Theme.family; font.pixelSize: Theme.pxBody
     }
 
     // ── Report ───────────────────────────────────────────────────────────────────────

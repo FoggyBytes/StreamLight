@@ -78,8 +78,8 @@ FocusScope {
      * words in Theme.text. Until then the strip was a solid card-coloured pill (the card tinted
      * 7% by the accent, 50% opaque) and the selection a solid accent with dark words.
      */
-    readonly property color _bgPill:    Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.05)
-    readonly property color _border:    Theme.lineHigh
+    // ⚠️ 9.0.0: the strip is a ReliefFill now (flat frosted glass, no grey border); the wash and
+    // the hairline above went with it.
     // (`_textOn`, the dark words on the solid selection, went with it on 05/11/2026: on glass
     // the selected words are Theme.text.)
     readonly property color _textOff:   Theme.text2
@@ -115,15 +115,15 @@ FocusScope {
     implicitWidth: row.implicitWidth + selector._px(8)
     implicitHeight: selector._px(36)
 
-    Rectangle {
+    // 9.0.0 «Rilievo»: the strip is flat frosted glass, no shadow, no grey border. Focused: the
+    // accent as a tint and the neon tube (FocusGlow, like every focused control), and the
+    // selection inside it deepens — see the slider.
+    ReliefFill {
         anchors.fill: parent
         radius: selector._px(8)
-        // Focused: the strip's border turns to the accent (2 px, like every focused button) and
-        // the selection inside it deepens — see the slider.
-        color: selector._keyFocused ? Qt.rgba(selector._accent.r, selector._accent.g, selector._accent.b, 0.06)
-                                    : selector._bgPill
-        border.color: selector._keyFocused ? selector._accent : selector._border
-        border.width: selector._keyFocused ? 2 : 1
+        u: selector._u
+        hot: selector._keyFocused
+        hue: selector._accent
     }
 
     /*
@@ -140,6 +140,8 @@ FocusScope {
 
     Rectangle {
         id: slider
+        // The capture tool's lint reads this: the chosen pill's glass is under its word by design (S33).
+        objectName: "selection"
         visible: selector._selItem !== null && selector._selItem.visible
         x: selector._selItem ? row.x + selector._selItem.x + selector._px(2) : 0
         y: row.y + selector._px(2)
@@ -155,15 +157,15 @@ FocusScope {
         opacity: (selector._selItem && selector.isDisabled(selector.currentIndex)) ? 0.4 : 1.0
         Behavior on x {
             enabled: selector._slideReady && !Theme.reduceAnimations
-            NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.05 }
+            NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic }
         }
         Behavior on width {
             enabled: selector._slideReady && !Theme.reduceAnimations
-            NumberAnimation { duration: 190; easing.type: Easing.OutBack; easing.overshoot: 1.05 }
+            NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic }
         }
         Behavior on color {
             enabled: selector._slideReady && !Theme.reduceAnimations
-            ColorAnimation { duration: 160 }
+            ColorAnimation { duration: Theme.motionBase }
         }
     }
 
@@ -219,7 +221,7 @@ FocusScope {
                          : pill._selected  ? Theme.text
                          :                   selector._textOff
                     font.family: Theme.family
-                    font.pixelSize: selector._px(Theme.fontSmall * Theme.textScale)
+                    font.pixelSize: Theme.pxBody   // 9.0.0: 44 % of the pill (was 35 %)
                     font.bold: pill._selected
                 }
                 // The one control in the app whose hover is a wash rather than a border: the
@@ -238,7 +240,7 @@ FocusScope {
 
                     Behavior on opacity {
                         enabled: !Theme.reduceAnimations
-                        NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                        NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                     }
                 }
 

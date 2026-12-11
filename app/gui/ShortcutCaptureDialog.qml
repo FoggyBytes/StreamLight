@@ -4,20 +4,24 @@ import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
 import ShortcutManager 1.0
 
-// Rebind a keyboard shortcut as toggleable modifiers + a single key. Modifiers
-// are toggles (Ctrl/Alt/Shift, at least two required) rather than physically
-// held, and the key is captured on its own — so there's no live-combo modifier
-// race and Shift never mutates digits/punctuation. The key binds by hardware
-// scan code, so it works on any keyboard layout.
-Popup {
+/*
+ * Rebind a keyboard shortcut as toggleable modifiers + a single key. Modifiers are toggles
+ * (Ctrl/Alt/Shift, at least two required) rather than physically held, and the key is captured
+ * on its own — so there's no live-combo modifier race and Shift never mutates digits/punctuation.
+ * The key binds by hardware scan code, so it works on any keyboard layout.
+ *
+ * S36 (08/12/2026, Marcello): on the app's popup (NavigableDialog), as the pad's
+ * (GamepadCaptureDialog, S35) — title «Rebind <action>», the rule on one line, Ctrl / Alt / Shift
+ * as switches, the key box, short warnings in red, Save | Cancel. The MODIFIERS / KEY headings
+ * and the «Keep at least two modifiers» line went: the switches never let fewer than two stay on.
+ */
+NavigableDialog {
     id: pop
-
-    // 7.0.0: the shared spring in and quick out (PopEnter/PopExit), off with Reduce animations.
-    enter: PopEnter {}
-    exit: PopExit {}
 
     property int action: -1
     property string actionName: ""
+    // Opened by SettingsScreen.devKeyCapture: nothing is saved.
+    property bool devOnly: false
 
     signal captured(int action, int modifiers, int sdlKey, int sdlScan, string label)
 
@@ -35,6 +39,8 @@ Popup {
     property string _err: ""
     property int _conflict: -1
     property string _conflictName: ""
+    // Where the cursor is, for the status bar: "mods", "key" or "" (the dialog's buttons).
+    property string _area: ""
 
     readonly property int _mods:
           (_ctrl  ? ShortcutManager.SMOD_CTRL  : 0)
@@ -70,27 +76,33 @@ Popup {
         pop._recheck()
     }
 
-    modal: true
-    Overlay.modal: Item {}
-    focus: true
-    // Placed in the window, not in whatever opened it (7.0.0): x and y are worked out on the
-    // overlay, and a popup positions itself in its PARENT's coordinates — opened from inside
-    // a dialog, it landed off to the right by the dialog's own offset.
-    parent: Overlay.overlay
-    x: (Overlay.overlay ? (Overlay.overlay.width  - width)  / 2 : 0)
-    y: (Overlay.overlay ? Math.max(40, Overlay.overlay.height * 0.12) : 40)
-    closePolicy: Popup.CloseOnEscape
+    standardButtons: Dialog.Ok | Dialog.Cancel
+    acceptText: qsTr("Save")
+    // On Save | Cancel (_onButton) the dialog's own prompts.
+    hintsOverride: _keyListening ? [
+        { btn: "B", key: "Esc", act: qsTr("Stop"), kind: "stop" }
+    ] : _onButton ? null : _area === "mods" ? [
+        { btn: "A", key: "Enter", act: qsTr("Switch"), kind: "a" },
+        { btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "b" }
+    ] : _area === "key" ? [
+        { btn: "A", key: "Enter", act: qsTr("Set key"), kind: "a" },
+        { btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "b" }
+    ] : null
+    onHintAction: function(kind) {
+        if (kind === "stop") pop._keyListening = false
+        else if (kind === "b") reject()
+        else if (kind === "a") {
+            if (ctrlTg.activeFocus) ctrlTg.flip()
+            else if (altTg.activeFocus) altTg.flip()
+            else if (shiftTg.activeFocus) shiftTg.flip()
+            else if (keyBtn.activeFocus && !pop._keyListening) keyBtn._start()
+        }
+    }
 
-    // The window scale every other dialog is drawn at (6.3.1): this one opens over Settings,
-    // which scales, and was itself in fixed pixels. Hairlines stay 1 px. ModToggle below is an
-    // inline component and cannot see this id, so it multiplies by Theme.uiScale itself.
-    readonly property real _u: Theme.uiScale
-    function _px(n) { return Math.round(n * _u) }
-
-    padding: _px(32)
-
-    background: Rectangle {
-        color: Theme.card; border.color: Theme.lineHigh; border.width: 1; radius: pop._px(12)
+    function _toButtons() {
+        var ok = pop.standardButton(Dialog.Ok)
+        if (ok && ok.enabled) ok.forceActiveFocus()
+        else { var c = pop.standardButton(Dialog.Cancel); if (c) c.forceActiveFocus() }
     }
 
     component ModToggle: Button {
@@ -102,82 +114,78 @@ Popup {
         implicitWidth: Math.round(96 * Theme.uiScale)
         implicitHeight: Math.round(46 * Theme.uiScale)
         onClicked: flip()
+        onActiveFocusChanged: if (activeFocus) pop._area = "mods"
         Keys.onReturnPressed: flip()
         Keys.onEnterPressed:  flip()
         Keys.onSpacePressed:  flip()
-        background: Rectangle {
-            radius: Math.round(8 * Theme.uiScale)
-            // Glass (05/11/2026, variant A of docs/mockups/pulsanti).
-            color: mt.activeFocus ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                 : mt.on          ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.18)
-                 :                  Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-            border.color: mt.activeFocus ? Theme.accentFill
-                        : mt.on ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-                        : Theme.lineHigh
-            border.width: mt.activeFocus ? 2 : 1
+        Keys.onDownPressed: function(e) { keyBtn.forceActiveFocus(); e.accepted = true }
+        Keys.onUpPressed:   function(e) { e.accepted = true }
+        // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+        background: Item {
+            ReliefFill {
+                anchors.fill: parent
+                radius: Math.round(8 * Theme.uiScale)
+                hot: mt.activeFocus
+                hovered: mt.hovered
+                selected: mt.on
+            }
         }
         contentItem: Label {
             text: mt.lbl
             color: mt.on ? Theme.inkText : Theme.text2
-            font.family: Theme.family; font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale); font.bold: mt.on
+            font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: mt.on
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         }
     }
 
-    contentItem: ColumnLayout {
+    ColumnLayout {
         spacing: pop._px(16)
 
         Label {
-            text: qsTr("REBIND SHORTCUT")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall); font.bold: true
-            font.letterSpacing: 1.6 * pop._u; color: Theme.text3
+            text: qsTr("Rebind %1").arg(pop.actionName)
+            font.family: Theme.family
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
+            color: Theme.text
             Layout.alignment: Qt.AlignHCenter
         }
         Label {
-            text: pop.actionName
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontTitle); color: Theme.text
-            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: pop._px(520)
+            text: qsTr("At least two of Ctrl, Alt, Shift and one key")
+            font.family: Theme.family
+            font.pixelSize: Theme.pxSmall
+            color: Theme.text2
+            Layout.alignment: Qt.AlignHCenter
         }
 
-        Label {
-            text: qsTr("MODIFIERS")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); font.bold: true
-            font.letterSpacing: 1.4 * pop._u; color: Theme.text3
-            Layout.alignment: Qt.AlignHCenter
-        }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: pop._px(4)
             spacing: pop._px(12)
-            ModToggle { id: ctrlTg;  lbl: "Ctrl";  on: pop._ctrl;  onFlip: pop._toggle("ctrl") }
-            ModToggle { id: altTg;   lbl: "Alt";   on: pop._alt;   onFlip: pop._toggle("alt") }
-            ModToggle { id: shiftTg; lbl: "Shift"; on: pop._shift; onFlip: pop._toggle("shift") }
+            ModToggle { id: ctrlTg;  lbl: "Ctrl";  on: pop._ctrl;  onFlip: pop._toggle("ctrl")
+                        KeyNavigation.right: altTg }
+            ModToggle { id: altTg;   lbl: "Alt";   on: pop._alt;   onFlip: pop._toggle("alt")
+                        KeyNavigation.left: ctrlTg; KeyNavigation.right: shiftTg }
+            ModToggle { id: shiftTg; lbl: "Shift"; on: pop._shift; onFlip: pop._toggle("shift")
+                        KeyNavigation.left: altTg }
         }
 
-        Label {
-            text: qsTr("KEY")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption); font.bold: true
-            font.letterSpacing: 1.4 * pop._u; color: Theme.text3
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(2)
-        }
         Button {
             id: keyBtn
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: pop._px(320)
             Layout.preferredHeight: pop._px(56)
             activeFocusOnTab: true
-            focus: true
+            onActiveFocusChanged: if (activeFocus) pop._area = "key"
 
             function _start() { pop._err = ""; pop._keyListening = true }
             onClicked: if (!pop._keyListening) _start()
-            Keys.onReturnPressed: if (!pop._keyListening) _start()
-            Keys.onEnterPressed:  if (!pop._keyListening) _start()
-            Keys.onSpacePressed:  if (!pop._keyListening) _start()
 
             Keys.onPressed: function(event) {
                 if (!pop._keyListening) {
-                    if (event.key === Qt.Key_Down) { saveBtn.forceActiveFocus(); event.accepted = true }
+                    var k = event.key
+                    if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) { _start(); event.accepted = true }
+                    else if (k === Qt.Key_Down) { pop._toButtons(); event.accepted = true }
+                    else if (k === Qt.Key_Up) { ctrlTg.forceActiveFocus(); event.accepted = true }
                     return
                 }
                 event.accepted = true
@@ -186,36 +194,36 @@ Popup {
                 if (pop._isModifierKey(event.key)) return // modifiers come from the toggles
 
                 var t = ShortcutManager.translateQtKey(event.key, event.nativeScanCode)
-                if (!t.ok) { pop._err = qsTr("Unsupported key — try a letter, number, punctuation or function key."); return }
+                if (!t.ok) { pop._err = qsTr("Not this key · a letter, number, punctuation or function key"); return }
                 pop._key = t.sdlKey; pop._scan = t.sdlScan; pop._label = t.label
                 pop._haveKey = true; pop._err = ""
                 pop._keyListening = false
                 pop._recheck()
             }
 
-            background: Rectangle {
-                radius: pop._px(10)
-                // Glass (05/11/2026): listening or focused = the wash tinted by the accent.
-                color: (pop._keyListening || keyBtn.activeFocus)
-                       ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                       : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                border.color: (pop._keyListening || keyBtn.activeFocus) ? Theme.accentFill : Theme.lineHigh
-                border.width: (pop._keyListening || keyBtn.activeFocus) ? 2 : 1
+            // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+            background: Item {
+                ReliefFill {
+                    anchors.fill: parent
+                    radius: pop._px(10)
+                    hot: (pop._keyListening || keyBtn.activeFocus)
+                    hovered: keyBtn.hovered
+                }
             }
             contentItem: Item {
                 Label {
                     visible: pop._keyListening
                     anchors.centerIn: parent
                     text: qsTr("Press the key…")
-                    color: Theme.inkText; font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); font.bold: true
+                    color: Theme.inkText; font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true
                 }
                 Label {
                     visible: !pop._keyListening
                     anchors.centerIn: parent
-                    text: pop._haveKey ? pop._label : qsTr("Press a key to set")
+                    text: pop._haveKey ? pop._label : qsTr("Set a key")
                     color: pop._haveKey ? Theme.text : Theme.text3
                     font.family: Theme.family
-                    font.pixelSize: pop._px(pop._haveKey ? Theme.fontTitle : Theme.fontBody)
+                    font.pixelSize: pop._haveKey ? Theme.pxTitle : Theme.pxBody
                     font.bold: pop._haveKey
                 }
             }
@@ -224,7 +232,6 @@ Popup {
         // Combined preview
         Row {
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(2)
             spacing: pop._px(7)
             Repeater {
                 model: {
@@ -240,7 +247,7 @@ Popup {
                     color: Theme.cardHigh; border.color: Theme.lineHigh; border.width: 1
                     Label {
                         id: pvl; anchors.centerIn: parent; text: modelData
-                        color: Theme.text; font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall); font.bold: true
+                        color: Theme.text; font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
                     }
                 }
             }
@@ -249,55 +256,27 @@ Popup {
         Label {
             text: pop._err
             visible: pop._err !== ""
-            color: Theme.danger; font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
-            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: pop._px(380)
-        }
-        Label {
-            text: qsTr("Keep at least two modifiers.")
-            visible: pop._modCount() < 2
-            color: Theme.warning; font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
+            color: Theme.danger; font.family: Theme.family; font.pixelSize: Theme.pxSmall
             horizontalAlignment: Text.AlignHCenter
             Layout.alignment: Qt.AlignHCenter
         }
         Label {
-            text: qsTr("Already used by “%1” — pick a different combination.").arg(pop._conflictName)
-            visible: pop._conflict >= 0
-            color: Theme.warning; font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
-            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: pop._px(380)
-        }
-
-        // The app's own dialog buttons, where these were hand-drawn copies of them: Save now
-        // greys out the same way every other disabled button does.
-        RowLayout {
+            text: qsTr("Already used by %1").arg(pop._conflictName)
+            visible: pop._conflict >= 0 && pop._conflictName.length > 0
+            color: Theme.danger; font.family: Theme.family; font.pixelSize: Theme.pxSmall
+            horizontalAlignment: Text.AlignHCenter
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(4)
-            spacing: pop._px(14)
-            DialogButton {
-                id: saveBtn
-                text: qsTr("Save")
-                affirmative: true
-                enabled: pop._canSave
-                onActivated: pop._commit()
-                Keys.onRightPressed: cancelBtn.forceActiveFocus()
-            }
-            DialogButton {
-                id: cancelBtn
-                text: qsTr("Cancel")
-                onActivated: pop.close()
-                Keys.onLeftPressed: saveBtn.forceActiveFocus()
-            }
         }
     }
 
-    function _commit() {
-        if (!_canSave) return
-        pop.captured(action, _mods, _key, _scan, _label)
-        pop.close()
+    onAccepted: { if (_canSave && !devOnly) pop.captured(action, _mods, _key, _scan, _label) }
+
+    function openFor(act, name) {
+        action = act; actionName = name
+        open()
     }
 
-    onOpened: {
+    onAboutToShow: {
         // Pre-fill from the current binding.
         var row = _rowFor(action)
         if (row) {
@@ -312,6 +291,17 @@ Popup {
         }
         _keyListening = false; _err = ""
         _recheck()
+    }
+    onOpened: {
+        var ok = standardButton(Dialog.Ok)
+        if (ok) ok.enabled = Qt.binding(function() { return pop._canSave })
         keyBtn.forceActiveFocus()
+    }
+    // Connections: an owner's own onClosed would replace a handler written here.
+    Connections {
+        target: pop
+        function onClosed() { pop.devOnly = false; pop._keyListening = false; pop._area = "" }
+        // Up from Save | Cancel: back to the key box.
+        function onButtonsUp() { keyBtn.forceActiveFocus() }
     }
 }

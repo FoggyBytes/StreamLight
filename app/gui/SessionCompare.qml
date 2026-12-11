@@ -16,7 +16,6 @@ Item {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
 
     // [label, stats key, decimals, unit, sense]: sense -1 = lower is better, +1 = higher, 0 = context.
     readonly property var _rows: [
@@ -35,7 +34,6 @@ Item {
         property string cover: ""
         property string tag: ""
         function px(n) { return Math.round(n * Theme.uiScale) }
-        function fpx(n) { return Math.round(n * Theme.uiScale * Theme.textScale) }
         readonly property color _gc: !s ? Theme.text3 : s.grade === 1 ? Theme.online : s.grade === 2 ? Theme.gradeGood
                                     : s.grade === 3 ? Theme.danger : Theme.text3
         spacing: hd.px(14)
@@ -47,14 +45,13 @@ Item {
         Column {
             anchors.verticalCenter: parent.verticalCenter
             spacing: hd.px(3)
-            Text { text: hd.tag; color: Theme.inkText; font.family: Theme.family; font.pixelSize: hd.fpx(Theme.fontCaption); font.bold: true
-                   font.capitalization: Font.AllUppercase; font.letterSpacing: 0.8 }
-            Text { text: Fmt.games(hd.s); color: Theme.text; font.family: Theme.family; font.pixelSize: hd.fpx(Theme.fontTitle); font.bold: true }
+            Text { text: hd.tag; color: Theme.inkText; font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }   // S43: in sentence case (G5 D6)
+            Text { text: Fmt.games(hd.s); color: Theme.text; font.family: Theme.family; font.pixelSize: Theme.pxTitle; font.bold: true }
             Text { text: hd.s ? Fmt.day(hd.s.start) + " · " + Fmt.time(hd.s.start) + " · " + Fmt.duration(hd.s.start, hd.s.end)
                                 + " · " + (hd.s.client || qsTr("Unknown client")) : ""
-                   color: Theme.text2; font.family: Theme.family; font.pixelSize: hd.fpx(Theme.fontSmall) }
+                   color: Theme.text2; font.family: Theme.family; font.pixelSize: Theme.pxSmall }
             Text { text: Fmt.gradeName(hd.s ? hd.s.grade : 0); color: hd._gc
-                   font.family: Theme.family; font.pixelSize: hd.fpx(Theme.fontSmall); font.bold: true }
+                   font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true }
         }
     }
 
@@ -63,7 +60,7 @@ Item {
         visible: cmp.a === null || cmp.b === null
         text: qsTr("Loading the two sessions…")
         color: Theme.text3
-        font.family: Theme.family; font.pixelSize: cmp._fpx(Theme.fontBody)
+        font.family: Theme.family; font.pixelSize: Theme.pxBody
     }
 
     Item {
@@ -81,9 +78,12 @@ Item {
             anchors.topMargin: cmp._px(18)
             width: parent.width
             height: table.implicitHeight + cmp._px(24)
-            radius: cmp._px(12)
-            color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-            border.color: Theme.line
+            radius: cmp._px(18)
+            // 9.0.0: glass, no grey border.
+            color: "transparent"
+            GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius
+                         // Flat, as the cards of 8.8.4 (26/11/2026, Marcello): its tint and hairline, no shadow under it.
+                         shadow: false }
             Column {
                 id: table
                 x: cmp._px(20); y: cmp._px(12)
@@ -95,7 +95,7 @@ Item {
                         Text { width: index === 0 ? table.width * 0.34 : table.width * 0.22; height: parent.height
                                verticalAlignment: Text.AlignVCenter; horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
                                text: modelData; color: Theme.text3; font.family: Theme.family
-                               font.pixelSize: cmp._fpx(Theme.fontCaption); font.bold: true; font.capitalization: Font.AllUppercase }
+                               font.pixelSize: Theme.pxCaption; font.bold: true }
                     }
                 }
                 Repeater {
@@ -111,16 +111,16 @@ Item {
                                                    : (_d * modelData[4] > 0 ? Theme.online : Theme.danger)
                         height: cmp._px(36)
                         Text { width: table.width * 0.34; height: parent.height; verticalAlignment: Text.AlignVCenter
-                               text: modelData[0]; color: Theme.text; font.family: Theme.family; font.pixelSize: cmp._fpx(Theme.fontBody) }
+                               text: modelData[0]; color: Theme.text; font.family: Theme.family; font.pixelSize: Theme.pxBody }
                         Text { width: table.width * 0.22; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
                                text: Fmt.num(parent._va, modelData[2]) + " " + modelData[3]; color: Theme.text
-                               font.family: Theme.family; font.pixelSize: cmp._fpx(Theme.fontBody) }
+                               font.family: Theme.family; font.pixelSize: Theme.pxBody }
                         Text { width: table.width * 0.22; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
                                text: Fmt.num(parent._vb, modelData[2]) + " " + modelData[3]; color: Theme.text2
-                               font.family: Theme.family; font.pixelSize: cmp._fpx(Theme.fontBody) }
+                               font.family: Theme.family; font.pixelSize: Theme.pxBody }
                         Text { width: table.width * 0.22; height: parent.height; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
                                text: parent._known ? (parent._d > 0 ? "+" : "") + (parent._d === 0 ? 0 : parent._d).toFixed(modelData[2]) : "—"
-                               color: parent._dc; font.family: Theme.family; font.pixelSize: cmp._fpx(Theme.fontBody); font.bold: true }
+                               color: parent._dc; font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true }
                     }
                 }
             }

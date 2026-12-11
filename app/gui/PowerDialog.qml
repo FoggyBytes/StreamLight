@@ -143,18 +143,21 @@ Popup {
                  :                        (pending ? qsTr("shuts down · updates stay pending") : qsTr("shuts down"))
         return "<b>" + name + "</b> " + verb
     }
-    readonly property string _clientLabel: {
-        var n = SystemProperties.clientName()
-        return n.length > 0 ? n : qsTr("This device")
-    }
+    // G7 (S3, 01/12/2026, Marcello): the receiving PC is «this device», not its name.
+    readonly property string _clientLabel: qsTr("This device")
     readonly property string _summary: {
         var parts = []
         if (hostMode !== "keep")
             parts.push(_phrase(hostName.length > 0 ? hostName : qsTr("Host"), hostMode, _hostPending))
         if (clientMode !== "keep")
-            parts.push(_phrase(_clientLabel, clientMode, _clientPending))
+            parts.push(_phrase(parts.length > 0 ? qsTr("this device") : _clientLabel, clientMode, _clientPending))
         return parts.length > 0 ? parts.join(qsTr(" · then ")) : qsTr("Nothing to do")
     }
+
+    // The confirm button is always «Confirm» (S3, 01/12/2026, Marcello): with two machines a single
+    // verb named only one of them (host Sleep + this device Shut down read «Sleep»). The summary
+    // above says what each does. (It was the first action that changed something, 26/11/2026.)
+    readonly property string _verb: qsTr("Confirm")
 
     function _commit() {
         if (pop._nothingToDo)
@@ -178,47 +181,50 @@ Popup {
         next.forceActiveFocus()
     }
 
+    // Only updates waiting for a restart are told (S3, 01/12/2026, Marcello): no «Up to date», no
+    // «Checking…».
     function _updateChip(state) {
-        switch (state) {
-        case "pending":  return qsTr("Restart to update")
-        case "none":     return qsTr("Up to date")
-        case "checking": return qsTr("Checking…")
-        }
-        return ""
+        return state === "pending" ? qsTr("Restart to update") : ""
     }
 
+    // The status bar while Power is open (G1 D6.2): A with the focused button's verb, B Cancel.
+    // On a selector A does nothing (◀ ▶ choose), so it is not printed.
+    property var appShell: null
+    readonly property var barHints: {
+        var h = []
+        if (confirmBtn.activeFocus)
+            h.push({ btn: "A", key: "Enter", act: pop._verb, kind: "confirm" })
+        else if (cancelBtn.activeFocus)
+            h.push({ btn: "A", key: "Enter", act: qsTr("Cancel"), kind: "close" })
+        h.push({ btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "close" })
+        return h
+    }
+    function barAction(kind) {
+        if (kind === "confirm") pop._commit()
+        else if (kind === "close") pop.close()
+    }
+    onAboutToHide: if (appShell) appShell.releaseBar(pop)
+
     modal: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: LastraScrim { }
     focus: true
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     padding: pop._px(32)
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: pop._px(12)
-    }
+    background: LastraBackground {}
 
-    // One machine's heading: role caption, name, update status.
+    // One machine's heading: its name — the host's, or «This device» — and, when a restart would
+    // install them, the updates waiting (S3, 01/12/2026: no HOST / THIS DEVICE caption above).
     component RowHead: RowLayout {
         id: head
-        property string role: ""
         property string name: ""
         property string updates: ""
         Layout.alignment: Qt.AlignHCenter
         spacing: pop._px(10)
         Label {
-            text: head.role
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontCaption)
-            font.bold: true; font.letterSpacing: 1.4
-            color: Theme.text3
-            Layout.alignment: Qt.AlignBaseline
-        }
-        Label {
             text: head.name
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); font.bold: true
+            font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true
             color: Theme.text
             elide: Text.ElideRight
             Layout.maximumWidth: pop._px(300)
@@ -226,14 +232,14 @@ Popup {
         }
         // Windows mark + status, so "up to date" reads as the OS and not as StreamLight.
         WinMark {
-            visible: head.updates.length > 0 && head.updates !== "unavailable"
+            visible: head.updates === "pending"
             Layout.alignment: Qt.AlignVCenter
             Layout.leftMargin: pop._px(4)
         }
         Label {
             visible: text.length > 0
             text: pop._updateChip(head.updates)
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
+            font.family: Theme.family; font.pixelSize: Theme.pxSmall
             color: head.updates === "pending" ? Theme.warning : Theme.text2
             Layout.alignment: Qt.AlignBaseline
         }
@@ -259,12 +265,11 @@ Popup {
         spacing: pop._px(18)
 
         Label {
-            text: qsTr("POWER")
+            text: qsTr("Power")
             font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: 1.6
-            color: Theme.text3
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
+            color: Theme.text
             Layout.alignment: Qt.AlignHCenter
         }
 
@@ -276,8 +281,7 @@ Popup {
             spacing: pop._px(8)
 
             RowHead {
-                role: qsTr("HOST")
-                name: pop.hostName
+                name: pop.hostName.length > 0 ? pop.hostName : qsTr("Host")
                 updates: pop.hostAllowed ? pop.hostUpdateState : ""
             }
 
@@ -297,7 +301,7 @@ Popup {
                 text: !pop.hostAllowed          ? qsTr("Needs StreamTweak access")
                     : pop.hostCaps === "checking" ? qsTr("Checking…")
                     :                               qsTr("Not available")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 color: Theme.text3
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -305,7 +309,7 @@ Popup {
             Label {
                 visible: pop._hostWarning.length > 0
                 text: "▲  " + pop._hostWarning
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 color: Theme.warning
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -318,7 +322,6 @@ Popup {
             spacing: pop._px(8)
 
             RowHead {
-                role: qsTr("THIS DEVICE")
                 name: pop._clientLabel
                 updates: pop.clientUpdateState
             }
@@ -336,7 +339,7 @@ Popup {
             Label {
                 visible: pop.clientModes.length === 0
                 text: qsTr("Not available")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 color: Theme.text3
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -346,7 +349,7 @@ Popup {
             text: pop._summary
             textFormat: Text.StyledText
             font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontTitle)
+            font.pixelSize: Theme.pxTitle
             color: pop._nothingToDo ? Theme.text3 : Theme.text
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
@@ -360,75 +363,22 @@ Popup {
             Layout.topMargin: pop._px(4)
             spacing: pop._px(14)
 
-            Button {
+            // The app's one button (G8 D1): the verb, then Cancel.
+            DialogButton {
                 id: confirmBtn
-                text: qsTr("Confirm")
+                text: pop._verb
                 enabled: !pop._nothingToDo
-                activeFocusOnTab: true
-                onClicked: pop._commit()
-                Keys.onReturnPressed: pop._commit()
-                Keys.onEnterPressed:  pop._commit()
-                Keys.onSpacePressed:  pop._commit()
-                Keys.onRightPressed:  cancelBtn.forceActiveFocus()
-                Keys.onUpPressed:     pop._step(confirmBtn, -1)
-
-                background: Rectangle {
-                    implicitWidth: pop._px(140)
-                    implicitHeight: pop._px(42)
-                    radius: pop._px(8)
-                    opacity: confirmBtn.enabled ? 1.0 : 0.4
-                    color: confirmBtn.activeFocus ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : confirmBtn.hovered     ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.15)
-                         :                          Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                    border.color: confirmBtn.activeFocus ? Theme.accentFill
-                                : confirmBtn.hovered     ? Theme.lineHigh
-                                :                          Theme.lineHigh
-                    border.width: confirmBtn.activeFocus ? 2 : 1
-                }
-                contentItem: Label {
-                    text: confirmBtn.text
-                    color: Theme.inkText
-                    opacity: confirmBtn.enabled ? 1.0 : 0.4
-                    font.family: Theme.family
-                    font.pixelSize: pop._px(Theme.fontBody)
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
+                onActivated: pop._commit()
+                Keys.onRightPressed: cancelBtn.forceActiveFocus()
+                Keys.onUpPressed:    pop._step(confirmBtn, -1)
             }
 
-            Button {
+            DialogButton {
                 id: cancelBtn
                 text: qsTr("Cancel")
-                activeFocusOnTab: true
-                onClicked: pop.close()
-                Keys.onReturnPressed: pop.close()
-                Keys.onEnterPressed:  pop.close()
-                Keys.onSpacePressed:  pop.close()
-                Keys.onLeftPressed:   if (confirmBtn.enabled) confirmBtn.forceActiveFocus()
-                Keys.onUpPressed:     pop._step(cancelBtn, -1)
-
-                background: Rectangle {
-                    implicitWidth: pop._px(140)
-                    implicitHeight: pop._px(42)
-                    radius: pop._px(8)
-                    color: cancelBtn.activeFocus ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : cancelBtn.hovered     ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.15)
-                         :                         Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                    border.color: cancelBtn.activeFocus ? Theme.accentFill
-                                : cancelBtn.hovered     ? Theme.lineHigh
-                                :                         Theme.lineHigh
-                    border.width: cancelBtn.activeFocus ? 2 : 1
-                }
-                contentItem: Label {
-                    text: cancelBtn.text
-                    color: Theme.text
-                    font.family: Theme.family
-                    font.pixelSize: pop._px(Theme.fontBody)
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
+                onActivated: pop.close()
+                Keys.onLeftPressed: if (confirmBtn.enabled) confirmBtn.forceActiveFocus()
+                Keys.onUpPressed:   pop._step(cancelBtn, -1)
             }
         }
     }
@@ -478,6 +428,7 @@ Popup {
         clientSel.currentIndex = c
 
         cancelBtn.forceActiveFocus()
+        if (appShell) appShell.takeOverBar(pop)
     }
     onClosed: {
         if (typeof stackView !== "undefined" && stackView)

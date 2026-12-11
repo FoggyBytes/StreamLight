@@ -324,7 +324,6 @@ public:
     Q_PROPERTY(bool reverseScrollDirection MEMBER reverseScrollDirection NOTIFY reverseScrollDirectionChanged)
     Q_PROPERTY(bool swapFaceButtons MEMBER swapFaceButtons NOTIFY swapFaceButtonsChanged)
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
-    Q_PROPERTY(bool hideHostIps MEMBER hideHostIps NOTIFY hideHostIpsChanged)
     Q_PROPERTY(bool tailscaleAutoStart MEMBER tailscaleAutoStart NOTIFY tailscaleAutoStartChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(GlyphSet glyphSet MEMBER glyphSet NOTIFY glyphSetChanged)
@@ -392,7 +391,6 @@ public:
     bool reverseScrollDirection;
     bool swapFaceButtons;
     bool keepAwake;
-    bool hideHostIps;
     bool tailscaleAutoStart;
     int packetSize;
     AudioConfig audioConfig;
@@ -454,7 +452,6 @@ signals:
     void swapFaceButtonsChanged();
     void captureSysKeysModeChanged();
     void keepAwakeChanged();
-    void hideHostIpsChanged();
     void tailscaleAutoStartChanged();
     void glyphSetChanged();
     void inputPromptsChanged();

@@ -7,7 +7,7 @@ import Theme 1.0
 Transition {
     enabled: !Theme.reduceAnimations
     ParallelAnimation {
-        NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InCubic }
-        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InCubic }
+        NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: Theme.motionFast; easing.type: Easing.InCubic }
+        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: Theme.motionFast; easing.type: Easing.InCubic }
     }
 }

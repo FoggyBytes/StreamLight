@@ -42,7 +42,6 @@ struct OverlayPanel {
     QString title;
     QString subtitle;
     QString badgeText;                         // where Save writes: Global, a host profile, a game
-    SDL_Color badgeColor = {0x9A, 0xA0, 0xA6, 0xFF};
     QVector<OverlayRow> rows;
     QString statusLine;
     SDL_Color statusColor = {0x80, 0x80, 0x80, 0xFF};
@@ -171,10 +170,10 @@ private:
     QHash<int, int> m_BarSlotWidths;
     QHash<QString, int> m_CardSlotWidths;
     double m_SlotUnit = 0;
-    // The app's accent as it is in the dark theme — the overlays always sit on video —,
-    // and what reads on it. Taken when the stream starts, on the thread the theme lives on.
+    // The app's accent as it is in the dark theme — the overlays always sit on video. Taken
+    // when the stream starts, on the thread the theme lives on. 9.0.0 (S52): only the focus
+    // of the Stream Settings panel and the bitrate gauge use it, as in the app (G4 D6).
     QColor m_Accent;
-    QColor m_OnAccent;
     QString m_HostName;
     IOverlayRenderer* m_Renderer;
 };

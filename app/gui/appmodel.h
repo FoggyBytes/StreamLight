@@ -40,6 +40,12 @@ class AppModel : public QAbstractListModel
      * that matches no games must not send it to APPS.
      */
     Q_PROPERTY(QString filterText READ filterText NOTIFY filterTextChanged)
+    /**
+     * 9.0.0 (plan phase 5): how GAMES or APPS is ordered on this host — PlaytimeManager::SortMode,
+     * 0 A-Z, 1 Custom, 2 Last launched. Per section and per host, stored there. With any other
+     * category (the search's "all", "" for the unlock flow) the rows are A-Z and this reads 0.
+     */
+    Q_PROPERTY(int sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
 
     enum Roles
     {
@@ -52,11 +58,11 @@ class AppModel : public QAbstractListModel
         AppCollectorGameRole,
         OverriddenRole,
         PlaytimeRole,
-        SectionRole,
         IsAppRole,
         ControlRole,
-        PinnedRole,
         MovableRole,
+        LastPlayedRole,
+        AgoRole,
     };
 
 public:
@@ -69,6 +75,8 @@ public:
     int allCount() const { return m_AllCount; }
     bool remoteMonitorActive() const { return m_RemoteMonitorActive; }
     QString filterText() const { return m_FilterText; }
+    int sortMode() const;
+    void setSortMode(int mode);
 
     /**
      * Sets the search. Returns true when the rows were rebuilt (a model reset, so the caller
@@ -103,6 +111,9 @@ public:
     Q_INVOKABLE QUrl getRunningAppBoxArt();
 
     Q_INVOKABLE void quitRunningApp();
+    // The PIN unlock's Desktop (9.0.0): quit even when no app was seen running — see
+    // ComputerManager::quitRunningApp().
+    Q_INVOKABLE void quitUnlockSession();
 
     // setAppHidden() and setAppDirectLaunch() were removed in 7.0.0: Moonlight's, with no caller
     // left in StreamLight. The two flags they set are still read from the store, so a game hidden
@@ -142,16 +153,22 @@ public:
      */
     Q_INVOKABLE void refreshPlaytime();
 
-    // ── Pinned (6.0.0) ───────────────────────────────────────────────────────────────────
+    // ── The section's own order (9.0.0, plan phase 5) ────────────────────────────────────
     /**
-     * Pins or unpins the game at this row, stores it (PlaytimeManager::setPinned) and puts
-     * the list back in order. Returns the new state; does nothing on the APPS tab or for an
-     * entry that is not a game.
-     *
-     * ⚠️ The order usually MOVES, and moving is a model reset: the index passed in is stale
-     * afterwards. The caller re-finds the row by app id — see AppsScreen.togglePinFocused().
+     * Moves the row one step left (-1) or right (+1) in the Custom order. Only in Custom; the
+     * whole visible order is written down first, so a section never ordered by hand gets an
+     * order the moment it is touched. A model reset: the caller re-finds the row by id.
      */
-    Q_INVOKABLE bool togglePinned(int appIndex);
+    Q_INVOKABLE bool moveInOrder(int appIndex, int delta);
+    /// Puts the entry with this id at this position of the Custom order (a move with the right
+    /// stick that arrived from the other section). Nothing outside Custom.
+    Q_INVOKABLE void placeAt(int appId, int pos);
+    /// Re-reads the moves and the order from the store and rebuilds the rows — after the other
+    /// section's model changed them.
+    Q_INVOKABLE void reload();
+    /// The host's whole page order, to put back when a move is cancelled (PlaytimeManager).
+    Q_INVOKABLE QVariantMap orderSnapshot() const;
+    Q_INVOKABLE void restoreOrder(const QVariantMap& snapshot);
 
     // ── GAMES / APPS by hand (6.1.0) ─────────────────────────────────────────────────────
     /**
@@ -169,10 +186,6 @@ public:
     Q_INVOKABLE QString savedTab() const;
     Q_INVOKABLE void saveTab(const QString& tab);
 
-    /// The section a row belongs to — "continue", "pinned" or "all". The page asks for row 0
-    /// to decide which heading is the first one and needs no gap above it.
-    Q_INVOKABLE QString sectionAt(int row) const;
-
     QVariant data(const QModelIndex &index, int role) const override;
 
     int rowCount(const QModelIndex &parent) const override;
@@ -189,6 +202,7 @@ signals:
     void categoryChanged();
     void countsChanged();
     void filterTextChanged();
+    void sortModeChanged();
 
 private:
     void updateAppList(QVector<NvApp> newList);
@@ -206,23 +220,27 @@ private:
     /// Rebuilds m_VisibleApps for the current tab and sorts it, as one model reset.
     void rebuildVisibleApps();
 
-    /// The last-played name the sort and the Continue section use — empty on the APPS tab,
-    /// where the running-game copy carries the game's own title and must not be promoted.
+    /// The game last played on this host (LAST PLAYED on its cover) — empty on the APPS tab,
+    /// where the running-game copy carries the game's own title and must not be marked.
     QString lastPlayedForSort() const;
 
-    /// Re-reads the pinned names into m_Pinned — empty on the APPS tab, for the same reason
-    /// lastPlayedForSort() is. Called wherever the list is sorted, so the sort and the
-    /// section/role answers work from one copy.
-    void reloadPinned();
+    /// "games" or "apps" for a section's order, empty for every other category (A-Z).
+    QString orderSection() const;
 
-    /// Pinned, as the rows are drawn: a game on the GAMES tab whose name is in m_Pinned.
-    bool isPinnedApp(const NvApp& app) const;
+    /// The rows in the section's order (sortMode): Custom by the stored names, Last launched by
+    /// the play-time record, A-Z otherwise; anything Custom does not name, and anything never
+    /// launched, after the rest in A-Z. The host's own entries (Desktop, Virtual Display, Steam
+    /// Big Picture) lead the A-Z part, as they always did (appSortOrder).
+    QVector<NvApp> ordered(const QVector<NvApp>& apps) const;
+
+    /// The visible rows' names, in order — what Custom writes down when first touched.
+    QStringList visibleNames() const;
 
     /// Recounts both tabs and the retained-monitor flag; emits countsChanged when any moved.
     void updateCounts();
 
-    /// Puts m_VisibleApps into the order appSortOrder() describes. Returns true when the
-    /// order actually moved (and the model was reset), false when it was already right.
+    /// Puts m_VisibleApps into the section's order (ordered()). Returns true when the order
+    /// actually moved (and the model was reset), false when it was already right.
     bool sortVisibleApps();
 
     QVector<NvApp> getVisibleApps(const QVector<NvApp>& appList);
@@ -258,9 +276,13 @@ private:
     // value can move while this model is alive.
     mutable QHash<int, QString> m_PlaytimeLabels;
 
-    // Normalised pinned names for this host, cached for the same reason as the labels above:
-    // data() asks per row, per repaint. Reloaded by reloadPinned() at every sort.
-    QSet<QString> m_Pinned;
+    // "3 days ago" by app id, for the same reason as the labels above.
+    mutable QHash<int, QString> m_AgoLabels;
+
+    // The game LAST PLAYED goes on, read once and cleared with the labels above (26/11/2026: it
+    // was two QSettings reads for every row LastPlayedRole was asked about).
+    mutable QString m_LastPlayedName;
+    mutable bool m_LastPlayedKnown = false;
 
     // The user's GAMES / APPS moves for this host (normalised name → under APPS), read at
     // initialize() and after every move; only this model writes them.

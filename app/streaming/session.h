@@ -128,12 +128,14 @@ class Session : public QObject
 
     /**
      * The badges along the top of the launch curtain (7.0.0): the host, then what this stream
-     * will be — resolution, frame rate, HDR, codec — in the Home card's wording. From the
+     * will be, in the badges of Home's dock (10/12/2026, Marcello: «allineali») — each a map
+     * { glyph, text }, grouped as there: the picture (resolution · frame rate · HDR), the
+     * bitrate, the codec, the audio. Until then four bare words, no icons. From the
      * EFFECTIVE preferences, like waitsForGame, so a host profile or a per-game override is in
      * them; the stream config itself is only filled in later, by initialize().
      */
     Q_PROPERTY(QString hostName READ hostName CONSTANT)
-    Q_PROPERTY(QStringList streamBadges READ streamBadges CONSTANT)
+    Q_PROPERTY(QVariantList streamBadges READ streamBadges CONSTANT)
 
     /**
      * When the launch screen calls this game late, in ms from the moment the host starts
@@ -172,7 +174,7 @@ public:
     }
 
     QString hostName() const;
-    QStringList streamBadges() const;
+    QVariantList streamBadges() const;
     int slowLaunchAfterMs() const;
 
     // 7.0.2: the stream ended with Quit, the host accepted it, and the game is still running
@@ -303,6 +305,16 @@ public:
     // fault is at the far end. The single definition of that diagnosis: it picks the error
     // message in clConnectionTerminated and suppresses the network advice in StreamSegue.
     Q_INVOKABLE bool hostSideVideoFailure() const { return m_NoVideoTraffic && m_AudioSampleCount > 0; }
+
+    /*
+     * 9.0.0: the control stream could not be opened (STAGE_CONTROL_STREAM_START). Seen on the
+     * SER9 on 22/11/2026 right after a wake: the launch was accepted, the RTSP handshake done,
+     * and the ENet connect failed in a second with socket error 10055 (WSAENOBUFS) while the
+     * client's network was still settling (DNS failed in the same second). Pressing Unlock again
+     * six seconds later worked. The host holds the session, so the UI retries once as a resume
+     * (StreamSegue, like the no-video retry).
+     */
+    Q_INVOKABLE bool wasControlConnectFailure() const { return m_ControlConnectFailed; }
 
     // Build a fresh Session for the same host+app, used to auto-resume after a
     // transient no-video failure. The new session resumes since the game session
@@ -603,6 +615,11 @@ private:
     QQuickWindow* m_QtWindow;
     bool m_UnexpectedTermination;
     bool m_NoVideoTraffic = false;
+    bool m_ControlConnectFailed = false;
+    // 9.0.0: the connection ended with -1 — the host's control stream dropped us without a
+    // termination. Its message waits until the end of the session, when the host is asked
+    // whether the game is still there (DeferredSessionCleanupTask; issue #18).
+    bool m_PendingUnexpectedDisconnect = false;
     // Set from the launch/resume response: the host is capturing a virtual display.
     // Only used to name the right suspect when no video ever arrives.
     bool m_HostVirtualDisplay = false;

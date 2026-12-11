@@ -2,23 +2,42 @@ import QtQuick 2.15
 import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
 import QtQuick.Dialogs
+import QtQuick.Effects
 
 import Theme 1.0
 import SdlGamepadKeyNavigation 1.0
 
 /*
- * A host's background (7.0.0): a picture over the card, and how much of the waves shows
+ * ⚠️ 10/12/2026 (Marcello, variant B of docs/mockups/sfondo-tema): «Same in Light and Dark» at the
+ * top. On (a host that never had a Light picture of its own): one row, "Picture", and Light shows
+ * what Dark shows. Off: two rows, "Dark theme" and "Light theme", each with its own tick, each
+ * written into its theme whichever is on screen (ComputerModel.setHostStageBackgroundFor). Turning
+ * it off starts Light from a copy of Dark, so nothing moves until a row changes; turning it on
+ * forgets Light's own. Darkness stays one for both themes (Marcello, 10/12/2026). Up to then the
+ * popup changed only the theme on screen ("Background · Dark theme").
+ *
+ * ⚠️ 08/12/2026 (Marcello, variant A): three choices in the one row — Colour (Nebbia in the colour
+ * below), Game (the wallpaper of the game Play again would start, stored as "@game"; the colour
+ * while there is none) and a picture from this PC (Choose… and the recent ones). Home's tile no
+ * longer changes with the focus, and Darkness starts at 0 %.
+ *
+ * ⚠️ 9.0.0 (plan phase 1): there is no card any more. The picture is Home's full-screen
+ * background, and the slider is how much it is DARKENED (0–60 %, default 30 — Marcello,
+ * 23/11/2026: «oscurità dello sfondo», replacing Card opacity). Home behind the popup is still
+ * the preview.
+ *
+ * ⚠️ 26/11/2026 (Marcello: Home background and Background colour «lì non hanno senso» in
+ * Settings, the background is chosen here): the first tile is Nebbia — no picture, which is
+ * what X (Clear) does too — and under the slider the colour Nebbia is drawn in, Accent or Custom.
+ * That colour is one for every host, per theme, as it was in Settings; the row says so.
+ *
+ * (7.0.0-8.8.x:) A host's background: a picture over the card, and how much of the waves shows
  * through the card. A small popup centred on the right side of Home,
  * beside the card — which stays whole on the left and IS the preview.
  *
  * ⚠️ No colours. Up to 7.0.0's first build a host could have a hue of its own (a swatch, a
  * colour taken from a cover, a pair derived from a picture); that was dropped on 08/10/2026 by
  * decision. The card's colours are the theme's and the accent's.
- *
- *   PICTURE        Choose… (the file dialog) and the last three pictures used, on any host
- *   Card opacity   how opaque the card is over the waves, 70–100%, default 90% — exactly the
- *                  slider of 6.0.0–6.5.1 (Marcello, 09/10/2026, after a few hours as an
- *                  inverted 0–30% "Transparency")
  *
  * ⚠️ Moving the cursor over the pictures only moves the ring (09/10/2026): A picks the one
  * under it — and on Choose… opens the file dialog; A is always "Select". It used to pick as it
@@ -27,8 +46,8 @@ import SdlGamepadKeyNavigation 1.0
  * ⚠️ B is BACK, and what is on the card stays (Marcello, 09/10/2026: «con B dovrei tornare
  * alla home, non cancellare… eliminando l'immagine»). Every change applies as it is made — a
  * picture picked with A, the slider as it moves — and every way out keeps it. There is no
- * Cancel: X clears the picture. Until then B put back what the popup had opened on, which
- * with the pad read as "the picture I just picked was thrown away".
+ * Cancel: X clears the picture of the row the cursor is in. Until then B put back what the
+ * popup had opened on, which with the pad read as "the picture I just picked was thrown away".
  *
  * ⚠️ What A, X and B do is said in the app's status bar, which the popup takes over while it is
  * open (AppShell.takeOverBar) — not in a footer of its own: with no scrim the bar stays in
@@ -39,37 +58,61 @@ Popup {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
+    // The picture tiles (S5, 01/12/2026): all three kinds rounded 8, as Choose… (G8 D5), the
+    // picture cut to the same curve, and the one ring around each the same way.
+    readonly property int _tileR: Math.round(8 * Theme.k)
 
     property string hostName: ""
-    // What the host is using now, so the current choice reads as selected.
+    // The wallpaper of the game Play again would start (HomeScreen.continueHero), "" without one.
+    // Shown on the Game tile; what the host stores is the word "@game", never this picture.
+    property string gameImage: ""
+    // What the host is using now, per theme, so the current choices read as selected; and
+    // whether the two themes share one (10/12/2026).
     property string currentImage: ""
-    property int currentOpacity: 90
-    property int opacityMin: 70
+    property string currentImageLight: ""
+    property bool currentShared: true
+    // How dark the picture is drawn on Home, in percent (9.0.0), and the slider's end.
+    property int currentDim: 30
+    property int dimMax: 60
     // Handed in by HomeScreen: where the recent pictures come from.
     property var computerModel: null
     property int hostIndex: -1
     // Handed in by HomeScreen: whose status bar says what A, X and B do while this is open.
     property var appShell: null
-    // Handed in by HomeScreen: the host stage, and how far from its left the card ends. The
-    // popup is centred in what is left of the stage on the right, both ways.
+    // Handed in by HomeScreen: Home's dock. The popup stands on it (see _anchor).
     property Item dockItem: null
-    property real dockLeft: 0
 
-    signal chosen(string imagePath)
-    signal opacityChosen(int percent)
+    // lightTheme: the theme it goes to — false for Dark, which is also both while they are shared.
+    signal chosen(string imagePath, bool lightTheme)
+    signal sharedChosen(bool shared)
+    signal dimChosen(int percent)
 
-    // The picture on the card now.
-    property string _selImage: ""
+    // What each theme shows now, and whether they share one.
+    property string _selDark: ""
+    property string _selLight: ""
+    property bool _shared: true
     property var _recent: []
+    // The row the file dialog was opened from.
+    property bool _fileForLight: false
+
+    // The picture row the cursor is in, or null.
+    readonly property var _activeRow: darkRow.activeFocus ? darkRow : lightRow.activeFocus ? lightRow : null
 
     // The status bar while the popup is open — see the note at the top.
-    readonly property var barHints: [
-        { btn: "A", key: "Enter", act: qsTr("Select"), kind: "select" },
-        { btn: "X", key: "Del",   act: qsTr("Clear"),  kind: "clear" },
-        { btn: "B", key: "Esc",   act: qsTr("Back"),   kind: "back" }
-    ]
+    // S5 (01/12/2026): A says what it does where the cursor is — Use on a picture or on No picture,
+    // Browse on Choose…, nothing on the slider and the colour row (A does nothing there); X on the
+    // keyboard is X, as everywhere (G1: the keyboard is the pad one to one; Delete still works);
+    // B Close, as Options and the profile list.
+    readonly property var barHints: {
+        var h = []
+        if (dlg._activeRow)
+            h.push({ btn: "A", key: "Enter", act: dlg._activeRow.cursor === 2 ? qsTr("Browse") : qsTr("Use"), kind: "select" })
+        h.push({ btn: "X", key: "X",   act: qsTr("Clear"), kind: "clear" })
+        h.push({ btn: "B", key: "Esc", act: qsTr("Close"), kind: "back" })
+        return h
+    }
     function barAction(kind) {
-        if (kind === "select") { if (pictureRow.activeFocus) pictureRow.accept() }
+        if (kind === "select") { if (dlg._activeRow) dlg._activeRow.accept() }
         else if (kind === "clear") dlg._clear()
         else if (kind === "back") dlg.close()
     }
@@ -79,32 +122,42 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     padding: dlg._px(24)
-    width: dlg._px(420)
+    // At least 420, wider when the row of pictures needs it (five tiles with three recent ones).
+    width: Math.max(dlg._px(420), darkRow.implicitWidth + 2 * dlg.padding + Math.round(24 * Theme.k))
 
     /*
-     * Centred in the part of the stage right of the card, horizontally and vertically.
-     * ⚠️ It was docked to the window's right edge with its top level with the card's, which
-     * left it hanging off the corner; before that, at a fixed 72 px, it covered the date.
+     * ⚠️ 10/12/2026 (Marcello: «non mi piace il posizionamento… rendilo più armonico»): it stands
+     * on the dock, flush with the dock's right edge, as far above it as the dock is above the
+     * tile's foot, and never higher than that same distance from the tile's top. Centred in the
+     * right half of the whole stage, the taller popup of two rows covered the dock's buttons and
+     * stuck out past its right edge. Before 9.0.0: centred in the part of the stage right of the
+     * card; earlier still docked to the window's right edge, or at a fixed 72 px over the date.
      *
      * x and y are set, not bound: the enter and exit transitions animate x, and an animated
      * property loses its binding — the second opening would start off screen. So the place is
      * worked out again whenever the window or the popup changes size while it is open.
      */
     function _parentWidth() { return dlg.parent ? dlg.parent.width : 1280 }
-    function _dockRect() {
-        if (!dlg.dockItem || !dlg.parent)
-            return Qt.rect(dlg._parentWidth() / 2, 0, dlg._parentWidth() / 2, dlg.parent ? dlg.parent.height : 720)
-        return dlg.dockItem.mapToItem(dlg.parent, dlg.dockLeft, 0,
-                                      dlg.dockItem.width - dlg.dockLeft, dlg.dockItem.height)
+    function _parentHeight() { return dlg.parent ? dlg.parent.height : 720 }
+    // The dock's right edge, the line just above it and the highest the popup may reach, in the
+    // popup's parent; null without a dock (the popup then sits at the bottom right).
+    function _anchor() {
+        var tile = dlg.dockItem ? dlg.dockItem.parent : null
+        if (!tile || !dlg.parent) return null
+        var d = dlg.dockItem.mapToItem(dlg.parent, 0, 0, dlg.dockItem.width, dlg.dockItem.height)
+        var t = tile.mapToItem(dlg.parent, 0, 0, tile.width, tile.height)
+        var gap = (t.y + t.height) - (d.y + d.height)      // the dock's own margin in the tile
+        return { right: d.x + d.width, bottom: d.y - gap, top: t.y + gap }
     }
     function _dockX() {
-        var r = dlg._dockRect()
-        return Math.max(0, Math.min(dlg._parentWidth() - width, r.x + (r.width - width) / 2))
+        var a = dlg._anchor()
+        var right = a ? a.right : dlg._parentWidth() - dlg._px(24)
+        return Math.max(0, Math.min(dlg._parentWidth() - width, right - width))
     }
     function _dockY() {
-        var r = dlg._dockRect()
-        var ph = dlg.parent ? dlg.parent.height : 720
-        return Math.max(0, Math.min(ph - height, r.y + (r.height - height) / 2))
+        var a = dlg._anchor()
+        if (!a) return Math.max(0, dlg._parentHeight() - height - dlg._px(24))
+        return Math.max(Math.max(0, a.top), a.bottom - height)
     }
     function _place() { x = dlg._dockX(); y = dlg._dockY() }
     onAboutToShow: {
@@ -120,57 +173,83 @@ Popup {
         function onHeightChanged() { if (dlg.opened) dlg._place() }
     }
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.lineHigh // 7.0.0: no scrim, so the edge has to separate it from the card below
-        border.width: 1
-        radius: dlg._px(14)
-    }
+    // 9.0.0: the slab of glass (LastraBackground); anchored beside what it changes, no scrim (§9.3).
+    background: LastraBackground {}
 
     // Arrives from the right with a small spring, and leaves the same way.
     enter: Transition {
         enabled: !Theme.reduceAnimations
         ParallelAnimation {
             NumberAnimation { property: "x"; from: dlg._parentWidth(); to: dlg._dockX()
-                              duration: 300; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 }
+                              duration: Theme.motionSlow; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motionFast }
         }
     }
     exit: Transition {
         enabled: !Theme.reduceAnimations
         ParallelAnimation {
-            NumberAnimation { property: "x"; to: dlg._parentWidth(); duration: 180; easing.type: Easing.InCubic }
-            NumberAnimation { property: "opacity"; to: 0; duration: 160 }
+            NumberAnimation { property: "x"; to: dlg._parentWidth(); duration: Theme.motionBase; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: Theme.motionBase }
         }
     }
 
-    function _preview(image) {
-        dlg._selImage = image
-        dlg.chosen(image)
+    // A theme's choice, applied at once: Home behind is the preview. While the themes are shared
+    // the one row is Dark's, which Light follows.
+    function _preview(image, lightTheme) {
+        var light = lightTheme && !dlg._shared
+        if (light) dlg._selLight = image
+        else       dlg._selDark = image
+        dlg.chosen(image, light)
     }
 
-    function _cardOpacity() { return Math.round(opacityRow.slider.value) }
+    function _dim() { return Math.round(dimRow.slider.value) }
 
-    function _clear() { dlg._preview("") }
+    // X: the row the cursor is in, else the theme on screen.
+    function _clear() {
+        dlg._preview("", dlg._activeRow ? dlg._activeRow.lightTheme : Theme.light)
+    }
+
+    function _setShared(shared) {
+        if (shared === dlg._shared) return
+        dlg._shared = shared
+        // Off starts Light from Dark's choice (the host stores a copy); On forgets Light's.
+        dlg._selLight = dlg._selDark
+        dlg.sharedChosen(shared)
+        lightRow.cursor = darkRow.cursor
+    }
+
+    function _cursorFor(image) {
+        var i = dlg._recent.indexOf(image)
+        return i >= 0 ? i + 3 : image === "" ? 0 : image === "@game" ? 1 : 2
+    }
 
     onOpened: {
         // The window may have changed size while the popup was sliding in.
         dlg._place()
-        dlg._selImage = dlg.currentImage
+        dlg._shared = dlg.currentShared
+        dlg._selDark = dlg.currentImage
+        dlg._selLight = dlg.currentShared ? dlg.currentImage : dlg.currentImageLight
         dlg._recent = computerModel ? computerModel.recentStagePictures() : []
         // Set, not bound: a binding would break on the first move.
-        opacityRow.slider.value = dlg.currentOpacity
-        var i = dlg._recent.indexOf(dlg.currentImage)
-        pictureRow.cursor = i >= 0 ? i + 1 : 0
-        pictureRow.forceActiveFocus()
+        dimRow.slider.value = dlg.currentDim
+        darkRow.cursor = dlg._cursorFor(dlg._selDark)
+        lightRow.cursor = dlg._cursorFor(dlg._selLight)
+        // The row of the theme on screen.
+        if (!dlg._shared && Theme.light) lightRow.forceActiveFocus()
+        else darkRow.forceActiveFocus()
     }
 
     // Every way out keeps what is on the card: the last slider value is sent rather than lost
-    // in the debounce, and the picture joins the recent ones.
+    // in the debounce, and the pictures join the recent ones.
     onClosed: {
         commitTimer.stop()
-        dlg.opacityChosen(dlg._cardOpacity())
-        if (computerModel && dlg._selImage !== "") computerModel.rememberStagePicture(dlg._selImage)
+        dlg.dimChosen(dlg._dim())
+        if (!computerModel) return
+        var picked = [dlg._selDark]
+        if (!dlg._shared) picked.push(dlg._selLight)
+        for (var i = 0; i < picked.length; i++)
+            if (picked[i] !== "" && picked[i] !== "@game")
+                computerModel.rememberStagePicture(picked[i])
     }
 
     // The slider applies as it moves, a beat behind, so a held D-pad does not write the
@@ -178,20 +257,26 @@ Popup {
     Timer {
         id: commitTimer
         interval: 90
-        onTriggered: dlg.opacityChosen(dlg._cardOpacity())
+        onTriggered: dlg.dimChosen(dlg._dim())
     }
 
     // ── Pieces ───────────────────────────────────────────────────────────────
     component SectionTitle: Label {
         font.family: Theme.family
-        font.pixelSize: dlg._px(Theme.fontCaption)
-        font.bold: true
-        font.letterSpacing: dlg._u * 1.4
+        font.pixelSize: Theme.pxCaption
+        font.weight: Font.Medium
         color: Theme.text3
     }
 
-    // One choosable picture. The ring is the text colour, not the accent: the same ring the
-    // rest of the popup's cursor uses, readable on any picture.
+    // The shape a picture is cut to: the tile's own rounded rectangle.
+    component TileMask: Rectangle {
+        radius: dlg._tileR
+        visible: false
+        layer.enabled: true
+    }
+
+    // One choosable picture. The ring is the app's one ring, the accent's (G4, S5 01/12/2026: it was
+    // the text colour), and the focus does not grow the tile (G8 D1).
     component Choice: Item {
         id: choice
         property bool cursor: false
@@ -203,34 +288,32 @@ Popup {
         implicitHeight: dlg._px(45)
         implicitWidth: Math.round(implicitHeight * 16 / 9)
 
-        Rectangle {
+        // The neon tube (FocusGlow) in the text's colour: the accent could be the picture's own.
+        FocusGlow {
             anchors.fill: parent
-            anchors.margins: -dlg._px(5)
-            radius: dlg._px(10)
-            color: "transparent"
-            border.color: Theme.text
-            border.width: dlg._px(3)
+            radius: dlg._tileR
             visible: choice.cursor
         }
         Rectangle {
             anchors.fill: parent
-            radius: dlg._px(7)
+            radius: dlg._tileR
             color: Theme.cardHigh
-            border.color: Theme.line
-            border.width: 1
-            clip: true
-            scale: choice.cursor && !Theme.reduceAnimations ? 1.06 : 1.0
-            Behavior on scale {
-                enabled: !Theme.reduceAnimations
-                NumberAnimation { duration: 110; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
-            }
             Image {
                 id: pic
                 anchors.fill: parent
-                anchors.margins: 1
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.width: 160
+                visible: false
+            }
+            TileMask { id: picMask; anchors.fill: parent }
+            MultiEffect {
+                anchors.fill: parent
+                source: pic
+                maskEnabled: true
+                maskSource: picMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
             }
             // The tick on the picture in use: white with a dark outline, readable on any picture.
             Label {
@@ -240,7 +323,7 @@ Popup {
                 color: "#ffffff"
                 style: Text.Outline
                 styleColor: Qt.rgba(0, 0, 0, 0.5)
-                font.pixelSize: dlg._px(Theme.fontTitle)
+                font.pixelSize: Theme.pxTitle
                 font.bold: true
             }
         }
@@ -251,6 +334,147 @@ Popup {
             onEntered: if (SdlGamepadKeyNavigation.inputMode !== "key") choice.hovered()
             onClicked: choice.picked()
         }
+    }
+
+    /*
+     * One theme's row of pictures (10/12/2026: the row that was the whole popup, now one per
+     * theme). Three choices (Marcello, 08/12/2026, variant A): 0 the colour (Nebbia), 1 the game
+     * Play again would start ("@game"), 2 Choose…, then the recent pictures — a picture from this
+     * PC. The cursor only moves the ring; A picks.
+     * Room for the cursor's ring (S5, Marcello 01/12/2026): the ring stands about 10 off a tile,
+     * so the tiles stand 24 apart — it never meets a neighbour.
+     */
+    component PictureRow: FocusScope {
+        id: prow
+        property bool lightTheme: false
+        property string selected: ""
+        property int cursor: 0
+        readonly property int count: 3 + dlg._recent.length
+        // Where the cursor goes from the ends of the row (Up / Down).
+        property var above: null
+        property var below: null
+
+        activeFocusOnTab: true
+        implicitWidth: picRowItems.implicitWidth
+        implicitHeight: picRowItems.implicitHeight
+
+        // A: Choose… opens the file dialog; a picture is picked (and stays: see the note at the top).
+        function accept() {
+            if (cursor === 0) { dlg._preview("", lightTheme); return }
+            if (cursor === 1) { dlg._preview("@game", lightTheme); return }
+            if (cursor === 2) { dlg._fileForLight = lightTheme; fileDialog.open(); return }
+            dlg._preview(dlg._recent[cursor - 3], lightTheme)
+        }
+
+        Row {
+            id: picRowItems
+            spacing: Math.round(24 * Theme.k)
+            // No picture: the colour of the row below (26/11/2026). Shown as "Colour" — the
+            // word Nebbia stays in the code (Marcello, 26/11/2026: not on screen).
+            Item {
+                id: nebbiaTile
+                width: dlg._px(80); height: dlg._px(45)
+                readonly property bool _cur: prow.activeFocus && prow.cursor === 0
+                FocusGlow {
+                    anchors.fill: parent
+                    radius: dlg._tileR
+                    visible: nebbiaTile._cur
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: dlg._tileR
+                    color: Theme.cardHigh
+                    NebbiaBackground { id: nebbiaPic; anchors.fill: parent; visible: false; layer.enabled: true }
+                    TileMask { id: nebbiaMask; anchors.fill: parent }
+                    MultiEffect {
+                        anchors.fill: parent
+                        source: nebbiaPic
+                        maskEnabled: true
+                        maskSource: nebbiaMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        text: prow.selected === "" ? "✓" : qsTr("Colour")
+                        color: "#ffffff"
+                        style: Text.Outline
+                        styleColor: Qt.rgba(0, 0, 0, 0.5)
+                        font.family: Theme.family
+                        font.pixelSize: prow.selected === "" ? Theme.pxTitle : Theme.pxCaption
+                        font.bold: true
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: if (SdlGamepadKeyNavigation.inputMode !== "key") { prow.forceActiveFocus(); prow.cursor = 0 }
+                    onClicked: { prow.forceActiveFocus(); prow.cursor = 0; dlg._preview("", prow.lightTheme) }
+                }
+            }
+            // The game Play again would start: its wallpaper, whichever game that is
+            // (08/12/2026). Without one yet, the colour shows on Home.
+            Choice {
+                image: dlg.gameImage
+                cursor: prow.activeFocus && prow.cursor === 1
+                current: prow.selected === "@game"
+                onHovered: { prow.forceActiveFocus(); prow.cursor = 1 }
+                onPicked:  { prow.forceActiveFocus(); prow.cursor = 1; dlg._preview("@game", prow.lightTheme) }
+                Label {
+                    anchors.centerIn: parent
+                    text: prow.selected === "@game" ? "✓" : qsTr("Game")
+                    color: "#ffffff"
+                    style: Text.Outline
+                    styleColor: Qt.rgba(0, 0, 0, 0.5)
+                    font.family: Theme.family
+                    font.pixelSize: prow.selected === "@game" ? Theme.pxTitle : Theme.pxCaption
+                    font.bold: true
+                }
+            }
+            // Choose… opens the file dialog: the one way in a pad cannot finish.
+            Rectangle {
+                width: dlg._px(80); height: dlg._px(45)
+                radius: dlg._tileR
+                // Glass (05/11/2026): the wash, tinted by the accent under a 2 px border
+                // with the cursor on it.
+                readonly property bool _cur: prow.activeFocus && prow.cursor === 2
+                color: _cur ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.14)
+                            : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
+                // The 8.8.4 hairline at rest, as every control (25/11/2026); the focus has its own.
+                border.width: _cur ? 0 : 1
+                border.color: Theme.lineHigh
+                FocusGlow { anchors.fill: parent; radius: parent.radius; visible: parent._cur }
+                Column {
+                    anchors.centerIn: parent
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; color: Theme.text; font.pixelSize: Theme.pxTitle; font.bold: true }
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Choose…"); color: Theme.text2; font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { prow.forceActiveFocus(); prow.cursor = 2; dlg._fileForLight = prow.lightTheme; fileDialog.open() }
+                }
+            }
+            Repeater {
+                model: dlg._recent
+                delegate: Choice {
+                    required property string modelData
+                    required property int index
+                    image: "file:///" + modelData
+                    cursor: prow.activeFocus && prow.cursor === index + 3
+                    current: prow.selected === modelData
+                    onHovered: { prow.forceActiveFocus(); prow.cursor = index + 3 }
+                    onPicked:  { prow.forceActiveFocus(); prow.cursor = index + 3; dlg._preview(modelData, prow.lightTheme) }
+                }
+            }
+        }
+        Keys.onLeftPressed:  function(e) { if (cursor > 0) cursor--; e.accepted = true }
+        Keys.onRightPressed: function(e) { if (cursor < count - 1) cursor++; e.accepted = true }
+        Keys.onUpPressed:    function(e) { if (above) above.forceActiveFocus(); e.accepted = true }
+        Keys.onDownPressed:  function(e) { if (below) below.forceActiveFocus(); e.accepted = true }
+        Keys.onReturnPressed: accept()
+        Keys.onEnterPressed:  accept()
     }
 
     // A labelled percentage slider.
@@ -269,7 +493,7 @@ Popup {
             Label {
                 text: row.label
                 font.family: Theme.family
-                font.pixelSize: dlg._px(Theme.fontBody)
+                font.pixelSize: Theme.pxBody
                 font.bold: true
                 color: s.enabled ? Theme.text : Theme.text3
             }
@@ -277,10 +501,9 @@ Popup {
         Item {
             Layout.fillWidth: true
             implicitHeight: dlg._px(36)
-            Rectangle {
+            FocusGlow {
                 anchors.fill: parent; anchors.margins: -2
-                radius: dlg._px(6); color: "transparent"
-                border.color: Theme.ink; border.width: 2
+                radius: dlg._px(6)
                 visible: s.activeFocus
             }
             ThemedSlider {
@@ -298,14 +521,19 @@ Popup {
             horizontalAlignment: Text.AlignRight
             text: s.enabled ? Math.round(s.value) + "%" : "—"
             font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontSmall)
+            font.pixelSize: Theme.pxSmall
             font.bold: true
             color: s.enabled ? Theme.text : Theme.text3
         }
     }
 
+    // The last picture row: Light's while the themes are apart.
+    readonly property var _lastRow: dlg._shared ? darkRow : lightRow
+
     contentItem: ColumnLayout {
-        spacing: dlg._px(18)
+        // 14 (10/12/2026, was 18): with a row per theme the popup has to fit between the tile's top
+        // and the dock; the cursor's ring still clears every neighbour (it stands ~10 off a tile).
+        spacing: dlg._px(14)
 
         // X clears the picture, from anywhere in the popup: the rows leave every other key to
         // their parent. Here and not on the Popup, which is not an Item and takes no Keys.
@@ -317,93 +545,165 @@ Popup {
         }
 
         Label {
-            text: qsTr("BACKGROUND") + (dlg.hostName.length ? "  ·  " + dlg.hostName : "")
+            // The host is the one in the dock under it.
+            text: qsTr("Background")
             font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: dlg._u * 1.6
-            color: Theme.text3
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
+            color: Theme.text
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
 
-        // ── PICTURE ──────────────────────────────────────────────────────────
-        ColumnLayout {
+        // ── One background for both themes, or one each (10/12/2026) ─────────
+        RowLayout {
             spacing: dlg._px(10)
-            SectionTitle { text: qsTr("PICTURE") }
-            FocusScope {
-                id: pictureRow
-                activeFocusOnTab: true
-                implicitWidth: picRowItems.implicitWidth
-                implicitHeight: picRowItems.implicitHeight
-                // 0 is Choose…, then the recent pictures. The cursor only moves the ring.
-                property int cursor: 0
-                readonly property int count: 1 + dlg._recent.length
-
-                // A: Choose… opens the file dialog; a picture is picked (and stays: see the
-                // note at the top).
-                function accept() {
-                    if (cursor === 0) { fileDialog.open(); return }
-                    dlg._preview(dlg._recent[cursor - 1])
+            Layout.fillWidth: true
+            ColumnLayout {
+                spacing: 0
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Same in Light and Dark")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxBody
+                    font.bold: true
+                    color: Theme.text
                 }
-
-                Row {
-                    id: picRowItems
-                    spacing: dlg._px(10)
-                    // Choose… opens the file dialog: the one way in a pad cannot finish.
-                    Rectangle {
-                        width: dlg._px(80); height: dlg._px(45)
-                        radius: dlg._px(7)
-                        // Glass (05/11/2026): the wash, tinted by the accent under a 2 px border
-                        // with the cursor on it.
-                        readonly property bool _cur: pictureRow.activeFocus && pictureRow.cursor === 0
-                        color: _cur ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                                    : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                        border.color: _cur ? Theme.accentFill : Theme.lineHigh
-                        border.width: _cur ? 2 : 1
-                        Column {
-                            anchors.centerIn: parent
-                            Label { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; color: Theme.text; font.pixelSize: dlg._px(Theme.fontTitle); font.bold: true }
-                            Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Choose…"); color: Theme.text2; font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontCaption); font.bold: true }
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: { pictureRow.forceActiveFocus(); pictureRow.cursor = 0; fileDialog.open() }
-                        }
-                    }
-                    Repeater {
-                        model: dlg._recent
-                        delegate: Choice {
-                            image: "file:///" + modelData
-                            cursor: pictureRow.activeFocus && pictureRow.cursor === index + 1
-                            current: dlg._selImage === modelData
-                            onHovered: { pictureRow.forceActiveFocus(); pictureRow.cursor = index + 1 }
-                            onPicked:  { pictureRow.forceActiveFocus(); pictureRow.cursor = index + 1; dlg._preview(modelData) }
-                        }
-                    }
+                Label {
+                    Layout.fillWidth: true
+                    text: dlg._shared ? qsTr("One background for both themes") : qsTr("Each theme has its own")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxCaption
+                    color: Theme.text2
                 }
-                Keys.onLeftPressed:  function(e) { if (cursor > 0) cursor--; e.accepted = true }
-                Keys.onRightPressed: function(e) { if (cursor < count - 1) cursor++; e.accepted = true }
-                Keys.onUpPressed:    function(e) { e.accepted = true }
-                Keys.onDownPressed:  function(e) { opacityRow.slider.forceActiveFocus(); e.accepted = true }
-                Keys.onReturnPressed: accept()
-                Keys.onEnterPressed:  accept()
+            }
+            OnOffSelector {
+                id: sharedSelector
+                checked: dlg._shared
+                onToggled: function(v) { dlg._setShared(v) }
+                Keys.onUpPressed: function(e) { e.accepted = true }
+                Keys.onDownPressed: function(e) { darkRow.forceActiveFocus(); e.accepted = true }
             }
         }
 
-        // ── How much of the waves shows through ──────────────────────────────
+        // ── PICTURE: one row, or one per theme ──────────────────────────────
+        ColumnLayout {
+            spacing: Math.round(14 * Theme.k)
+            SectionTitle { text: dlg._shared ? qsTr("Picture") : qsTr("Dark theme") }
+            PictureRow {
+                id: darkRow
+                lightTheme: false
+                selected: dlg._selDark
+                above: sharedSelector
+                below: dlg._shared ? (dimRow.slider.enabled ? dimRow.slider : colourSelector) : lightRow
+            }
+        }
+        ColumnLayout {
+            visible: !dlg._shared
+            spacing: Math.round(14 * Theme.k)
+            SectionTitle { text: qsTr("Light theme") }
+            PictureRow {
+                id: lightRow
+                lightTheme: true
+                selected: dlg._selLight
+                above: darkRow
+                below: dimRow.slider.enabled ? dimRow.slider : colourSelector
+            }
+        }
+
+        // ── How dark the picture is on Home (9.0.0), one for both themes ────
         PercentRow {
-            id: opacityRow
-            Layout.topMargin: dlg._px(6)
-            label: qsTr("Card opacity")
-            onStepUp: pictureRow.forceActiveFocus()
-            onStepDown: {}
+            id: dimRow
+            label: qsTr("Darkness")
+            // A picture's: Nebbia is not darkened.
+            slider.enabled: dlg._selDark !== "" || (!dlg._shared && dlg._selLight !== "")
+            onStepUp: dlg._lastRow.forceActiveFocus()
+            onStepDown: colourSelector.forceActiveFocus()
+        }
+
+        // ── The colour without a picture (9.0.0; in Settings → Interface until 26/11/2026) ──
+        RowLayout {
+            spacing: dlg._px(10)
+            Layout.fillWidth: true
+            ColumnLayout {
+                spacing: 0
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Background colour")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxBody
+                    font.bold: true
+                    color: Theme.text
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Without a picture · every host · this theme")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxCaption
+                    color: Theme.text2
+                }
+            }
+            PillButton {
+                visible: Theme.homeColorCustom
+                swatch: Theme.homeColor
+                chevron: true
+                activeFocusOnTab: false
+                text: {
+                    var n = Theme.accentName(Theme.homeColor)
+                    return n.length > 0 ? n : Theme.homeColor.toString().toUpperCase()
+                }
+                onClicked: colourDialog.open()
+            }
+            SegmentedSelector {
+                id: colourSelector
+                labels: [qsTr("Accent"), qsTr("Custom")]
+                Binding on currentIndex { value: Theme.homeColorCustom ? 1 : 0 }
+                onActivated: function(idx) {
+                    if (idx === 0) Theme.clearHomeColor()
+                    else           colourDialog.open()
+                }
+                Keys.onUpPressed: function(e) {
+                    if (dimRow.slider.enabled) dimRow.slider.forceActiveFocus()
+                    else dlg._lastRow.forceActiveFocus()
+                    e.accepted = true
+                }
+                Keys.onDownPressed: function(e) { e.accepted = true }
+                Keys.onReturnPressed: function(e) { if (currentIndex === 1) colourDialog.open(); e.accepted = true }
+                Keys.onEnterPressed: function(e) { if (currentIndex === 1) colourDialog.open(); e.accepted = true }
+            }
         }
     }
 
-    Binding { target: opacityRow.slider; property: "from"; value: dlg.opacityMin }
-    Binding { target: opacityRow.slider; property: "to"; value: 100 }
+    // Custom: the palette, over this popup. It takes the status bar while it is open; this popup
+    // takes it back, and the focus goes back to the row, when it closes (onClosed, §93.13).
+    AccentPaletteDialog {
+        id: colourDialog
+        target: "home"
+        appShell: dlg.appShell
+        // This panel steps back while the palette is open (S5, Marcello 01/12/2026): both are
+        // glass, and its words read through the palette. It comes back when the palette closes.
+        onAboutToShow: panelFade.to = 0, panelFade.restart()
+        onAboutToHide: panelFade.to = 1, panelFade.restart()
+        onClosed: {
+            colourSelector.currentIndex = Theme.homeColorCustom ? 1 : 0
+            if (dlg.opened) {
+                if (dlg.appShell) dlg.appShell.takeOverBar(dlg)
+                colourSelector.forceActiveFocus()
+            }
+        }
+    }
+
+    NumberAnimation {
+        id: panelFade
+        target: dlg; property: "opacity"
+        duration: Theme.reduceAnimations ? 0 : Theme.motionFast
+        easing.type: Easing.OutCubic
+    }
+
+    Binding { target: dimRow.slider; property: "from"; value: 0 }
+    Binding { target: dimRow.slider; property: "to"; value: dlg.dimMax }
 
     FileDialog {
         id: fileDialog
@@ -417,10 +717,11 @@ Popup {
             for (var i = 0; i < dlg._recent.length && r.length < 3; i++)
                 if (dlg._recent[i] !== p) r.push(dlg._recent[i])
             dlg._recent = r
-            pictureRow.forceActiveFocus()
-            pictureRow.cursor = 1
+            var row = dlg._fileForLight && !dlg._shared ? lightRow : darkRow
+            row.forceActiveFocus()
+            row.cursor = 2
             // Picked in the file dialog is picked: it goes on the card at once.
-            dlg._preview(p)
+            dlg._preview(p, row.lightTheme)
         }
     }
 }

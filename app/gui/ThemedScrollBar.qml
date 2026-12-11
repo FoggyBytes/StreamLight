@@ -42,8 +42,8 @@ ScrollBar {
             height: bar._vertical ? parent.height : (bar._wide ? bar._px(8) : 1)
             radius: Math.min(width, height) / 2
             color: bar._wide ? Theme.line : Theme.lineHigh
-            Behavior on width { enabled: !Theme.reduceAnimations && bar._vertical; NumberAnimation { duration: 120 } }
-            Behavior on height { enabled: !Theme.reduceAnimations && !bar._vertical; NumberAnimation { duration: 120 } }
+            Behavior on width { enabled: !Theme.reduceAnimations && bar._vertical; NumberAnimation { duration: Theme.motionFast } }
+            Behavior on height { enabled: !Theme.reduceAnimations && !bar._vertical; NumberAnimation { duration: Theme.motionFast } }
         }
     }
 
@@ -56,8 +56,8 @@ ScrollBar {
             height: bar._vertical ? parent.height : bar._stroke
             radius: Math.min(width, height) / 2
             color: bar.pressed ? Qt.lighter(Theme.ink, Theme.light ? 0.85 : 1.2) : Theme.ink
-            Behavior on width { enabled: !Theme.reduceAnimations && bar._vertical; NumberAnimation { duration: 120 } }
-            Behavior on height { enabled: !Theme.reduceAnimations && !bar._vertical; NumberAnimation { duration: 120 } }
+            Behavior on width { enabled: !Theme.reduceAnimations && bar._vertical; NumberAnimation { duration: Theme.motionFast } }
+            Behavior on height { enabled: !Theme.reduceAnimations && !bar._vertical; NumberAnimation { duration: Theme.motionFast } }
         }
     }
 }

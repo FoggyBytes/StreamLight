@@ -51,10 +51,11 @@ void LaunchCurtain::setCover(const QUrl& coverUrl)
                       << (coverUrl.isLocalFile() ? " [local]" : " [not a local file]");
 }
 
-void LaunchCurtain::begin(const QString& gameName)
+void LaunchCurtain::begin(const QString& gameName, const QString& hostName)
 {
     m_Active    = true;
     m_GameName  = gameName;
+    m_HostName  = hostName;
     m_Warning.clear();
     m_StartedMs = nowMs();
     m_Progress  = 0.0;
@@ -68,16 +69,17 @@ void LaunchCurtain::begin(const QString& gameName)
     m_Steps.clear();
     m_LinkIdx = m_LaunchIdx = m_WindowIdx = -1;
 
-    // The game's name is the heading right above this, so nothing here repeats it: the title
-    // says what is happening to it and reads as a progression — preparing connection, starting
-    // up, launching on host, loading, ready.
+    // S49 (08/12/2026, Marcello, «chi e cosa»): each title says what is happening and to whom,
+    // the host and the game by name — Connecting to FOGGY, Starting Split Fiction, Waiting for the
+    // game window, Ready. Until then it read Preparing connection, Starting up, Launching on host,
+    // Loading: words that named no one.
     //
     // The detail line only exists where it carries a fact the title does not: the speeds during
     // a renegotiation, the link it settled on, the window being up. Everywhere else it is
     // cleared rather than filled — restating the title in more words is what the spinner beside
     // it already does, and narrating that we are about to reveal the host describes something
     // the user is watching happen.
-    m_Title  = QStringLiteral("Starting up");
+    m_Title  = connectingTitle();
     m_Detail.clear();
 
     m_Ticker.start();
@@ -108,7 +110,7 @@ void LaunchCurtain::onLinkStage(const QString& detail)
     // Named for what it achieves rather than what it does: "matching the host link speed" is
     // the mechanism, and the mechanism is only interesting to the person who wrote it. The
     // speeds stay in the detail line, where they are evidence rather than jargon.
-    m_Title  = QStringLiteral("Preparing connection");
+    m_Title  = connectingTitle();
     m_Detail = detail;
 
     // "<from> → <to>": kept so the line after this one can name the speed we ended on. The
@@ -130,11 +132,11 @@ void LaunchCurtain::onLinkFinished(bool changed, const QString& warning)
     // of text and nothing more.
     m_Warning = warning;
 
-    m_Title  = QStringLiteral("Starting up");
+    m_Title  = connectingTitle();
     if (changed) {
         m_Detail = m_LinkTarget.isEmpty()
                        ? QStringLiteral("link ready")
-                       : QStringLiteral("link ready — %1").arg(m_LinkTarget);
+                       : QStringLiteral("link at %1").arg(m_LinkTarget);
     }
     else {
         // Nothing was renegotiated, so there is no fact to report here.
@@ -154,7 +156,7 @@ void LaunchCurtain::onLaunchPhase(int phase, const QString& foreground, qint64 e
         ensureLaunchSteps();
         setStepActive(m_LaunchIdx);
         advanceTo(1);
-        m_Title  = QStringLiteral("Launching on host");
+        m_Title  = startingTitle();
         m_Detail.clear();
         break;
 
@@ -163,7 +165,7 @@ void LaunchCurtain::onLaunchPhase(int phase, const QString& foreground, qint64 e
         completeStep(m_LaunchIdx, StepDone);
         setStepActive(m_WindowIdx);
         advanceTo(2);
-        m_Title  = QStringLiteral("Loading");
+        m_Title  = QStringLiteral("Waiting for the game window");
         // The title already says what is happening; naming the window as well was
         // the same thing in more words.
         m_Detail.clear();
@@ -183,7 +185,8 @@ void LaunchCurtain::onLaunchPhase(int phase, const QString& foreground, qint64 e
 
     case LaunchPhase::NeedsAttention:
         m_Title  = QStringLiteral("%1 needs you").arg(
-                       foreground.isEmpty() ? QStringLiteral("Something") : foreground);
+                       !foreground.isEmpty() ? foreground
+                       : !m_GameName.isEmpty() ? m_GameName : QStringLiteral("The host"));
         // The title is already an instruction and the curtain is lifting as it is read, so
         // saying that we are showing the host describes what the user is watching happen.
         m_Detail.clear();
@@ -194,7 +197,7 @@ void LaunchCurtain::onLaunchPhase(int phase, const QString& foreground, qint64 e
         // ⚠️ Tied to LaunchWatcher's 90-second cap on the host (StreamTweak §39). If that cap
         // ever moves, this figure has to move with it — it is the one number here that can
         // silently start lying.
-        m_Detail = QStringLiteral("no answer after 90s");
+        m_Detail = QStringLiteral("no answer after 90 s");
         m_Stalled = true;
         break;
 
@@ -211,9 +214,9 @@ void LaunchCurtain::onLaunchRequested(bool resume)
     // Only a new launch gets a new title. A resume rejoins what is already running, and its
     // own word is the screen's heading ("Resuming"); the detail is left alone either way, so
     // "link ready — 1 Gbps" stays until something has a newer fact to say.
-    if (!resume) {
-        m_Title = QStringLiteral("Launching on host");
-    }
+    m_Title = resume ? (m_GameName.isEmpty() ? QStringLiteral("Resuming")
+                                             : QStringLiteral("Resuming %1").arg(m_GameName))
+                     : startingTitle();
     recompute();
 }
 
@@ -222,6 +225,18 @@ void LaunchCurtain::onStreamStarted(bool waitsForGame)
     if (waitsForGame) return;
     advanceTo(2);
     recompute();
+}
+
+QString LaunchCurtain::connectingTitle() const
+{
+    return m_HostName.isEmpty() ? QStringLiteral("Connecting")
+                                : QStringLiteral("Connecting to %1").arg(m_HostName);
+}
+
+QString LaunchCurtain::startingTitle() const
+{
+    return m_GameName.isEmpty() ? QStringLiteral("Starting")
+                                : QStringLiteral("Starting %1").arg(m_GameName);
 }
 
 void LaunchCurtain::advanceTo(int stage)

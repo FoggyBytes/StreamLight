@@ -57,10 +57,15 @@ int viewportWidth()
     return s_ViewportWidth > 0 ? s_ViewportWidth.load() : 1920;
 }
 
+/*
+ * 9.0.0 (S52, the grammar's G5): the app's text sizes at 1080p — caption 13, small 16, body 20 —
+ * and never under 12 px on the screen, whatever the size or the stream's height. The small
+ * spaced capitals of 8.3.0 are gone: captions are plain words, set apart by colour and weight.
+ */
 QFont sansFont(double px, QFont::Weight weight = QFont::Normal)
 {
     QFont f(QStringLiteral("DM Sans"));
-    f.setPixelSize(qMax(1, qRound(px)));
+    f.setPixelSize(qRound(qMax(12.0, px)));
     f.setWeight(weight);
     f.setStyleStrategy(QFont::PreferAntialias);
     return f;
@@ -69,19 +74,16 @@ QFont sansFont(double px, QFont::Weight weight = QFont::Normal)
 QFont monoFont(double px, QFont::Weight weight = QFont::Medium)
 {
     QFont f(QStringLiteral("JetBrains Mono"));
-    f.setPixelSize(qMax(1, qRound(px)));
+    f.setPixelSize(qRound(qMax(12.0, px)));
     f.setWeight(weight);
     f.setStyleStrategy(QFont::PreferAntialias);
     return f;
 }
 
-// Small capitals with tracking: the section labels of Settings.
-QFont capsFont(double px, double u)
+// A caption: section titles, the bar's labels, the tiles' names.
+QFont captionFont(double u, QFont::Weight weight = QFont::Medium)
 {
-    QFont f = sansFont(px, QFont::DemiBold);
-    f.setCapitalization(QFont::AllUppercase);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, 1.4 * u);
-    return f;
+    return sansFont(13 * u, weight);
 }
 
 double textWidth(const QFont& f, const QString& s)
@@ -119,7 +121,9 @@ void beginPaint(QImage& img, QPainter& p)
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 }
 
-// The card every overlay sits on: the app's card colour, a light edge, round corners.
+// The card every overlay sits on: the app's card colour, a light edge, round corners. 9.0.0: the
+// corners rounder, like the app's panels; the edge of 8.3.0 is back since 26/11/2026, with the
+// 8.8.4 hairline everywhere in the app (it had gone with the «no border» rule of 22/11, withdrawn).
 void drawBox(QPainter& p, const QRectF& r, double radius, const QColor& fill, double u)
 {
     const double pen = qMax(1.0, 1.25 * u);
@@ -213,7 +217,6 @@ OverlayManager::OverlayManager() :
     // built on the thread the theme lives on; the surfaces are built on others.
     Theme* theme = Theme::get();
     m_Accent = theme != nullptr ? theme->darkAccent() : QColor(0x00, 0xd3, 0xf2);
-    m_OnAccent = theme != nullptr ? theme->onColor(m_Accent) : QColor(0x06, 0x18, 0x1c);
 }
 
 OverlayManager::~OverlayManager()
@@ -376,8 +379,10 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
     }
 }
 
-// The in-stream notices ("Gamepad mouse mode active", the clipboard's): their lines on a small
-// card, bottom left.
+// The in-stream notices (mouse control, a slow connection, the clipboard): bottom left — the
+// bottom centre is the Stream Settings panel's, so they stay where they were (S52, an exception
+// written in the grammar) — on the app's notice (AppShell's themeNotice): its padding and
+// corners, the body size for what happened and the small one, greyer, for what to do.
 SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
 {
     QStringList lines = QString::fromUtf8(m_Overlays[type].text).split(QLatin1Char('\n'));
@@ -389,22 +394,25 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
     }
 
     const double u = unitFor(1.0);
-    const QFont first = sansFont(17 * u, QFont::DemiBold);
-    const QFont rest = sansFont(15 * u);
-    const double padX = 18 * u, padY = 12 * u, lineH = 24 * u;
+    const QFont first = sansFont(20 * u);
+    const QFont rest = sansFont(16 * u);
+    const double padX = 23 * u, padY = 13 * u, firstH = 28 * u, restH = 24 * u;
 
     double w = 0;
     for (int i = 0; i < lines.size(); i++) {
         w = qMax(w, textWidth(i == 0 ? first : rest, lines[i]));
     }
 
-    QImage img = newCanvas(qCeil(w + padX * 2), qCeil(lineH * lines.size() + padY * 2));
+    QImage img = newCanvas(qCeil(w + padX * 2), qCeil(firstH + restH * (lines.size() - 1) + padY * 2));
     QPainter p;
     beginPaint(img, p);
     drawBox(p, QRectF(0, 0, img.width(), img.height()), 12 * u, QColor(0x0f, 0x15, 0x19, 0xE6), u);
+    double top = padY;
     for (int i = 0; i < lines.size(); i++) {
         const QFont& f = i == 0 ? first : rest;
-        drawText(p, f, i == 0 ? kText : kText2, padX, centredBaseline(f, padY + i * lineH, lineH), lines[i]);
+        const double h = i == 0 ? firstH : restH;
+        drawText(p, f, i == 0 ? kText : kText2, padX, centredBaseline(f, top, h), lines[i]);
+        top += h;
     }
     p.end();
     return toSurface(img);
@@ -413,7 +421,7 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
 /*
  * The card (8.3.0, direction A): the app's card, a header with the host's name beside the status
  * dot (green, red when any figure shown is past its threshold), then the sections — a rule, the
- * title in small capitals, a row per figure with its label left and its value right in mono.
+ * title as a caption, a row per figure with its label left and its value right in mono.
  * A value past its threshold is red, with a red mark at the row's left edge.
  */
 SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
@@ -431,12 +439,13 @@ SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
         m_SlotUnit = u;
     }
 
-    const QFont caps = capsFont(11 * u, u);
-    const QFont chipFont = [&]() { QFont f = sansFont(11.5 * u, QFont::DemiBold); f.setLetterSpacing(QFont::AbsoluteSpacing, 1.0 * u); return f; }();
-    const QFont label = sansFont(15 * u);
-    const QFont value = monoFont(15 * u);
+    const QFont heading = captionFont(u, QFont::DemiBold);
+    const QFont caption = captionFont(u);
+    const QFont chipFont = captionFont(u);
+    const QFont label = sansFont(16 * u);
+    const QFont value = monoFont(16 * u);
 
-    const double pad = 18 * u, headerH = 26 * u, rowH = 25 * u, titleH = 26 * u, gap = 10 * u;
+    const double pad = 18 * u, headerH = 26 * u, rowH = 26 * u, titleH = 26 * u, gap = 10 * u;
     const double labelGap = 28 * u;
 
     // Width: the widest label + value, values in their grown slots; the header; a floor.
@@ -455,7 +464,7 @@ SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
     }
     const double chipW = textWidth(chipFont, m_HostName) + 7 * u + 6 * u + 18 * u;
     contentW = qMax(contentW, labelColW + labelGap + valueColW);
-    contentW = qMax(contentW, textWidth(caps, QStringLiteral("Performance")) + 16 * u + chipW);
+    contentW = qMax(contentW, textWidth(heading, QStringLiteral("Performance")) + 16 * u + chipW);
 
     double h = pad + headerH;
     for (const OverlayCardSection& s : card.sections) {
@@ -466,17 +475,19 @@ SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
     QImage img = newCanvas(qCeil(contentW + pad * 2), qCeil(h));
     QPainter p;
     beginPaint(img, p);
-    drawBox(p, QRectF(0, 0, img.width(), img.height()), 14 * u, statsFill(), u);
+    // A panel's corners (G8 D5: 16).
+    drawBox(p, QRectF(0, 0, img.width(), img.height()), 16 * u, statsFill(), u);
 
-    // Header: PERFORMANCE, and the host's chip on the right.
+    // Header: Performance, and the host's chip on the right.
     double y = pad;
-    drawText(p, caps, kText2, pad, centredBaseline(caps, y, headerH), QStringLiteral("Performance"));
+    drawText(p, heading, kText2, pad, centredBaseline(heading, y, headerH), QStringLiteral("Performance"));
     {
         const double ch = 24 * u;
         const QRectF chip(pad + contentW - chipW, y + (headerH - ch) / 2, chipW, ch);
         p.setPen(QPen(QColor(0xff, 0xff, 0xff, 0x30), qMax(1.0, u)));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(chip, ch / 2, ch / 2);
+        // A rounded rectangle, not a pill (26/11/2026), with a control's corners (G8 D5: 8).
+        p.drawRoundedRect(chip, 8 * u, 8 * u);
         drawDot(p, QPointF(chip.left() + 9 * u + 3.5 * u, chip.center().y()), 7 * u, alert ? kDanger : kOnline);
         drawText(p, chipFont, kText, chip.left() + 9 * u + 7 * u + 6 * u, centredBaseline(chipFont, chip.top(), ch), m_HostName);
     }
@@ -486,7 +497,7 @@ SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
         y += gap;
         p.setPen(QPen(kLine, qMax(1.0, u)));
         p.drawLine(QPointF(pad, y - gap / 2), QPointF(pad + contentW, y - gap / 2));
-        drawText(p, caps, kText3, pad, centredBaseline(caps, y + 4 * u, titleH - 4 * u), s.title);
+        drawText(p, caption, kText3, pad, centredBaseline(caption, y + 4 * u, titleH - 4 * u), s.title);
         y += titleH;
         for (const OverlayCardRow& r : s.rows) {
             if (r.warn) {
@@ -508,7 +519,7 @@ SDL_Surface* OverlayManager::buildCardSurface(OverlayType type)
 
 /*
  * The bar (8.3.0, direction A): a pill at the top centre, the status dot first, then the entries
- * between thin dividers — each a label in small capitals, the value in mono and its unit. Past
+ * between thin dividers — each a label as a caption, the value in mono and its unit. Past
  * 85% of the viewport's width it wraps, between entries only, each line centred.
  *
  * ⚠️ The width is kept steady on purpose. The bar is centred, so a width that followed the
@@ -530,9 +541,9 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
         m_SlotUnit = u;
     }
 
-    const QFont caps = capsFont(11 * u, u);
-    const QFont value = monoFont(17 * u);
-    const QFont unit = sansFont(12.5 * u);
+    const QFont caption = captionFont(u);
+    const QFont value = monoFont(16 * u);
+    const QFont unit = sansFont(13 * u);
     const double lineH = 44 * u, padX = 16 * u, dotD = 9 * u, space = 14 * u, inner = 7 * u;
 
     // Every entry's width, its values in their slots.
@@ -547,7 +558,7 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
             const OverlayBarPart& part = e.parts[i];
             alert = alert || part.warn;
             PartLayout pl;
-            pl.labelW = part.label.isEmpty() ? 0 : textWidth(caps, part.label);
+            pl.labelW = part.label.isEmpty() ? 0 : textWidth(caption, part.label);
             pl.valueW = textWidth(value, part.value);
             pl.slotW = qMax(pl.valueW, double(m_BarSlotWidths.value(part.key, 0)));
             m_BarSlotWidths.insert(part.key, qCeil(pl.slotW));
@@ -592,7 +603,8 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
     QImage img = newCanvas(qCeil(contentW + padX * 2), qCeil(h));
     QPainter p;
     beginPaint(img, p);
-    drawBox(p, QRectF(0, 0, img.width(), img.height()), lines.size() == 1 ? h / 2 : 18 * u, statsFill(), u);
+    // A rounded rectangle, not a pill (26/11/2026), with a panel's corners (G8 D5: 16).
+    drawBox(p, QRectF(0, 0, img.width(), img.height()), 16 * u, statsFill(), u);
 
     for (int l = 0; l < lines.size(); l++) {
         const double top = l * lineH;
@@ -618,7 +630,7 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
                     x += space;
                 }
                 if (pl.labelW > 0) {
-                    drawText(p, caps, part.warn ? QColor(0xf8, 0x71, 0x71, 0xCC) : kText3, x, baseline, part.label);
+                    drawText(p, caption, part.warn ? QColor(0xf8, 0x71, 0x71, 0xCC) : kText3, x, baseline, part.label);
                     x += pl.labelW + inner;
                 }
                 drawText(p, value, part.warn ? kDanger : kText, x + pl.slotW - pl.valueW, baseline, part.value);
@@ -639,9 +651,11 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
 /*
  * The Stream Settings panel (8.3.0: B's row of tiles in A's surfaces): a card at the bottom
  * centre — the title, what it applies to and the chip of where Save writes, then a tile per
- * setting. The selected tile is washed in the accent with an accent edge and its value in an
- * accent pill; a changed value carries the amber dot; the bitrate sits on a gauge. Under them a
- * rule, the status line and the controller prompts.
+ * setting. The tile with the cursor has the app's focus, a flat line of the accent standing a
+ * little away from it (FocusGlow), and nothing else in the accent (9.0.0, S52, G4 D6: it was
+ * washed, edged and its value on a filled accent pill — three marks for one state); a changed
+ * value carries the amber dot; the bitrate sits on a gauge. Under them a rule, the status line
+ * and the controller prompts, B last (G1 D8.1).
  *
  * ⚠️ Always Medium, whatever size the stats overlay has: this one is a control being operated,
  * and it has to stay legible whatever someone picked for a readout — as before 8.3.0.
@@ -654,17 +668,22 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
     }
 
     const double u = unitFor(1.0);
-    const QFont title = sansFont(21 * u, QFont::DemiBold);
-    const QFont subtitle = sansFont(13 * u);
-    const QFont chipFont = sansFont(12.5 * u, QFont::DemiBold);
-    const QFont caps = capsFont(11 * u, u);
-    const QFont value = monoFont(17 * u);
-    const QFont hint = sansFont(12 * u);
-    const QFont status = sansFont(13 * u);
-    const QFont prompt = sansFont(14 * u, QFont::Medium);
+    const QFont title = sansFont(20 * u, QFont::DemiBold);
+    const QFont subtitle = captionFont(u, QFont::Normal);
+    const QFont chipFont = captionFont(u);
+    const QFont caption = captionFont(u);
+    const QFont value = monoFont(16 * u);
+    const QFont hint = captionFont(u, QFont::Normal);
+    const QFont status = captionFont(u, QFont::Normal);
+    const QFont prompt = sansFont(16 * u, QFont::Medium);
 
-    const double pad = 22 * u, tileW = 176 * u, tileH = 112 * u, tileGap = 10 * u;
+    // tileGap 16 (was 10): room between two tiles for the focus line standing off them.
+    const double pad = 22 * u, tileW = 176 * u, tileH = 112 * u, tileGap = 16 * u;
     const double headerH = 30 * u, vgap = 14 * u, footerH = 26 * u, glyph = 22 * u;
+    // Radii of G8 D5: a popup's 24, a tile's 12, a control's 8.
+    const double panelR = 24 * u, tileR = 12 * u, ctrlR = 8 * u;
+    // The app's focus (FocusGlow): 2 thick, 3 away, at 1080p.
+    const double focusW = 2 * u, focusGap = 3 * u;
 
     const int n = panel.rows.size();
     const double innerW = n * tileW + (n - 1) * tileGap;
@@ -674,7 +693,7 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
     QImage img = newCanvas(qCeil(w), qCeil(h));
     QPainter p;
     beginPaint(img, p);
-    drawBox(p, QRectF(0, 0, img.width(), img.height()), 16 * u, QColor(0x0f, 0x15, 0x19, 0xF0), u);
+    drawBox(p, QRectF(0, 0, img.width(), img.height()), panelR, QColor(0x0f, 0x15, 0x19, 0xF0), u);
 
     // Header.
     double y = pad;
@@ -684,15 +703,17 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
         if (!panel.subtitle.isEmpty()) {
             drawText(p, subtitle, kText2, pad + textWidth(title, panel.title) + 12 * u, bl, panel.subtitle);
         }
+        // Where Save writes, in words only (S52): the dot by layer (amber, cyan, grey) is gone —
+        // amber already meant "changed" on the tiles below.
         if (!panel.badgeText.isEmpty()) {
             const double ch = 26 * u;
-            const double cw = textWidth(chipFont, panel.badgeText) + 7 * u + 6 * u + 22 * u;
+            const double cw = textWidth(chipFont, panel.badgeText) + 22 * u;
             const QRectF chip(pad + innerW - cw, y + (headerH - ch) / 2, cw, ch);
             p.setPen(QPen(QColor(0xf3, 0xf7, 0xf8, 0x42), qMax(1.0, u)));
             p.setBrush(QColor(0xf3, 0xf7, 0xf8, 0x12));
-            p.drawRoundedRect(chip, ch / 2, ch / 2);
-            drawDot(p, QPointF(chip.left() + 11 * u + 3.5 * u, chip.center().y()), 7 * u, fromSdl(panel.badgeColor));
-            drawText(p, chipFont, kText, chip.left() + 11 * u + 7 * u + 6 * u, centredBaseline(chipFont, chip.top(), ch), panel.badgeText);
+            // A rounded rectangle, not a pill (26/11/2026), as the app's chips.
+            p.drawRoundedRect(chip, ctrlR, ctrlR);
+            drawText(p, chipFont, kText, chip.left() + 11 * u, centredBaseline(chipFont, chip.top(), ch), panel.badgeText);
         }
     }
     y += headerH + vgap;
@@ -703,32 +724,39 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
         const QRectF tile(pad + i * (tileW + tileGap), y, tileW, tileH);
         const bool sel = r.selected && !r.dimmed;
 
-        QColor fill = sel ? QColor(m_Accent.red(), m_Accent.green(), m_Accent.blue(), 0x1F) : QColor(0xf3, 0xf7, 0xf8, 0x0A);
-        const double edge = sel ? qMax(1.5, 2 * u) : qMax(1.0, u);
-        p.setPen(QPen(sel ? m_Accent : kLine, edge));
-        p.setBrush(fill);
-        p.drawRoundedRect(tile.adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2), 12 * u, 12 * u);
+        // Every tile alike, the hairline on the faint wash (8.8.4, back on 26/11/2026).
+        const double edge = qMax(1.0, u);
+        p.setPen(QPen(kLine, edge));
+        p.setBrush(QColor(0xf3, 0xf7, 0xf8, 0x0A));
+        p.drawRoundedRect(tile.adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2), tileR, tileR);
+        // The cursor: the focus line, outside the tile, its corner concentric with the tile's.
+        if (sel) {
+            const double off = focusGap + focusW / 2;
+            p.setPen(QPen(m_Accent, qMax(1.5, focusW)));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(tile.adjusted(-off, -off, off, off), tileR + off, tileR + off);
+        }
 
         // Label, with the amber dot when the value differs from what the stream runs with.
         const QString lbl = r.indent ? QStringLiteral("· ") + r.label : r.label;
-        const double lblBase = centredBaseline(caps, tile.top() + 8 * u, 22 * u);
-        drawText(p, caps, r.dimmed ? kText3 : sel ? kText : kText3, tile.left() + 14 * u, lblBase, lbl);
+        const double lblBase = centredBaseline(caption, tile.top() + 8 * u, 22 * u);
+        drawText(p, caption, sel ? kText : kText3, tile.left() + 14 * u, lblBase, lbl);
         if (r.changed) {
-            drawDot(p, QPointF(tile.left() + 14 * u + textWidth(caps, lbl) + 9 * u, tile.top() + 19 * u), 7 * u, kWarning);
+            drawDot(p, QPointF(tile.left() + 14 * u + textWidth(caption, lbl) + 9 * u, tile.top() + 19 * u), 7 * u, kWarning);
         }
         // Read-only: a padlock in the corner, so it says why the tile is grey.
         if (r.dimmed) {
             drawLock(p, QPointF(tile.right() - 14 * u - 11 * u, tile.top() + 26 * u), 15 * u, kText3);
         }
 
-        // The value in its pill.
+        // The value in its pill, neutral.
         const double pillH = 34 * u;
         const double pillW = qMin(tileW - 24 * u, textWidth(value, r.value) + 22 * u);
         const QRectF pill(tile.left() + 12 * u, tile.top() + 38 * u, pillW, pillH);
         p.setPen(Qt::NoPen);
-        p.setBrush(sel ? m_Accent : QColor(0xf3, 0xf7, 0xf8, r.dimmed ? 0x0A : 0x12));
-        p.drawRoundedRect(pill, 8 * u, 8 * u);
-        drawText(p, value, sel ? m_OnAccent : r.dimmed ? kText3 : kText,
+        p.setBrush(QColor(0xf3, 0xf7, 0xf8, r.dimmed ? 0x0A : 0x12));
+        p.drawRoundedRect(pill, ctrlR, ctrlR);
+        drawText(p, value, r.dimmed ? kText3 : kText,
                  pill.left() + (pill.width() - textWidth(value, r.value)) / 2, centredBaseline(value, pill.top(), pillH), r.value);
 
         // Under the value: what to press and the hint, and the gauge if the tile has one —
@@ -736,7 +764,7 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
         // bitrate tile said nothing about ▲▼, its gauge sat where the others print it).
         QString under = r.hint;
         if (sel && r.showArrows) {
-            under = QStringLiteral("▲▼  ") + (r.hint.isEmpty() ? QStringLiteral("change") : r.hint);
+            under = QStringLiteral("▲▼  ") + (r.hint.isEmpty() ? QStringLiteral("Change") : r.hint);
         }
         if (r.gauge >= 0) {
             const QRectF track(tile.left() + 14 * u, tile.bottom() - 13 * u, tileW - 28 * u, 4 * u);
@@ -774,7 +802,8 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
         }
         drawSvg(p, b.iconPath, QRectF(x, y + (footerH - glyph) / 2, glyph, glyph));
         x += glyph + 7 * u;
-        drawText(p, prompt, i == 0 ? kText : kText2, x, centredBaseline(prompt, y, footerH), b.label);
+        // Every verb alike: the main one is not set apart by colour (G4 D6).
+        drawText(p, prompt, kText, x, centredBaseline(prompt, y, footerH), b.label);
         x += textWidth(prompt, b.label);
     }
 

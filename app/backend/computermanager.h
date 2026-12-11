@@ -2,7 +2,6 @@
 
 #include "nvcomputer.h"
 #include "settings/streamingpreferences.h"
-#include "settings/compatfetcher.h"
 
 #include <qmdnsengine/server.h>
 #include <qmdnsengine/cache.h>
@@ -239,9 +238,13 @@ public:
     // above: write under the host's lock, persist, then tell the model to repaint.
     // @p lightTheme: the Light theme's picture rather than the Dark one (13/10/2026).
     bool setStageBackground(QString uuid, QString imagePath, bool lightTheme = false);
-    // How opaque the host's card is on Home, in percent (6.0.0). Stored as given: the range
-    // is ComputerModel's to enforce, since it is also what the slider is drawn from.
-    bool setStageOpacity(QString uuid, int percent);
+    // One background for both themes, or one each (10/12/2026, Options → Background). Shared:
+    // Light forgets its own and follows the Dark one again. Not shared: Light starts from a copy
+    // of the Dark one, so nothing on screen changes until a theme is given another.
+    bool setStageBackgroundShared(QString uuid, bool shared);
+    // How much the host's picture is darkened on Home, in percent (9.0.0). Stored as given: the
+    // range is ComputerModel's to enforce, since it is also what the slider is drawn from.
+    bool setHomeDim(QString uuid, int percent);
     // A second MAC for Wake-on-LAN (8.1.0, issue #45): six bytes, or empty to clear. Checked
     // by ComputerModel, which parses what the user typed.
     bool setWakeMacAddress(QString uuid, QByteArray mac);
@@ -259,7 +262,9 @@ public:
 
     void pairHost(NvComputer* computer, QString pin);
 
-    void quitRunningApp(NvComputer* computer);
+    // force: send the quit even when this client last saw no app running (9.0.0) — the PIN
+    // unlock's Desktop, launched right after a wake while polling was stopped for the stream.
+    void quitRunningApp(NvComputer* computer, bool force = false);
 
     QVector<NvComputer*> getComputers();
 
@@ -304,7 +309,6 @@ private:
     QSharedPointer<QMdnsEngine::Server> m_MdnsServer;
     QMdnsEngine::Browser* m_MdnsBrowser;
     QVector<MdnsPendingComputer*> m_PendingResolution;
-    CompatFetcher m_CompatFetcher;
     DelayedFlushThread* m_DelayedFlushThread;
     QMutex m_DelayedFlushMutex; // Lock ordering: Must never be acquired while holding NvComputer lock
     QWaitCondition m_DelayedFlushCondition;
