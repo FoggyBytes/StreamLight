@@ -1,6 +1,7 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Effects
+import QtQuick.Window 2.15
 
 import Theme 1.0
 import PowerStatus 1.0
@@ -41,14 +42,35 @@ Row {
     // a timer armed for the next minute boundary comes back from sleep pointing at the past.
     property date _now: new Date()
 
+    /*
+     * 9.0.0: standing straight on Home's background (Nebbia or a picture) — light words with a
+     * soft shadow in both themes, like everything else there (§9.6 rules 2 and 5). Set by
+     * AppShell while Home is on screen.
+     */
+    property bool onStage: false
+    readonly property color _t1: onStage ? Theme.stageText  : Theme.text
+    readonly property color _t3: onStage ? Theme.stageText2 : Theme.text3
+    /*
+     * ⚠️ AppShell draws this through `scale: Theme.uiScale`, and a layer or an effect is
+     * rasterised at the item's own size — then stretched by that scale (25/11/2026, Marcello: the
+     * pad's logo and its gauge «pixellati» on a 4K screen). Every texture here is made this many
+     * times larger than the item, so it is drawn at the screen's real resolution.
+     */
+    readonly property real _k: Math.max(1, Theme.uiScale) * (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
+    // ⚠️ No shadow layer since 28/11/2026 (Marcello's capture of the host page): its 2 px offset,
+    // stretched by AppShell's scale, read as a second, blurred clock under the first. Where this
+    // stands on a picture (host page, game page) the top of the page already has a dark veil.
+
     // Charging is the one state worth colouring for its own sake — it is the answer to "can I
     // unplug and go". Below that the colours are the app's own semantics: amber is a warning,
-    // red is a problem. A healthy battery takes the date's own grey, because on this line it
-    // is the date's equal and not an alert.
-    readonly property color _batteryColor: PowerStatus.charging ? Theme.online
+    // red is a problem. A healthy battery takes the time's own colour — black in Light, white in
+    // Dark (25/11/2026, Marcello: the date's grey read «sbiadito»).
+    // In the clock's colour while charging too (03/12/2026, Marcello): the bolt says it; only a low
+    // battery keeps its warning colours.
+    readonly property color _batteryColor: PowerStatus.charging ? root._t1
                                          : PowerStatus.percent <= 10 ? Theme.danger
                                          : PowerStatus.percent <= 20 ? Theme.warning
-                                         : Theme.text3
+                                         : root._t1
 
     // The pads' charge (SdlGamepadKeyNavigation.padBatteries): only pads without a cable, only
     // while the interface has them open — so nothing during a stream, when this is not on screen.
@@ -75,15 +97,19 @@ Row {
         if (pad.charging) return Theme.online
         if (pad.critical) return Theme.danger
         if (pad.level === 1) return Theme.warning
-        return Theme.text3
+        return root._t1
     }
     function _logo(brand) {
+        // White, or the _dark copy (#111a1f, the app's other dark icons) in Light off a picture —
+        // drawn as they are, no effect to colour them (25/11/2026: the colorizing layer, under the
+        // scale AppShell draws this through, stayed a touch soft).
+        var d = Theme.light && !root.onStage ? "_dark" : ""
         switch (brand) {
-        case "xbox":  return "qrc:/res/store_xbox.svg"
-        case "ps":    return "qrc:/res/pad_logo_ps.svg"
-        case "steam": return "qrc:/res/store_steam.svg"
-        case "switch": return "qrc:/res/pad_logo_switch.svg"
-        default:      return "qrc:/res/pad_logo_generic.svg"
+        case "xbox":  return "qrc:/res/store_xbox" + d + ".svg"
+        case "ps":    return "qrc:/res/pad_logo_ps" + d + ".svg"
+        case "steam": return "qrc:/res/store_steam" + d + ".svg"
+        case "switch": return "qrc:/res/pad_logo_switch" + d + ".svg"
+        default:      return "qrc:/res/pad_logo_generic" + d + ".svg"
         }
     }
 
@@ -131,85 +157,71 @@ Row {
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 spacing: 7
 
-                // The maker's logo, in the date's grey whatever the charge: only the charge
-                // takes a colour. The SVGs are white; MultiEffect paints them.
-                Item {
+                // The maker's logo, black in Light and white in Dark (25/11/2026): only the charge
+                // takes a colour. A white SVG or its _dark copy (_logo), rasterised at twice the
+                // screen's real size and drawn as it is.
+                Image {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 20
                     height: 20
-
-                    Image {
-                        id: logoImage
-                        anchors.fill: parent
-                        visible: false
-                        source: root._logo(pad.modelData.brand)
-                        sourceSize: Qt.size(40, 40)
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                    }
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: logoImage
-                        colorization: 1.0
-                        colorizationColor: Theme.text2
-                    }
+                    source: root._logo(pad.modelData.brand)
+                    sourceSize: Qt.size(Math.ceil(width * root._k * 2), Math.ceil(height * root._k * 2))
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
                 }
 
-                // Under it: the four cells, and the bolt while it charges.
-                Row {
+                // Under it: the four cells, the body centred on the logo — the terminal sits
+                // outside the centring, and so does the bolt while it charges (it used to be in
+                // the same row and pushed the gauge off centre).
+                Item {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
+                    width: 22
+                    height: 13
 
                     Bolt {
+                        anchors.right: cellsBody.left
+                        anchors.rightMargin: 4
                         anchors.verticalCenter: parent.verticalCenter
                         visible: pad.modelData.charging
                         tint: pad.tint
                     }
 
-                    // The device battery's outline, four cells inside.
-                    Item {
+                    Rectangle {
+                        id: cellsBody
+                        anchors.fill: parent
+                        radius: 3.5
+                        color: "transparent"
+                        border.width: 1.3
+                        border.color: Qt.rgba(pad.tint.r, pad.tint.g, pad.tint.b, 0.6)
+                    }
+
+                    Rectangle {
+                        anchors.left: cellsBody.right
+                        anchors.leftMargin: 0.6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 26
-                        height: 13
+                        width: 2.1
+                        height: 5.2
+                        radius: 1.05
+                        color: cellsBody.border.color
+                    }
 
-                        Rectangle {
-                            id: cellsBody
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 22
-                            height: parent.height
-                            radius: 3.5
-                            color: "transparent"
-                            border.width: 1.3
-                            border.color: Qt.rgba(pad.tint.r, pad.tint.g, pad.tint.b, 0.6)
-                        }
+                    Row {
+                        anchors.left: cellsBody.left
+                        anchors.leftMargin: 2.6
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1.2
 
-                        Rectangle {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 2.1
-                            height: 5.2
-                            radius: 1.05
-                            color: cellsBody.border.color
-                        }
-
-                        Row {
-                            anchors.left: cellsBody.left
-                            anchors.leftMargin: 2.6
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 1.2
-
-                            Repeater {
-                                model: 4
-                                delegate: Rectangle {
-                                    required property int index
-                                    width: (22 - 5.2 - 3 * 1.2) / 4
-                                    height: 13 - 5.2
-                                    radius: 0.8
-                                    color: index < pad.modelData.level
-                                           ? pad.tint
-                                           : Qt.rgba(pad.tint.r, pad.tint.g, pad.tint.b, 0.16)
-                                }
+                        Repeater {
+                            model: 4
+                            delegate: Rectangle {
+                                required property int index
+                                width: (22 - 5.2 - 3 * 1.2) / 4
+                                height: 13 - 5.2
+                                radius: 0.8
+                                color: index < pad.modelData.level
+                                       ? pad.tint
+                                       : Qt.rgba(pad.tint.r, pad.tint.g, pad.tint.b, 0.16)
                             }
                         }
                     }
@@ -225,7 +237,7 @@ Row {
         visible: root._hasPads
         width: 1
         height: clockBlock.height - 10
-        color: Qt.rgba(Theme.text3.r, Theme.text3.g, Theme.text3.b, 0.4)
+        color: Qt.rgba(root._t3.r, root._t3.g, root._t3.b, 0.4)
     }
 
     // ── Time, date, the device's battery ─────────────────────────────────────
@@ -244,7 +256,7 @@ Row {
             font.family: Theme.family
             font.pixelSize: Theme.fontH1
             font.weight: Font.Medium
-            color: Theme.text
+            color: root._t1
         }
 
         Label {
@@ -260,7 +272,8 @@ Row {
             }
             font.family: Theme.family
             font.pixelSize: Theme.fontSmall
-            color: Theme.text3
+            // The clock's colour (03/12/2026, Marcello): it was the third grey.
+            color: root._t1
         }
 
         // Absent entirely on a desktop: an empty gauge or a "no battery" note would both be
@@ -320,7 +333,7 @@ Row {
 
                     Behavior on width {
                         enabled: !Theme.reduceAnimations
-                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic }
                     }
                 }
             }

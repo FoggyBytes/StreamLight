@@ -904,7 +904,7 @@ void AppUpdate::writeLook(QObject* window, const QVariantMap& look)
 
     const QVariantMap colours = look.value(QStringLiteral("colors")).toMap();
     QJsonObject c;
-    for (const char* key : { "top", "mid", "foot", "ink", "text", "text2", "text3", "line" }) {
+    for (const char* key : { "top", "top2", "mid", "foot", "ink", "text", "text2", "text3", "line" }) {
         c.insert(QLatin1String(key), colour(colours.value(QLatin1String(key))));
     }
     const QVariantMap word = look.value(QStringLiteral("word")).toMap();
@@ -924,8 +924,8 @@ void AppUpdate::writeLook(QObject* window, const QVariantMap& look)
         { QStringLiteral("icon"), rect(look.value(QStringLiteral("icon"))) },
         { QStringLiteral("bar"), rect(look.value(QStringLiteral("bar"))) },
         { QStringLiteral("word"), wordJson },
-        { QStringLiteral("status"), text(look.value(QStringLiteral("status")), "x") },
-        { QStringLiteral("percent"), text(look.value(QStringLiteral("percent")), "right") },
+        // S51 (08/12/2026): the status centred on cx with the percentage in it; no percent field.
+        { QStringLiteral("status"), text(look.value(QStringLiteral("status")), "cx") },
         { QStringLiteral("version"), text(look.value(QStringLiteral("version")), "cx") },
     };
     QSaveFile f(QDir(downloadDir()).filePath(QStringLiteral("look.json")));

@@ -31,7 +31,7 @@ QtObject {
     property NumberAnimation _anim: NumberAnimation {
         target: slide; property: "_p"
         from: 0; to: 1
-        duration: 180
+        duration: Theme.motionBase
         easing.type: Easing.OutCubic
     }
 }

@@ -28,8 +28,8 @@ Item {
 
     SequentialAnimation {
         id: anim
-        NumberAnimation { target: tick; property: "_s"; to: 1; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
-        NumberAnimation { target: tick; property: "_p"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+        NumberAnimation { target: tick; property: "_s"; to: 1; duration: Theme.motionBase; easing.type: Easing.OutCubic }
+        NumberAnimation { target: tick; property: "_p"; to: 1; duration: Theme.motionBase; easing.type: Easing.OutCubic }
     }
 
     Rectangle {

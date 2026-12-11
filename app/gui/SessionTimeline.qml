@@ -474,7 +474,7 @@ Item {
               : ""
         color: Theme.text
         font.family: Theme.family
-        font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale)
+        font.pixelSize: Theme.pxSmall
         font.bold: true
     }
     Text {
@@ -483,7 +483,7 @@ Item {
         text: "×" + tl.zoom
         color: Theme.inkText
         font.family: Theme.family
-        font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale)
+        font.pixelSize: Theme.pxSmall
         font.bold: true
     }
     // Asked and not yet here — or nothing to ask: a client that sends no telemetry (Moonlight,
@@ -494,6 +494,6 @@ Item {
         text: tl.track ? qsTr("Loading the track…") : qsTr("No timeline: this session's client sent no telemetry")
         color: Theme.text3
         font.family: Theme.family
-        font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale)
+        font.pixelSize: Theme.pxSmall
     }
 }

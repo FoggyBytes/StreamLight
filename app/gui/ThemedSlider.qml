@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
+import QtQuick.Effects
 import Theme 1.0
 
 /*
@@ -8,8 +9,8 @@ import Theme 1.0
  * the value. The value is already written beside it on the row, and a ring read as one more
  * control. Under the mouse, held or with the pad's focus, the handle only grows a little.
  *
- * A 6 px track with the part done filled, and a full handle with a ring of the card's colour that
- * lifts it off the track. Both in `tint`: the accent fill by default; the profile dialogs pass
+ * A 6 px track with the part done filled, and a full handle with a soft shadow that lifts it off
+ * the track (01/12/2026; it was a ring of the card's colour). Both in `tint`: the accent fill by default; the profile dialogs pass
  * Theme.text while the row still inherits its value, as every inherited control there is neutral.
  * `marker` (0–1, or -1 for none) puts a small tick on the track — the profile dialogs use it for
  * where the global value is.
@@ -63,18 +64,30 @@ Slider {
         }
     }
 
-    handle: Rectangle {
+    // S5 (01/12/2026, Marcello, variant A «Ombra» of docs/mockups/serie/cursore): the accent disc
+    // with no ring around it and a soft shadow under it, which lifts it off the track and off a
+    // light slab alike. (The card-coloured ring vanished on a light popup; a hairline, dark or
+    // light, was rejected.)
+    handle: Item {
         readonly property int _d: control._active ? control._px(22) : control._px(20)
         x: control.leftPadding + control.visualPosition * (control.availableWidth - control._px(20))
            - (width - control._px(20)) / 2
         y: control.topPadding + control.availableHeight / 2 - height / 2
         width: _d
         height: _d
-        radius: width / 2
-        color: control._tint
-        border.color: Theme.card
-        border.width: control._px(3)
-        Behavior on width { enabled: !Theme.reduceAnimations; NumberAnimation { duration: 100 } }
-        Behavior on height { enabled: !Theme.reduceAnimations; NumberAnimation { duration: 100 } }
+        Behavior on width { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast } }
+        Behavior on height { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast } }
+        RectangularShadow {
+            anchors.fill: parent
+            radius: width / 2
+            offset.y: Math.round(2 * Theme.k)
+            blur: Math.round(8 * Theme.k)
+            color: Theme.light ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(0, 0, 0, 0.75)
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: control._tint
+        }
     }
 }

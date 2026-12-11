@@ -461,7 +461,9 @@ void HostProfileManager::remove(const QString& uuid, int slot)
 
     int oldActive = active(uuid);   // -1 == OFF (preserved below)
     int newActive = oldActive;
-    if (oldActive == slot)      newActive = 0;
+    // The profile in use removed: the host goes back to Global (S32, Marcello 04/12/2026). It used
+    // to pass silently to slot 0 — the first profile stored, not the first one shown.
+    if (oldActive == slot)      newActive = -1;
     else if (oldActive > slot)  newActive = oldActive - 1;
 
     QSettings s;

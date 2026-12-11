@@ -7,6 +7,7 @@
         <file>gui/ThemedSlider.qml</file>
         <file>gui/HomeScreen.qml</file>
         <file>gui/HostStage.qml</file>
+        <file>gui/DockBadge.qml</file>
         <file>gui/StatusCluster.qml</file>
         <file>gui/DitheredGradient.qml</file>
         <file>gui/StageBackgroundDialog.qml</file>
@@ -21,7 +22,9 @@
         <file>gui/CoverAmbient.qml</file>
         <file>gui/HeroCover.qml</file>
         <file>gui/CurtainHorizon.qml</file>
-        <file>gui/GameFacts.qml</file>
+        <file>gui/CurtainBackdrop.qml</file>
+        <file>gui/PinBackdrop.qml</file>
+        <file>gui/CurtainPreview.qml</file>
         <file>gui/HoverState.qml</file>
         <file>gui/UnlockPad.qml</file>
         <file>gui/WakeDialog.qml</file>
@@ -29,11 +32,13 @@
         <file>gui/UpdatePromptDialog.qml</file>
         <file>gui/SettingsResetDialog.qml</file>
         <file>gui/QuitSegue.qml</file>
-        <file>gui/NavigableItemDelegate.qml</file>
         <file>gui/CliQuitStreamSegue.qml</file>
         <file>gui/CliStartStreamSegue.qml</file>
         <file>gui/ErrorMessageDialog.qml</file>
         <file>gui/NavigableMessageDialog.qml</file>
+        <file>gui/HostDetailsDialog.qml</file>
+        <file>gui/FocusGlow.qml</file>
+        <file>gui/EdgeFade.qml</file>
         <file>gui/NavigableDialog.qml</file>
         <file>gui/CliPair.qml</file>
         <file>gui/SegmentedSelector.qml</file>
@@ -59,15 +64,23 @@
         <file>gui/HostOptionsDialog.qml</file>
         <file>gui/ProfileListPopup.qml</file>
         <file>gui/PyroWaveTestDialog.qml</file>
-        <file>gui/AppSettingsDialog.qml</file>
-        <file>gui/HostProfilesDialog.qml</file>
-        <file>gui/OverrideSheet.qml</file>
-        <file>gui/ValueBadge.qml</file>
+        <file>gui/GamePage.qml</file>
+        <file>gui/ProfilesPage.qml</file>
+        <file>gui/OverrideLogic.qml</file>
         <file>gui/ProfileNameDialog.qml</file>
         <file>gui/AccentPaletteDialog.qml</file>
         <file>gui/NewBadge.qml</file>
         <file>gui/PadScroll.qml</file>
-        <file>gui/Plate.qml</file>
+        <file>gui/GlassFill.qml</file>
+        <file>gui/GlassPanel.qml</file>
+        <file>gui/ReliefFill.qml</file>
+        <file>gui/NebbiaBackground.qml</file>
+        <file>gui/StageText.qml</file>
+        <file>gui/HomeBackdrop.qml</file>
+        <file>gui/GameBackdrop.qml</file>
+        <file>gui/LastraBackground.qml</file>
+        <file>gui/LastraScrim.qml</file>
+        <file>gui/SettingsCardGlass.qml</file>
         <file>gui/PopEnter.qml</file>
         <file>gui/PopExit.qml</file>
         <file>gui/PressBounce.qml</file>
@@ -76,6 +89,7 @@
         <file>gui/PillButton.qml</file>
         <file>gui/CustomResolutionDialog.qml</file>
         <file>gui/CustomFrameRateDialog.qml</file>
+        <file>gui/NumberPad.qml</file>
         <file>gui/PadGlyph.qml</file>
         <file>gui/ActionHint.qml</file>
         <file>gui/ProfileShoulder.qml</file>

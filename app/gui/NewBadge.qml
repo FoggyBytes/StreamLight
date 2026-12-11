@@ -40,7 +40,7 @@ Rectangle {
         text: qsTr("NEW")
         color: badge.onPicture ? Theme.accent : Theme.inkText
         font.family: Theme.family
-        font.pixelSize: badge._px(10)
+        font.pixelSize: badge._px(10 * Theme.fontScale)
         font.bold: true
         font.letterSpacing: badge._u * 1.2
     }
@@ -64,7 +64,7 @@ Rectangle {
         id: sweep
         target: shine; property: "x"
         from: -shine.width; to: badge.width
-        duration: 700; easing.type: Easing.InOutQuad
+        duration: 700; easing.type: Easing.InOutSine
     }
     property bool _shone: false
     onVisibleChanged: _maybeShine()

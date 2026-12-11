@@ -78,7 +78,8 @@ FocusScope {
     // next launch, never this one.
     property bool _splashOnLaunch: false
 
-    // 0 = Home, 1 = Apps, 2 = Settings, 3 = the host section (8.0.0)
+    // 0 = Home, 1 = Apps, 2 = Settings, 3 = the host section (8.0.0), 4 = a game's page and
+    // 5 = a host's profiles (9.0.0)
     property int currentPage: 0
     property double _settingsAskedAt: 0
 
@@ -88,6 +89,41 @@ FocusScope {
     property var    _hsModel: null
     property string _hsName:  ""
     readonly property int _hsIdx: _rowOf(_hsModel, _hsUuid)
+
+    // 9.0.0 (plan phase 6): a game's page, from the host page (View / G). The game by its app id.
+    property var    _gameModel: null
+    property int    _gameAppId: -1
+    property string _gameName: ""
+    property string _gameCover: ""
+    property string _gameProfile: ""
+    property string _gameStore: ""
+    function openGamePage(model, appId, name, cover, profileName, store) {
+        _gameStore   = store || ""
+        _gameModel   = model
+        _gameAppId   = appId
+        _gameName    = name || ""
+        _gameCover   = cover || ""
+        _gameProfile = profileName || ""
+        currentPage  = 4
+        if (gameLoader.item) gameLoader.item.opened()
+    }
+
+    // 9.0.0 (plan phase 6): a host's profiles, from Home's Profiles. The host by uuid.
+    property var    _profModel: null
+    property string _profUuid: ""
+    property string _profName: ""
+    function openProfilesPage(computerModel, uuid, hostName) {
+        _profModel = computerModel
+        _profUuid  = uuid
+        _profName  = hostName || ""
+        currentPage = 5
+        if (profilesLoader.item) {
+            profilesLoader.item.computerModel = _profModel
+            profilesLoader.item.hostUuid = _profUuid
+            profilesLoader.item.hostName = _profName
+            profilesLoader.item.opened()
+        }
+    }
 
     function openHostSection(uuid, computerModel, hostName) {
         _hsUuid  = uuid
@@ -104,7 +140,6 @@ FocusScope {
     property var    _appsModel:   null
     property bool   _appsShowAll: false
     property string _appsHostName:    ""
-    property string _appsHostAddress: ""
     property string _appsHostGpu:     ""
     property bool   _appsIsTailscaleClone: false
 
@@ -124,12 +159,6 @@ FocusScope {
     // walks straight into the host. The card on Home says it too, from its own state.
     readonly property bool   _linkRestoreActive: homeLoader.item ? homeLoader.item.linkRestoreVisible : false
     readonly property bool   _linkRestoreDone:   homeLoader.item ? homeLoader.item.linkRestoreDone   : false
-
-    // For the host page's own header: the host currently selected on Home is the one being
-    // browsed, so its record already carries what the header needs.
-    readonly property bool _hostLinkChanging:
-        (homeLoader.item && homeLoader.item.currentHost
-         && homeLoader.item.currentHost.linkChanging === true) || false
 
     // Called from the Apps screen after any end of a stream, to remember that this host may
     // have a link to put back. Nothing happens now: the host holds the speed, and the question
@@ -224,6 +253,21 @@ FocusScope {
             currentPage = 0
             return true
         }
+        if (currentPage === 5) {
+            var pp = profilesLoader.item
+            if (pp && pp.backOut && pp.backOut()) return true
+            currentPage = 0
+            return true
+        }
+        if (currentPage === 4) {
+            // The page's own menu first, then back to the host page, which re-reads what the
+            // page may have changed (the order under Last launched, after Reset stats).
+            var gp = gameLoader.item
+            if (gp && gp.backOut && gp.backOut()) return true
+            currentPage = 1
+            if (appsLoader.item && appsLoader.item.gamePageClosed) appsLoader.item.gamePageClosed()
+            return true
+        }
         if (currentPage === 1) {
             // The host page undoes its own layers first: the on-screen keyboard, then the
             // search. One place for Escape, pad B and the clickable B prompt alike.
@@ -289,7 +333,7 @@ FocusScope {
         return model.indexOfUuid(uuid)
     }
 
-    function showApps(computerIndex, computerModel, showAll, hostName, hostAddress, hostGpu, isTailscaleClone) {
+    function showApps(computerIndex, computerModel, showAll, hostName, hostGpu, isTailscaleClone) {
         // A host at its lock screen has no page to open (7.0.0, #35): its card offers Unlock.
         // Here rather than at each caller, because seven paths lead here — the end of a stream
         // among them — and every one of them lands on Home instead.
@@ -303,7 +347,6 @@ FocusScope {
         _appsModel            = computerModel
         _appsShowAll          = showAll || false
         _appsHostName         = hostName    || ""
-        _appsHostAddress      = hostAddress || ""
         _appsHostGpu          = hostGpu     || ""
         _appsIsTailscaleClone = isTailscaleClone === true
         currentPage           = 1
@@ -391,6 +434,9 @@ FocusScope {
      */
     readonly property bool _scrollHint: SdlGamepadKeyNavigation.scrollAvailable && InputHints.padActive
     property var _barOwner: null
+    // How tall the status bar is: a panel that rises from the bottom (the on-screen keyboard)
+    // stops above it, so its prompts stay readable (S9, Marcello 01/12/2026).
+    readonly property int statusBarHeight: statusBar.height
     function takeOverBar(owner) {
         _barOwner = owner
         barTakeover.open()
@@ -434,31 +480,6 @@ FocusScope {
         case "change":
             SdlGamepadKeyNavigation.simulateKey(Qt.Key_Space)
             break
-        case "move":
-            if (appsLoader.item && appsLoader.item.moveFocused) appsLoader.item.moveFocused()
-            break
-        case "pin":
-            if (appsLoader.item && appsLoader.item.togglePinFocused) appsLoader.item.togglePinFocused()
-            break
-        case "libraryLayout":
-            if (appsLoader.item) appsLoader.item.toggleLibraryLayout()
-            break
-        case "launchApp":
-            if (appsLoader.item) appsLoader.item.resumeFocusedApp()
-            break
-        case "customizeApp":
-            if (appsLoader.item) appsLoader.item.openCustomizeForFocused()
-            break
-        case "stopApp":
-            if (appsLoader.item) appsLoader.item.stopFocusedApp()
-            break
-        // The library search: open its on-screen keyboard, or go to the results.
-        case "oskOpen":
-            if (appsLoader.item) appsLoader.item.openKeyboard()
-            break
-        case "oskDone":
-            if (appsLoader.item) appsLoader.item.showResults()
-            break
         case "prevTab":
             SdlGamepadKeyNavigation.simulateKey(Qt.Key_PageUp)
             break
@@ -474,6 +495,13 @@ FocusScope {
             // "section:<action>": a prompt the StreamTweak section lent the bar (its Sessions tab).
             if (kind.indexOf("section:") === 0 && hostSectionLoader.item && hostSectionLoader.item.barAction)
                 hostSectionLoader.item.barAction(kind.substring(8))
+            // "apps:<action>": the host page's own prompts (9.0.0, AppsScreen.barHints).
+            else if (kind.indexOf("apps:") === 0 && appsLoader.item && appsLoader.item.barAction)
+                appsLoader.item.barAction(kind.substring(5))
+            else if (kind.indexOf("game:") === 0 && gameLoader.item && gameLoader.item.barAction)
+                gameLoader.item.barAction(kind.substring(5))
+            else if (kind.indexOf("profiles:") === 0 && profilesLoader.item && profilesLoader.item.barAction)
+                profilesLoader.item.barAction(kind.substring(9))
             break
         }
     }
@@ -496,22 +524,17 @@ FocusScope {
     property real _t: 1
     // Settings and the host section both slide in from the right (8.0.0: the section is a page
     // of settings for the host, and it is entered and left like one).
-    function _isPush(n) { return n === 2 || n === 3 }
+    function _isPush(n) { return n === 2 || n === 3 || n === 4 || n === 5 }
 
-    // Settings and the StreamTweak section draw their text a size smaller, in one proportion
-    // (21/10/2026). Held through the page's own slide, so it does not change size on the way out.
-    Binding {
-        target: Theme
-        property: "textScale"
-        value: (appShell._isPush(appShell.currentPage) || appShell._isPush(appShell._outgoing)) ? 0.88 : 1.0
-    }
+    // (Settings and the StreamTweak section drew their text a size smaller — Theme.textScale 0.88 —
+    // until the grammar: one set of sizes everywhere, G5 D3 of docs/grammatica-ui.md.)
     readonly property bool _push: _isPush(currentPage) || _isPush(_outgoing)
     NumberAnimation {
         id: pageAnim
         target: appShell; property: "_t"
         from: 0; to: 1
         // Quicker since 09/10/2026 (was 380 / 340): moving around should not wait on the motion.
-        duration: appShell._push ? 260 : 240
+        duration: Theme.motionBase
         easing.type: Easing.OutCubic
         onFinished: appShell._outgoing = -1
     }
@@ -527,6 +550,20 @@ FocusScope {
         if (n === currentPage) return _isPush(n) ? (1 - _t) * w : -(1 - _t) * 0.3 * w
         if (n === _outgoing)   return _isPush(n) ? _t * w : -_t * 0.3 * w
         return 0
+    }
+    // The strip at the top glides between its place on Home and the host page's ring while the two
+    // pages change (03/12/2026, Marcello): each page gives the centre it rests at, and asks here
+    // where its strip stands now. Only between Home (0) and the host page (1).
+    readonly property real _homeStripCx: homeLoader.item && homeLoader.item.stripRestCx !== undefined ? homeLoader.item.stripRestCx : -1
+    readonly property real _ringCx: appsLoader.item && appsLoader.item.ringRestCx !== undefined ? appsLoader.item.ringRestCx : -1
+    function stripCx(page, ownCx) {
+        if (_outgoing < 0 || _push) return ownCx
+        var otherPage = page === 0 ? 1 : 0
+        var other = page === 0 ? _ringCx : _homeStripCx
+        if (other < 0) return ownCx
+        if (page === currentPage && _outgoing === otherPage) return other + (ownCx - other) * _t
+        if (page === _outgoing && currentPage === otherPage) return ownCx + (other - ownCx) * _t
+        return ownCx
     }
     function _pageScale(n) {
         if (_outgoing < 0 || _push) return 1
@@ -549,6 +586,8 @@ FocusScope {
         else if (currentPage === 1 && appsLoader.item)     appsLoader.item.forceActiveFocus()
         else if (currentPage === 2 && settingsLoader.item) settingsLoader.item.forceActiveFocus()
         else if (currentPage === 3 && hostSectionLoader.item) hostSectionLoader.item.forceActiveFocus()
+        else if (currentPage === 4 && gameLoader.item)     gameLoader.item.forceActiveFocus()
+        else if (currentPage === 5 && profilesLoader.item) profilesLoader.item.forceActiveFocus()
 
         // Back on the host list: drop any "force Tailscale" session pin, and ask the host for
         // its last session again — the most likely reason we are landing here is that one just
@@ -580,15 +619,88 @@ FocusScope {
     AmbientBackground {
         id: ambientBackground
         z: -1
-        // Waves on Home, Settings (6.1.0) and, since 7.0.0, the host page — unless the user chose
-        // its 6.5.1 background, the focused game's cover (13/10/2026), and it is drawing.
-        waves: currentPage === 0 || currentPage === 2 || currentPage === 3
-               || (currentPage === 1 && !appShell._appsCover)
-        // The waves run twice as fast while a host is streaming (6.0.0).
-        streaming: homeLoader.item ? homeLoader.item.anyStreaming : false
-        // The waves rise from the bottom only as the first act of the opening animation, on its
-        // clock. With it off (splash never running) this is 1: Home opens on waves in place.
-        rise: startupSplash.rise
+        // The floor under every page, without waves: Home, Settings, the section, the profiles
+        // and the opening stand on homeBackdrop (the same floor with the waves of 8.8.4), the host
+        // page and the game page on the game's wallpaper.
+        waves: false
+    }
+
+    /*
+     * 9.0.0 (plan phase 1; «A · Quadro» since 25/11/2026): Home's background — the theme's ground,
+     * and on it the tile with the selected host's picture or Nebbia — under the page, the clock
+     * and the status bar. It fades with Home. `_onStage`: the chrome (status bar, clock, caption
+     * buttons) draws light with a shadow.
+     */
+    readonly property var _homeHost: homeLoader.item ? homeLoader.item.currentHost : null
+    // ⚠️ Not Home any more («A · Quadro»): its chrome stands on the theme's ground, outside the
+    // tile, and follows the theme like Settings'. Nor a host's profiles, on Settings' floor since
+    // 25/11/2026. The host page and a game's page stand on the game's wallpaper — light chrome.
+    // The game's page stands on the theme's floor since S26 (03/12/2026), as Settings.
+    readonly property bool _onStage: currentPage === 1
+
+    /*
+     * 25/11/2026: the floor and the waves of 8.8.4 under Home, Settings, the StreamTweak section, a
+     * host's profiles and the opening animation — one item, so one set of waves on one clock
+     * across them; the tile (the host's picture, Continue, the dock) only on Home. The waves rise
+     * with the opening, as in 8.8.4, and the tile appears with Home.
+     */
+    readonly property bool _onFloorPage: currentPage === 0 || currentPage === 2 || currentPage === 3 || currentPage === 4 || currentPage === 5
+    readonly property bool _fromFloorPage: _outgoing === 0 || _outgoing === 2 || _outgoing === 3 || _outgoing === 4 || _outgoing === 5
+    HomeBackdrop {
+        id: homeBackdrop
+        anchors.fill: parent
+        z: -1
+        visible: appShell._onFloorPage || appShell._fromFloorPage || startupSplash.running
+        // Fades only towards the pages on the game's wallpaper, which come in over it.
+        opacity: appShell._onFloorPage || startupSplash.running ? 1
+                 : (appShell._fromFloorPage ? appShell._pageOpacity(appShell._outgoing) : 0)
+        waveRise: startupSplash.rise
+        tileOpacity: (currentPage === 0 ? 1 : appShell._outgoing === 0 ? appShell._pageOpacity(0) : 0)
+                     * startupSplash.homeOpacity
+        // Home C (26/11/2026, plan §10.6): with a game to continue, its wallpaper; otherwise the
+        // host's own picture (Options → Background), as before. ⚠️ Supersedes «wallpaper not on
+        // Home» of 22/11.
+        // ⚠️ 08/12/2026 (Marcello): the tile no longer changes with the focus. Options → Background
+        // holds one of three: the colour (""), a picture from this PC, or "@game" — the wallpaper of
+        // the game Play again would start, the colour while there is none.
+        readonly property string _stage: appShell._homeHost && appShell._homeHost.stageImage
+                                         ? appShell._homeHost.stageImage : ""
+        picture: !homeLoader.item || homeLoader.item.addTabSelected ? ""
+                 : _stage === "@game" ? homeLoader.item.continueHero
+                 : _stage
+        dim: (appShell._homeHost && appShell._homeHost.homeDim !== undefined
+              ? appShell._homeHost.homeDim : 30) / 100
+        // «A · Quadro» (25/11/2026): the tile is where HomeScreen's stage is (contentArea starts
+        // under the title strip); "Add a host" has none.
+        readonly property var _home: homeLoader.item
+        tileRect: _home && _home.stageRect !== undefined
+                  ? Qt.rect(_home.stageRect.x, _home.stageRect.y + appShell.titleInset,
+                            _home.stageRect.width, _home.stageRect.height)
+                  : Qt.rect(0, 0, width, height)
+        tileRadius: _home && _home.stageRadius !== undefined ? _home.stageRadius : 0
+        tileShown: !!_home && !_home.addTabSelected
+    }
+
+    /*
+     * 9.0.0 (plan phase 5, «Mensola»): the host page's background — the focused game's
+     * wallpaper, its blurred cover, the host's picture, Nebbia (GameBackdrop) — at full screen,
+     * under the title strip and the status bar like Home's. The page says what to show.
+     */
+    GameBackdrop {
+        id: appsBackdrop
+        anchors.fill: parent
+        z: -1
+        // Also under a game's page (page 4), which is that game's: it simply stays.
+        readonly property bool _here: currentPage === 1
+        readonly property bool _leaving: appShell._outgoing === 1
+        visible: _here || _leaving
+        opacity: _here && _leaving ? 1 : _here ? appShell._pageOpacity(currentPage)
+                                              : appShell._pageOpacity(appShell._outgoing)
+        game: appsLoader.item ? appsLoader.item.backdropGame : ""
+        cover: appsLoader.item ? appsLoader.item.backdropCover : ""
+        hostPicture: appsLoader.item ? appsLoader.item.backdropHostPicture : ""
+        veil: appsLoader.item && appsLoader.item.gridLayout ? 0.45 : 0.15
+        leftShade: !(appsLoader.item && appsLoader.item.gridLayout)
     }
 
     FocusScope {
@@ -626,7 +738,8 @@ FocusScope {
         Loader {
             id: appsLoader
             anchors.fill: parent
-            active: currentPage === 1 || appShell._outgoing === 1
+            // Kept alive under a game's page (page 4): it comes back where it was.
+            active: currentPage === 1 || currentPage === 4 || appShell._outgoing === 1
             visible: currentPage === 1 || appShell._outgoing === 1
             focus: currentPage === 1
             opacity: appShell._pageOpacity(1)
@@ -643,7 +756,6 @@ FocusScope {
                 item.showHiddenGames   = appShell._appsShowAll
                 item.appShell          = appShell
                 item.hostName          = appShell._appsHostName
-                item.hostAddress       = appShell._appsHostAddress
                 item.hostGpu           = appShell._appsHostGpu
                 item.isTailscaleClone  = appShell._appsIsTailscaleClone
                 item.forceActiveFocus()
@@ -672,6 +784,48 @@ FocusScope {
                     console.info("[ui] Settings built in " + (Date.now() - appShell._settingsAskedAt) + " ms")
                     appShell._settingsAskedAt = 0
                 }
+            }
+        }
+
+        // 9.0.0 (plan phase 6): a game's page.
+        Loader {
+            id: gameLoader
+            anchors.fill: parent
+            active: currentPage === 4 || appShell._outgoing === 4
+            visible: currentPage === 4 || appShell._outgoing === 4
+            focus: currentPage === 4
+            opacity: appShell._pageOpacity(4)
+            transform: Translate { x: appShell._pageShift(4) }
+            source: "qrc:/gui/GamePage.qml"
+            onLoaded: {
+                item.appShell          = appShell
+                item.hostName          = appShell._appsHostName
+                item.appModel          = appShell._gameModel
+                item.appId             = appShell._gameAppId
+                item.appName           = appShell._gameName
+                item.cover             = appShell._gameCover
+                item.activeProfileName = appShell._gameProfile
+                item.store             = appShell._gameStore
+                item.opened()
+            }
+        }
+
+        // 9.0.0 (plan phase 6): a host's profiles.
+        Loader {
+            id: profilesLoader
+            anchors.fill: parent
+            active: currentPage === 5 || appShell._outgoing === 5
+            visible: currentPage === 5 || appShell._outgoing === 5
+            focus: currentPage === 5
+            opacity: appShell._pageOpacity(5)
+            transform: Translate { x: appShell._pageShift(5) }
+            source: "qrc:/gui/ProfilesPage.qml"
+            onLoaded: {
+                item.appShell      = appShell
+                item.computerModel = appShell._profModel
+                item.hostUuid      = appShell._profUuid
+                item.hostName      = appShell._profName
+                item.opened()
             }
         }
 
@@ -723,7 +877,11 @@ FocusScope {
      * Declared after contentArea so it draws over the pages; popups have their own overlay
      * layer above both.
      */
+    // Where the clock cluster starts, in the window (03/12/2026): the strips at the top of Home and the
+    // host page centre themselves between what is on their left and this.
+    readonly property real statusClusterLeft: statusCluster.x + statusCluster.width * (1 - statusCluster.scale)
     StatusCluster {
+        id: statusCluster
         anchors.top: parent.top
         anchors.topMargin: appShell.titleInset + Math.round(22 * Theme.uiScale)
         anchors.right: parent.right
@@ -731,6 +889,7 @@ FocusScope {
         transformOrigin: Item.TopRight
         scale: Theme.uiScale
         opacity: startupSplash.homeOpacity
+        onStage: appShell._onStage
     }
 
     // One prompt of the status bar: the button and what it does. Shared by the bar's own row
@@ -753,18 +912,22 @@ FocusScope {
             // and PadGlyph now share, so a prompt here and a combo in Settings are
             // the same button at the same size.
             ActionHint {
+                // A prompt with words only (the host page's ◀ ▶ while moving an entry).
+                visible: hint.model.btn !== "" || hint.model.key !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 buttonKey: hint.model.btn
                 keyLabel:  hint.model.key
                 size: Math.round(26 * Theme.uiScale)
+                onDark: appShell._onStage
             }
 
-            Text {
+            // 9.0.0: on Home's background, light with a shadow in both themes (§9.6 rule 6).
+            StageText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hint.model.act
-                color: Theme.text
-                font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale)
-                font.family: Theme.family
+                shadow: appShell._onStage
+                color: appShell._onStage ? Theme.stageText : Theme.text
+                font.pixelSize: Theme.pxBody
             }
         }
 
@@ -785,10 +948,9 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.round(44 * Theme.uiScale)
-        // Transparent, so the floor runs behind it unbroken — except under the host page's cover
-        // background (Host page background = Game cover), which ends in its own colour: the bar
-        // takes it, or there is a step across the foot of the screen (6.5.1's statusBarFloor).
-        color: appShell._appsCover ? appsLoader.item.coverFoot : "transparent"
+        // Transparent, so the floor runs behind it unbroken (9.0.0: every page's background,
+        // the host page's wallpaper included, ends under it in a veil of its own).
+        color: "transparent"
         opacity: startupSplash.homeOpacity
         enabled: !startupSplash.blocking
 
@@ -831,15 +993,17 @@ FocusScope {
         // 8.7.1 (#53): Start / W opens the profile list, only on a host that has profiles. Here
         // and not beside the badge: Start belongs to no single control. Since 8.8.0 it is the
         // list's only pad key (holding LT/RT was dropped), and the list exists only on Home.
+        // S1 (01/12/2026), the grammar's Home: A with its verb, X Power, Y Settings, B Exit (G1). LB/RB and
+        // LT/RT are printed at the ends of their strip and chip; the host's details are in Options (S2).
         readonly property var _hintsHome: {
-            var h = [
-                { btn: "X",  key: "P",   act: qsTr("Power"),    kind: "shutdownHost" },
-                { btn: "Y",  key: "S",   act: qsTr("Settings"), kind: "settings" },
-                { btn: "RS", key: "T",   act: Theme.light ? qsTr("Dark theme") : qsTr("Light theme"), kind: "theme" },
-                { btn: "B",  key: "Esc", act: qsTr("Exit"),     kind: "back" }
-            ]
-            if (homeLoader.item && homeLoader.item.focusedHasProfiles === true)
-                h.splice(2, 0, { btn: "START", key: "W", act: qsTr("Profile list"), kind: "profileList" })
+            var h = []
+            var verb = homeLoader.item && homeLoader.item.focusedVerb ? homeLoader.item.focusedVerb : ""
+            if (verb.length > 0)
+                h.push({ btn: "A", key: "Enter", act: verb, kind: "openCard" })
+            var onHost = homeLoader.item && !homeLoader.item.addTabSelected
+            if (onHost) h.push({ btn: "X", key: "X", act: qsTr("Power"), kind: "shutdownHost" })
+            h.push({ btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" })
+            h.push({ btn: "B", key: "Esc", act: qsTr("Exit"), kind: "back" })
             return h
         }
         // List mode draws A, X and Select on the spotlight buttons. Grid mode puts those
@@ -860,75 +1024,39 @@ FocusScope {
         // names its own buttons under its keys, and has them all. Searching without it, B closes
         // the search rather than leaving for the hosts, and the bar says so. In the field with
         // the pad, A opens the keyboard and Start goes to the results.
-        readonly property var _hintsApps: {
-            var page = appsLoader.item
-            if (page && page.searchKeyboardOpen) return []
-            // Typing in the field: letters type, so only what the field itself does. Settings
-            // keeps the pad's Y, but has no key (S would type an s), so a keyboard user gets no
-            // prompt for it rather than a lone Y glyph among key caps.
-            if (page && page.searchTyping) {
-                var typing = InputHints.padActive
-                    ? [ { btn: "A",     key: "Enter", act: qsTr("Keyboard"), kind: "oskOpen" },
-                        { btn: "START", key: "",      act: qsTr("Results"),  kind: "oskDone" },
-                        { btn: "Y",     key: "",      act: qsTr("Settings"), kind: "settings" } ]
-                    : [ { btn: "A",     key: "Enter", act: qsTr("Results"),  kind: "oskDone" } ]
-                return typing.concat([
-                    { btn: "B", key: "Esc",
-                      act: page.searchHasText ? qsTr("Clear") : qsTr("Close search"), kind: "back" }
-                ])
-            }
-            var h = [
-                { btn: "Y",  key: "S",    act: qsTr("Settings"), kind: "settings" },
-                { btn: "B",  key: "Esc",
-                  act: page && page.searching ? qsTr("Close search") : qsTr("Hosts"), kind: "back" }
-            ]
-            if (page) {
-                h.push({ btn: "LS", key: "V", act: page.layoutActionLabel, kind: "libraryLayout" })
-                // Grid mode has no spotlight buttons, so expose their actions here.
-                if (page.gridLayout && page.focusedAppName.length > 0) {
-                    h.unshift({ btn: "A", key: "Enter", act: page.focusedVerb, kind: "launchApp" })
-                    h.push({ btn: "SELECT", key: "G", act: qsTr("Per-game settings"), kind: "customizeApp" })
-                    if (page.focusedAppIsRunning)
-                        h.push({ btn: "X", key: "X", act: qsTr("Stop"), kind: "stopApp" })
-                }
-            }
-            if (page && page.focusedPinnable === true)
-                h.push({ btn: "START", key: "P",
-                         act: page.focusedPinned === true ? qsTr("Unpin") : qsTr("Pin"),
-                         kind: "pin" })
-            // 6.1.0: the tabs moved to LB/RB, drawn at the ends of the tab strip, so the bar
-            // no longer carries them. It carries the right stick instead, on GAMES and APPS:
-            // it moves the selected entry to the other one, and the word says which way.
-            if (page && page.focusedMoveLabel)
-                h.push({ btn: "RS", key: "M", act: page.focusedMoveLabel, kind: "move" })
-            return h
-        }
+        // 9.0.0 (plan phase 5): the host page lends its own prompts — they change with the view
+        // (Shelf / Grid), the search, a move in progress (AppsScreen.barHints). Their kinds go
+        // back to it as "apps:<action>".
+        readonly property var _hintsApps: appsLoader.item && appsLoader.item.barHints
+                                          ? appsLoader.item.barHints : []
         // Settings prompts add "X · Default" when the bitrate differs from recommended.
         readonly property bool _showDefaultHint:
             currentPage === 2
             && settingsLoader.item
-            && settingsLoader.item.bitrateNonDefault === true
+            && settingsLoader.item.bitrateResettable === true
         property var _hintsSettings: {
+            // LB/RB as one prompt (G1 D8.3, S33): the two glyphs, one word.
             var base = [
                 { btn: "A",  key: "Enter", act: qsTr("Change"),   kind: "change" },
-                { btn: "LB", key: "PgUp",  act: qsTr("Prev tab"), kind: "prevTab" },
-                { btn: "RB", key: "PgDn",  act: qsTr("Next tab"), kind: "nextTab" },
+                { btn: "LB", key: "PgUp",  act: "",               kind: "prevTab" },
+                { btn: "RB", key: "PgDn",  act: qsTr("Tab"),      kind: "nextTab" },
                 { btn: "B",  key: "Esc",   act: qsTr("Back"),     kind: "back" }
             ]
             if (statusBar._showDefaultHint) {
-                base.splice(1, 0, { btn: "X", key: "D", act: qsTr("Default"), kind: "defaultBitrate" })
+                base.splice(1, 0, { btn: "X", key: "X", act: qsTr("Default"), kind: "defaultBitrate" })
             }
             return base
         }
 
         // 8.0.0: the host section — the tabs on the shoulders like Settings, B back to the hosts.
         // Y opens Settings from here too, and B in Settings comes back here — so it is said.
+        // S45: only the fallback before the page has loaded — the page prints A itself, and only
+        // with the focus on one of its controls (HostSectionScreen._tabHints).
         readonly property var _hintsHostSection: [
-            { btn: "A",  key: "Enter", act: qsTr("Change"),   kind: "change" },
-            { btn: "LB", key: "PgUp",  act: qsTr("Prev tab"), kind: "prevTab" },
-            { btn: "RB", key: "PgDn",  act: qsTr("Next tab"), kind: "nextTab" },
-            { btn: "Y",  key: "S",     act: qsTr("Settings"), kind: "settings" },
-            { btn: "B",  key: "Esc",   act: qsTr("Hosts"),    kind: "back" }
+            { btn: "LB", key: "PgUp",  act: "",               kind: "prevTab" },
+            { btn: "RB", key: "PgDn",  act: qsTr("Tab"),      kind: "nextTab" },
+            { btn: "Y",  key: "Y",     act: qsTr("Settings"), kind: "settings" },
+            { btn: "B",  key: "Esc",   act: qsTr("Back"),    kind: "back" }
         ]
 
         property var _hints:
@@ -938,19 +1066,55 @@ FocusScope {
             // The section's Sessions tab lends its own (they change with where the pad is in it).
             : currentPage === 3 ? (hostSectionLoader.item && hostSectionLoader.item.barHints
                                    ? hostSectionLoader.item.barHints : _hintsHostSection)
+            : currentPage === 4 ? (gameLoader.item && gameLoader.item.barHints ? gameLoader.item.barHints : [])
+            : currentPage === 5 ? (profilesLoader.item && profilesLoader.item.barHints ? profilesLoader.item.barHints : [])
             : []
+
+        /*
+         * G1 D8 of docs/grammatica-ui.md: the prompts in one fixed order — A · X · Y · View · Start ·
+         * RS · LS · LB/RB · LT/RT — B always last, at most six. Applied here, so every page and
+         * every panel that lends its prompts gets it without being rewritten. Prompts without a
+         * button keep their place among the rest; a seventh one is dropped, never B.
+         */
+        function _grammarOrder(list) {
+            if (!list || list.length === 0) return []
+            var rank = { "A": 0, "X": 1, "Y": 2, "SELECT": 3, "VIEW": 3, "START": 4, "RS": 5, "LS": 6,
+                         "LB": 7, "RB": 7, "LBRB": 7, "LT": 8, "RT": 8, "LTRT": 8 }
+            var items = []
+            var back = null
+            for (var i = 0; i < list.length; i++) {
+                var b = list[i].btn ? String(list[i].btn).toUpperCase() : ""
+                if (b === "B") { back = list[i]; continue }
+                items.push({ h: list[i], r: rank[b] !== undefined ? rank[b] : 9, i: i })
+            }
+            items.sort(function(p, q) { return p.r !== q.r ? p.r - q.r : p.i - q.i })
+            // A pair (LB/RB, LT/RT) is one prompt (G1 D8.3) and takes one place: counted by place, not
+            // by item, or RB — the half that carries the word — was the seventh and dropped (08/12/2026).
+            var out = []
+            var room = back ? 5 : 6
+            var used = 0, lastRank = -1
+            for (var j = 0; j < items.length; j++) {
+                var paired = (items[j].r === 7 || items[j].r === 8) && items[j].r === lastRank
+                if (!paired) { if (used >= room) break; used++ }
+                out.push(items[j].h)
+                lastRank = items[j].r
+            }
+            if (back) out.push(back)
+            return out
+        }
+        readonly property var _ordered: _grammarOrder(_hints)
 
         Row {
             id: hintRow
             anchors.left: parent.left
-            anchors.leftMargin: Math.round(20 * Theme.uiScale)
+            anchors.leftMargin: Math.round(48 * Theme.k)        // the page margin (G6 D2)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Math.round(20 * Theme.uiScale)
+            spacing: Math.round(32 * Theme.k)
             // Handed to the panel that took the bar over, which draws its own in this place.
             visible: !appShell._barOwner
 
             Repeater {
-                model: statusBar._hints
+                model: statusBar._ordered
                 delegate: StatusHint {
                     model: modelData
                     onTriggered: function(kind) { appShell.triggerStatusBarAction(kind) }
@@ -1005,7 +1169,8 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         source: statusBar._iconSelect
                         width: Math.round(40 * Theme.uiScale); height: Math.round(24 * Theme.uiScale)
-                        sourceSize.width: 80; sourceSize.height: 48
+                        // Three times the drawn size, as PadGlyph: sharp on a 4K screen (25/11/2026).
+                        sourceSize.width: width * 3; sourceSize.height: height * 3
                         fillMode: Image.PreserveAspectFit; smooth: true
                     }
                     Column {
@@ -1017,7 +1182,7 @@ FocusScope {
                             text: qsTr("Update")
                                   + (appShell._updateHost.length ? " · " + appShell._updateHost : "")
                                   + "   " + appShell._updatePhaseLabel(appShell._updatePhase)
-                            color: Theme.text; font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale); font.family: Theme.family
+                            color: Theme.text; font.pixelSize: Theme.pxSmall; font.family: Theme.family
                         }
                         // (A mini progress bar and a percentage used to sit here. The figure
                         //  behind them only moves between files and stands still through the
@@ -1033,14 +1198,15 @@ FocusScope {
                 }
             }
 
-            Text {
+            // The version stays in the bar, quieter (G6 D6, 28/11/2026): a caption in text3 at 60 %.
+            StageText {
                 id: versionLabel
                 anchors.verticalCenter: parent.verticalCenter
-                text: "v" + appShell._version
-                color: Theme.text2
-                font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontSmall * Theme.uiScale)
-                font.letterSpacing: 1
+                text: appShell._version
+                shadow: appShell._onStage
+                color: appShell._onStage ? Theme.stageText2 : Theme.text3
+                opacity: 0.6
+                font.pixelSize: Theme.pxCaption
             }
         }
     }
@@ -1107,7 +1273,7 @@ FocusScope {
                 spacing: Math.round(20 * Theme.uiScale)
 
                 Repeater {
-                    model: appShell._barOwner ? appShell._barOwner.barHints : []
+                    model: appShell._barOwner ? statusBar._grammarOrder(appShell._barOwner.barHints) : []
                     delegate: StatusHint {
                         model: modelData
                         onTriggered: function(kind) {
@@ -1154,10 +1320,6 @@ FocusScope {
         }
     }
 
-    // The host page is standing on its cover (Settings → Interface → Host page background).
-    readonly property bool _appsCover: currentPage === 1 && appsLoader.item !== null
-                                       && appsLoader.item.coverDrawing === true
-
     // ── The theme toggle (7.0.0, 13/10/2026) ─────────────────────────────────────
     /*
      * Home's right stick click / T / the prompt. Under Dark or Light it sets the other mode;
@@ -1173,6 +1335,19 @@ FocusScope {
     // A short line above the status bar, in the theme toggle's notice (7.0.0): used by the
     // PyroWave Test to say where the bitrate went.
     // `ms` (7.0.2) for a message that needs longer than a theme name: how long it stays up.
+    /*
+     * Where a notice goes (S53, Marcello 09/12/2026): top centre, just under the header (the strip
+     * and the clock), over the page, with the popups' glass and its shadow — where the eye is. At
+     * the bottom it touched the foot of the host tile in Home (S51), the Steam banner covered the
+     * dock's buttons, and on the status bar's row a notice weighed no more than the prompts.
+     */
+    function _noticeX(w, h) { return Math.round((width - w) / 2) }
+    // Inside the content, 24 under where every page's content starts (G6 D3: 48 under the header):
+    // just under the header it crossed the top edge of the host tile and of Settings' first card.
+    function _noticeY(w, h) {
+        return Math.round(statusCluster.y + statusCluster.height * statusCluster.scale + 72 * Theme.k)
+    }
+
     function notice(text, ms) {
         themeNotice.show(text, ms)
     }
@@ -1211,15 +1386,14 @@ FocusScope {
     Rectangle {
         id: themeNotice
         z: 50
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: statusBar.top
-        anchors.bottomMargin: Math.round(14 * Theme.uiScale)
+        x: appShell._noticeX(width, height)
+        y: appShell._noticeY(width, height)
         width: themeNoticeText.implicitWidth + Math.round(32 * Theme.uiScale)
         height: themeNoticeText.implicitHeight + Math.round(18 * Theme.uiScale)
         radius: Math.round(8 * Theme.uiScale)
-        color: Theme.card
-        border.color: Theme.lineHigh
-        border.width: 1
+        // 25/11/2026: the popups' glass, no grey line (it was Theme.card under Theme.lineHigh).
+        color: "transparent"
+        GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius; popup: true }
         opacity: 0
         visible: opacity > 0
 
@@ -1232,7 +1406,7 @@ FocusScope {
 
         Behavior on opacity {
             enabled: !Theme.reduceAnimations
-            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic }
         }
 
         Timer {
@@ -1246,7 +1420,7 @@ FocusScope {
             anchors.centerIn: parent
             color: Theme.text
             font.family: Theme.family
-            font.pixelSize: Math.round(Theme.fontBody * Theme.uiScale)
+            font.pixelSize: Theme.pxBody
         }
     }
 
@@ -1273,19 +1447,49 @@ FocusScope {
         }
     }
 
+    // S53: where the app's notice goes (_noticeX/_noticeY), under the header — it used to drop in
+    // over the host strip.
     SteamLayoutBanner {
         id: steamLayoutBanner
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: appShell.titleInset + Math.round(72 * Theme.uiScale)
+        z: 50
+        x: appShell._noticeX(width, height)
+        y: appShell._noticeY(width, height)
     }
 
     // ── The update (8.6.0) ───────────────────────────────────────────────────────
     // Over everything, the opening animation included: from Install now until the app
     // closes and StreamLightUpdater.exe takes the screen (see UpdateScreen).
     UpdateScreen {
+        id: updateScreen
         anchors.fill: parent
         z: 1000
+    }
+    // For the capture tool only (S51): the update screen at a phase — 1 check, 2 ask, 3 closing,
+    // 4 failed, 5 cancelled, 0 off — with no update behind it; "notice" shows the after-update line.
+    function devUpdateScreen(phase) {
+        if (phase === "notice") { notice(qsTr("Updated to StreamLight %1").arg("9.0.1"), 4000); return }
+        updateScreen.devPhase = parseInt(phase) || -1
+    }
+    // For the capture tool only (S53): the global notices and dialogs with nothing behind them —
+    // "quit", "decoder", "pad" (main.qml's dialogs, closed with Esc by the script: the quit one
+    // never quits), "steam" (the Desktop Layout banner) and the command line's waiting screens
+    // "cli-pair", "cli-start", "cli-quit" (no launcher: nothing is paired, launched or quit; their
+    // Esc closes the app, so a script shows them last).
+    function devGlobal(kind) {
+        if (kind === "quit") quitConfirmationDialog.open()
+        else if (kind === "decoder") noHwDecoderDialog.open()
+        else if (kind === "pad") {
+            unmappedGamepadDialog.unmappedGamepads = "8BitDo Ultimate 2C (2DC8:310B)"
+            unmappedGamepadDialog.open()
+        }
+        else if (kind === "steam") steamLayoutBanner.show(true)
+        else if (kind.indexOf("cli-") === 0) {
+            var file = kind === "cli-pair" ? "CliPair.qml" : kind === "cli-start" ? "CliStartStreamSegue.qml"
+                                                                                   : "CliQuitStreamSegue.qml"
+            var text = kind === "cli-pair" ? "Waiting for FOGGY…"
+                     : kind === "cli-start" ? "Loading the app list…" : "Quitting the app…"
+            stackView.push(Qt.createComponent(file).createObject(stackView, { "devText": text }))
+        }
     }
 
     // Reopened by the updater: say how it went, once, after the opening animation.
@@ -1295,20 +1499,25 @@ FocusScope {
         AppUpdate.acknowledgeAfterUpdate()
     }
 
+    // For the capture tool only (S19): the startup update question with a made-up version.
+    function devUpdatePromptPreview(unused) {
+        updatePrompt.latestVersion = "9.0.1"
+        updatePrompt.open()
+    }
+
     UpdatePromptDialog {
         id: updatePrompt
         // Yes was the answer: the focus goes to Update now when the popup is gone (onClosed).
         property bool _toAbout: false
-        onAccepted: function(dontRemind) {
-            if (dontRemind) AppUpdate.skipLatestVersion()
+        appShell: appShell
+        onAccepted: {
             _toAbout = true
             appShell.openSettings()
             if (settingsLoader.item && settingsLoader.item.showAbout)
                 settingsLoader.item.showAbout()
         }
-        onDeclined: function(dontRemind) {
-            if (dontRemind) AppUpdate.skipLatestVersion()
-        }
+        // S19: «Skip this version» (was the check box); «Not now» (rejected) changes nothing.
+        onDiscarded: AppUpdate.skipLatestVersion()
         // The popup took the focus from the page under it; give it back, or the pad drives
         // nothing until something is clicked. ⚠️ After Yes too (8.6.1): Settings was opened and
         // focused while the popup was still on its way out, and Qt 6.12 hands the focus back at

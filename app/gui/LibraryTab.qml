@@ -1,4 +1,5 @@
-import QtQuick 2.15
+// Unversioned (01/12/2026): FrameAnimation is Qt 6.4, and a versioned "2.15" import cannot see it.
+import QtQuick
 import Theme 1.0
 import SdlGamepadKeyNavigation 1.0
 import "sessionfmt.js" as Fmt
@@ -29,10 +30,11 @@ FocusScope {
     property bool shown: false
     property bool available: true
     property string hostName: ""
+    // The status bar for the popup (S44): lent to it while it is open.
+    property var appShell: null
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
 
     // ── What the host answered ───────────────────────────────────────────────────────
     property var lib: ({})
@@ -46,6 +48,13 @@ FocusScope {
     readonly property string server: lib.server || qsTr("the streaming server")
     readonly property bool hostManagement: lib.host_management === true
     readonly property bool jobRunning: ["scanning", "writing", "stopping", "starting", "waiting"].indexOf(phase) >= 0
+    // StreamTweak 10.5.0 (11/12/2026, Marcello): a recent job no longer keeps another away — the
+    // confirmation says how long ago it ended (ended_ago_s) while the host still counts it as recent
+    // (cooldown_s > 0), as the host's own Library page does. -1 otherwise, and always with a host
+    // before 10.5.0, which still refuses (blockReason).
+    readonly property bool _hostWaits: job.ended_ago_s === undefined
+    readonly property int recentS: !_hostWaits && !jobRunning && (phase === "done" || phase === "failed")
+                                   && (job.cooldown_s || 0) > 0 && job.ended_ago_s >= 0 ? job.ended_ago_s : -1
     // While the server restarts the host does not answer Moonlight's polls: the section reads
     // this so it does not grey itself out as if the host had gone away.
     readonly property bool restarting: ["stopping", "starting", "waiting"].indexOf(phase) >= 0
@@ -142,30 +151,37 @@ FocusScope {
     readonly property string blockReason: {
         var r = refusal
         if (r === "ERR_NO_MANAGEMENT" || (!r && loaded && !hostManagement))
-            return qsTr("This device has no Host management on %1. Turn it on in StreamTweak, under Setup › Clients.").arg(hostName)
+            return qsTr("This device has no Host management on %1 · turn it on in StreamTweak, under Setup › Clients").arg(hostName)
         if (r === "ERR_GAME_RUNNING" || (!r && (lib.game_running || "") !== ""))
-            return (lib.game_running ? qsTr("%1 is still running on %2.").arg(lib.game_running).arg(hostName)
-                                     : qsTr("A game is still running on %1.").arg(hostName))
-                   + " " + qsTr("Close it first: restarting %1 would close it.").arg(server)
+            return (lib.game_running ? qsTr("%1 is still running on %2").arg(lib.game_running).arg(hostName)
+                                     : qsTr("A game is still running on %1").arg(hostName))
+                   + " · " + qsTr("close it first, restarting %1 would close it").arg(server)
         if (r === "ERR_STREAMING" || (!r && lib.streaming === true))
-            return qsTr("A device is streaming from %1. Try again when the stream has ended.").arg(hostName)
+            return qsTr("A device is streaming from %1 · try again when the stream has ended").arg(hostName)
         if (r === "ERR_NO_SERVER" || (!r && loaded && lib.server_state === "missing"))
-            return qsTr("StreamTweak found no streaming server it can restart on %1.").arg(hostName)
-        if (r === "ERR_BUSY" || (!r && (job.cooldown_s || 0) > 0 && !jobRunning))
-            return qsTr("A sync just ran. Try again in %1 s.").arg(Math.max(1, job.cooldown_s || 0))
-        if (r === "ERR_NO_ANSWER") return qsTr("%1 did not answer.").arg(hostName)
-        if (r) return qsTr("%1 refused the sync.").arg(hostName)
+            return qsTr("StreamTweak found no streaming server it can restart on %1").arg(hostName)
+        // A host before StreamTweak 10.5.0 still waits two minutes after a sync; from 10.5.0
+        // ERR_BUSY only means one is running (recentS asks instead of refusing).
+        if (r === "ERR_BUSY" && !_hostWaits)
+            return qsTr("A sync is already running on %1").arg(hostName)
+        if (r === "ERR_BUSY" || (!r && _hostWaits && (job.cooldown_s || 0) > 0 && !jobRunning))
+            return qsTr("A sync just ran · try again in %1 s").arg(Math.max(1, job.cooldown_s || 0))
+        if (r === "ERR_NO_ANSWER") return qsTr("%1 did not answer").arg(hostName)
+        if (r) return qsTr("%1 refused the sync").arg(hostName)
         return ""
     }
     readonly property var steps: [ qsTr("Scanning the host's stores"), qsTr("Writing %1's list").arg(server),
                                    qsTr("Stopping %1").arg(server), qsTr("Starting %1").arg(server),
                                    qsTr("Waiting for %1 to answer").arg(server) ]
     readonly property int stepIndex: ["scanning", "writing", "stopping", "starting", "waiting", "done"].indexOf(phase)
-    readonly property string windowMode: refusal !== "" ? "blocked"
+    readonly property string windowMode: devMode !== "" ? devMode
+                                       : refusal !== "" ? "blocked"
                                        : jobRunning || _sent ? "progress"
                                        : _endKey !== "" && _endKey !== _seenEnd ? phase
                                        : blockReason !== "" ? "blocked" : "ask"
     function _resultText() {
+        if (devMode === "done") return "Done in 48 s · 2 added: Hades II, Balatro · none removed"
+        if (devMode === "failed") return qsTr("%1 did not answer within a minute · it may need starting on %2").arg(server).arg(hostName)
         var s = Math.round((job.elapsed_ms || 0) / 1000)
         if (phase === "done") {
             var a = job.added || [], r = job.removed || []
@@ -175,13 +191,19 @@ FocusScope {
             return qsTr("Done in %1 s").arg(s) + " · " + parts.join(" · ")
         }
         var e = job.error || ""
-        if (e === "streaming") return qsTr("A stream started meanwhile, so %1 was not restarted: the new list shows after its next restart.").arg(server)
-        if (e === "no answer") return qsTr("%1 did not answer within a minute. Look at %2: it may need starting by hand.").arg(server).arg(hostName)
-        if (e === "start failed") return qsTr("%1 could not be started again. Start it on %2.").arg(server).arg(hostName)
-        if (e === "no service") return qsTr("StreamTweak's service is not running on %1.").arg(hostName)
-        if (e === "no server" || e === "not allowed") return qsTr("StreamTweak could not restart %1: its service did not pass the checks.").arg(server)
+        if (e === "streaming") return qsTr("A stream started meanwhile, so %1 was not restarted · the new list shows after its next restart").arg(server)
+        if (e === "no answer") return qsTr("%1 did not answer within a minute · it may need starting on %2").arg(server).arg(hostName)
+        if (e === "start failed") return qsTr("%1 could not be started again · start it on %2").arg(server).arg(hostName)
+        if (e === "no service") return qsTr("StreamTweak's service is not running on %1").arg(hostName)
+        if (e === "no server" || e === "not allowed") return qsTr("StreamTweak could not restart %1 · its service did not pass the checks").arg(server)
         return e
     }
+
+    // Capture hook (S44): the window drawn at one step — ask, blocked, progress, done, failed, and
+    // recent (the ask after a sync 42 s ago, 11/12/2026) —
+    // with nothing sent to the host: confirmSync() does nothing while it is set.
+    property string devMode: ""
+    function devSync(m) { devMode = m; dialogOpen = true; syncDialog.open() }
 
     function openSync() {
         if (!hostManagement || !loaded) return
@@ -190,21 +212,21 @@ FocusScope {
         syncDialog.open()
     }
     function confirmSync() {
-        if (windowMode !== "ask" || !computerModel || hostIndex < 0) return
+        if (devMode !== "" || windowMode !== "ask" || !computerModel || hostIndex < 0) return
         _sent = true
         computerModel.setHostSetting(hostIndex, "LIBSYNC")
     }
 
     // ── The status bar's prompts (HostSectionScreen.barHints) ────────────────────────
-    // While the window is up the scrim covers the bar and the window's own buttons speak.
+    // While the window is up it takes the bar (NavigableDialog.appShell).
     readonly property var barHints: {
         var l = []
         if (hostManagement) l.push({ btn: "X", key: "X", act: qsTr("Sync and restart"), kind: "section:sync" })
         if (_shelfScrolls) l.push({ btn: "RSCROLLX", key: "", act: qsTr("Scroll"), kind: "none" })
-        l.push({ btn: "LB", key: "PgUp", act: qsTr("Prev tab"), kind: "prevTab" },
-               { btn: "RB", key: "PgDn", act: qsTr("Next tab"), kind: "nextTab" },
-               { btn: "Y", key: "S", act: qsTr("Settings"), kind: "settings" },
-               { btn: "B", key: "Esc", act: qsTr("Hosts"), kind: "back" })
+        l.push({ btn: "LB", key: "PgUp", act: "", kind: "prevTab" },
+               { btn: "RB", key: "PgDn", act: qsTr("Tab"), kind: "nextTab" },
+               { btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" },
+               { btn: "B", key: "Esc", act: qsTr("Back"), kind: "back" })
         return l
     }
     function barAction(kind) { if (kind === "sync") openSync() }
@@ -224,10 +246,12 @@ FocusScope {
         id: board
         width: parent.width
         height: boardCol.implicitHeight + tab._px(32)
-        radius: tab._px(12)
-        color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-        border.color: Theme.line
-        border.width: 1
+        radius: tab._px(18)
+        // 9.0.0: glass, no grey border.
+        color: "transparent"
+        GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius
+                         // Flat, as the cards of 8.8.4 (26/11/2026, Marcello): its tint and hairline, no shadow under it.
+                         shadow: false }
 
         Column {
             id: boardCol
@@ -240,8 +264,8 @@ FocusScope {
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Streaming server")
                 color: Theme.text3
-                font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall); font.bold: true
-                font.capitalization: Font.AllUppercase; font.letterSpacing: 0.8
+                // S44: in sentence case, as the section's Card titles (S42)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
             }
 
             Item {
@@ -258,7 +282,7 @@ FocusScope {
                         width: parent.width; elide: Text.ElideRight
                         text: tab.loaded ? (tab.lib.server || qsTr("Not found")) : (tab.failed ? qsTr("No answer") : "…")
                         color: Theme.text
-                        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontBody); font.bold: true
+                        font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true
                     }
                     // The state in words, as the Dashboard says things — coloured only when it is
                     // not the normal one.
@@ -271,21 +295,23 @@ FocusScope {
                         text: (_s === "restarting" ? qsTr("Restarting…") : _s === "stopped" ? qsTr("Stopped")
                                : _s === "down" ? qsTr("Not answering") : _s === "missing" ? qsTr("Not found on this host")
                                : qsTr("Running"))
-                              + "  ·  " + (tab.listedCount === 1 ? qsTr("1 game listed") : qsTr("%1 games listed").arg(tab.listedCount))
-                              + "  ·  " + tab._lastSync()
+                              + " · " + (tab.listedCount === 1 ? qsTr("1 game listed") : qsTr("%1 games listed").arg(tab.listedCount))
+                              + " · " + tab._lastSync()
                         color: _s === "restarting" ? Theme.warning : _s === "stopped" || _s === "down" ? Theme.danger : Theme.text2
-                        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall)
+                        font.family: Theme.family; font.pixelSize: Theme.pxSmall
                     }
                 }
-                PillButton {
+                // S44: the app's one button (as About, S41) — an action, not a choice; it was
+                // Settings' PillButton, drawn as a segment of a strip.
+                DialogButton {
                     id: syncBtn
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     focus: true                 // the tab's one control: the scope hands it the focus
                     text: tab.jobRunning ? (tab.restarting ? qsTr("Restarting…") : qsTr("Syncing…")) : qsTr("Sync and restart")
+                    affirmative: true
                     enabled: tab.hostManagement && tab.loaded
-                    opacity: enabled ? 1.0 : 0.45
-                    onClicked: tab.openSync()
+                    onActivated: tab.openSync()
                 }
             }
 
@@ -311,7 +337,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.store + "  " + modelData.count
                             color: Theme.text2
-                            font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall)
+                            font.family: Theme.family; font.pixelSize: Theme.pxSmall
                         }
                     }
                 }
@@ -329,9 +355,9 @@ FocusScope {
                         return p
                     }
                     visible: text.length > 0
-                    text: _parts.join("  ·  ")
+                    text: _parts.join(" · ")
                     color: Theme.text3
-                    font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall)
+                    font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 }
             }
             Text {
@@ -339,7 +365,7 @@ FocusScope {
                 visible: tab.loaded && !tab.hostManagement
                 text: qsTr("Read-only · Host management is off for this device in StreamTweak")
                 color: Theme.text2
-                font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
             }
         }
     }
@@ -364,7 +390,7 @@ FocusScope {
         interactive: contentWidth > width
 
         readonly property int _gap: tab._px(12)
-        // Never bigger than the host page's own cover (GameFacts' maxCoverHeight there, 340):
+        // Never bigger than the host page's own cover (340, as 8.x drew it):
         // on a tall window the rows stay that size and the room goes above and below them.
         readonly property real coverH: Math.floor(Math.min((height - _gap) / 2, tab._px(340)))
         readonly property real coverW: Math.floor(coverH / 1.5)
@@ -420,7 +446,7 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         text: modelData.name
                         color: Theme.text2
-                        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontSmall); font.bold: true
+                        font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
                     }
                 }
                 // The picture as everywhere else in the app: HeroCover's crop and rounded mask, no
@@ -468,26 +494,21 @@ FocusScope {
                         anchors.centerIn: parent
                         text: tab.stateLabel(modelData.state)
                         color: "#ffffff"
-                        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontCaption); font.bold: true
+                        font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true
                     }
                 }
             }
         }
     }
+    EdgeFade { view: shelf; vertical: false }
     // The right stick, sideways, scrolls the shelf — as PadScroll does
-    // up and down elsewhere. A Timer, not a FrameAnimation: this file imports QtQuick 2.15.
+    // up and down elsewhere. One step per drawn frame (FrameAnimation, 01/12/2026; it was a 16 ms Timer).
     readonly property bool _shelfScrolls: shelf.contentWidth > shelf.width + 2
-    Timer {
-        interval: 16
-        repeat: true
+    FrameAnimation {
         running: tab.visible && tab.activeFocus && !tab.dialogOpen && tab._shelfScrolls
                  && SdlGamepadKeyNavigation.scrollVelocityX !== 0
-        property double _last: 0
-        onRunningChanged: _last = Date.now()
         onTriggered: {
-            var now = Date.now()
-            var dt = Math.min(0.05, (now - _last) / 1000)
-            _last = now
+            var dt = Math.min(0.05, frameTime)
             shelf.contentX = Math.max(0, Math.min(shelf.contentWidth - shelf.width,
                 shelf.contentX + SdlGamepadKeyNavigation.scrollVelocityX * dt))
         }
@@ -500,22 +521,25 @@ FocusScope {
         visible: tab.games.length === 0
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        text: !tab.available ? qsTr("No games to show.")
-            : tab.failed ? qsTr("The host did not answer.")
+        text: !tab.available ? qsTr("No games to show")
+            : tab.failed ? qsTr("The host did not answer")
             : !tab.loaded ? qsTr("Loading the library…")
-            : qsTr("No games in the library yet. Sync and restart looks for them in the host's stores.")
+            : qsTr("No games in the library yet · Sync and restart looks for them in the host's stores")
         color: Theme.text3
-        font.family: Theme.family; font.pixelSize: tab._fpx(Theme.fontBody)
+        font.family: Theme.family; font.pixelSize: Theme.pxBody
     }
 
     // ── Sync and restart ─────────────────────────────────────────────────────────────
     SyncRestartDialog {
         id: syncDialog
+        appShell: tab.appShell
         hostName: tab.hostName
         server: tab.server
-        mode: tab.windowMode
-        reason: tab.blockReason
+        mode: tab.devMode === "recent" ? "ask" : tab.windowMode
+        reason: tab.devMode === "blocked" ? "Ghost of Tsushima is still running on " + tab.hostName + " · close it first, restarting " + tab.server + " would close it"
+                                          : tab.blockReason
         steamWarning: tab.lib.steam_sync === true
+        recentS: tab.devMode === "recent" ? 42 : tab.recentS
         stepText: tab.stepIndex >= 0 && tab.stepIndex < tab.steps.length ? tab.steps[tab.stepIndex] + "…" : tab.steps[0] + "…"
         stepNumber: tab.stepIndex + 1
         elapsedS: Math.round((tab.job.elapsed_ms || 0) / 1000)
@@ -527,6 +551,7 @@ FocusScope {
             if (tab.windowMode === "done" || tab.windowMode === "failed") tab._seenEnd = tab._endKey
             tab.dialogOpen = false
             tab.refusal = ""
+            tab.devMode = ""
             syncBtn.forceActiveFocus()
         }
     }

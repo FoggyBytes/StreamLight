@@ -89,11 +89,11 @@ void ServiceCore::apply(const TvRecord& tv)
 
 // ── Power notices ─────────────────────────────────────────────────────────────
 
-void ServiceCore::suspending()
+void ServiceCore::suspending(bool afterSignOut)
 {
     std::lock_guard<std::recursive_mutex> lock(m_Lock);
     if (m_Policy)
-        m_Policy->suspending();
+        m_Policy->suspending(afterSignOut);
 }
 
 void ServiceCore::resumed()

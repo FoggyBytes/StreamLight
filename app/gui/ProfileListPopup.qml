@@ -31,7 +31,8 @@ Popup {
     parent: Overlay.overlay
     modal: true
     focus: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    // 9.0.0 (plan §9.3): a menu anchored to the badge — no scrim, the page stays as it is.
+    Overlay.modal: Item {}
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     // Grows out of the badge: from its top edge when it opens below it, from its bottom when
     // there was no room below and it opens above.
@@ -55,48 +56,63 @@ Popup {
     property int  _activeSlot: -1          // read once per opening, in _load()
     property bool _above: false
 
-    readonly property int _rowH:    _px(50)
-    readonly property int _rows:    Math.min(7, Math.max(1, _entries.length))
-    readonly property int _headH:   _px(48)
-    readonly property int _listH:   _rows * _rowH + _px(8)
-    readonly property int _footH:   _px(54)
+    // S4 (01/12/2026): built like Options (S2) - no header, no footer (the status bar carries the
+    // keys, G1 D6.2), rows 48 high inside 8 of room, the cursor's corners concentric with the
+    // slab's (24 - 8 = 16, G8 D5). Global first, a hairline under it.
+    readonly property int _k8:      Math.round(8 * Theme.k)
+    readonly property int _rowH:    Math.round(48 * Theme.k)
+    readonly property int _divH:    Math.round(9 * Theme.k)       // the room of the line under Global
+    // Opened above a badge at the foot of the screen (Home's dock) seven rows reached over the
+    // header; _place() lets in only the rows that fit, the rest scroll.
+    property int _fitRows: 7
+    readonly property int _rows:    Math.min(_fitRows, Math.max(1, _entries.length))
+    readonly property int _listH:   _rows * _rowH + (_entries.length > 1 ? _divH : 0)
 
-    // 8.8.3 (#54): as wide as its longest row. It was 480 fixed, and the name gave way to the
-    // settings beside it — with a resolution that has no short name ("3440×1440" against "4K")
-    // a name well inside the limit was already cut. The name is never cut now: the list grows to
-    // hold name and settings in full, and only at the window's edge do the settings give way.
-    // Measured in _load(), once per opening, in the heavier weight the cursor's row takes.
+    // 8.8.3 (#54): as wide as its longest row, so a name is never cut - only at the window's edge
+    // do the settings give way. Measured in _load(), once per opening.
     FontMetrics {
         id: nameMetrics
         font.family: Theme.family
-        font.pixelSize: pop._px(Theme.fontBody + 1)
+        font.pixelSize: Theme.pxBody
         font.weight: Font.DemiBold
     }
     FontMetrics {
-        id: sumMetrics
+        id: badgeMetrics
         font.family: Theme.family
-        font.pixelSize: pop._px(Theme.fontSmall + 1)
+        font.pixelSize: Theme.pxCaption
+        font.weight: Font.Medium
     }
     property real _rowTextW: 0
-    readonly property int _nameX:  _px(30)       // the name, after the dot of the profile in use
-    readonly property int _gap:    _px(28)       // between the name and its settings
-    readonly property int _sumPad: _px(16)       // from the settings to the row's edge
-    // Around the two texts: the list's margins (10 + 10), the room kept for the scroll bar (10)
-    // and the row's own inset (3 + 3).
-    readonly property int _chrome: _nameX + _gap + _sumPad + _px(36)
+    readonly property int _nameX:   Math.round(32 * Theme.k)      // the name, after the dot of the profile in use
+    readonly property int _gap:     Math.round(32 * Theme.k)      // between the name and its badges
+    readonly property int _sumPad:  Math.round(12 * Theme.k)      // from the badges to the row's edge
+    readonly property int _bPad:    Math.round(20 * Theme.k)      // a badge's 10 each side, as in the dock
+    readonly property int _bGap:    Math.round(6 * Theme.k)       // between two badges
+    readonly property int _chrome:  2 * _k8 + _nameX + _gap + _sumPad
+    readonly property int _cellRadius: Math.max(0, Math.round(24 * Theme.k) - _k8)
 
+    // The 8 of room is inside the list, not the popup's padding: the list clips, and the cursor's
+    // ring needs that room on every side.
     padding: 0
-    width: Math.max(_px(480),
-                    Math.min(Math.ceil(_rowTextW) + _chrome + _px(4),
-                             parent ? parent.width - 2 * _px(16) : _px(480)))
-    height: _headH + _listH + _footH
+    width: Math.max(Math.round(480 * Theme.k),
+                    Math.min(Math.ceil(_rowTextW) + _chrome,
+                             parent ? parent.width - 2 * _px(16) : Math.round(480 * Theme.k)))
+    height: _listH + 2 * _k8
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: pop._px(12)
+    // The status bar while the list is open (G1 D6.2): A Use, B Close.
+    property var appShell: null
+    readonly property var barHints: [
+        { btn: "A", key: "Enter", act: qsTr("Use"),   kind: "use" },
+        { btn: "B", key: "Esc",   act: qsTr("Close"), kind: "close" }
+    ]
+    function barAction(kind) {
+        if (kind === "use") pop._choose(list.currentIndex)
+        else if (kind === "close") pop.close()
     }
+    onAboutToHide: if (appShell) appShell.releaseBar(pop)
+
+    // 9.0.0: the slab of glass (LastraBackground).
+    background: LastraBackground {}
 
     function _index() {
         return computerModel ? computerModel.indexOfUuid(hostUuid) : -1
@@ -124,7 +140,15 @@ Popup {
         else if (c === 2) parts.push("HEVC")
         else if (c === 4) parts.push("AV1")
         else if (c === 5) parts.push("PyroWave")
-        return parts.join(" · ")
+        return parts
+    }
+
+    // How wide a row's badges are: each word plus its 10 each side, 6 between two.
+    function _badgesW(parts) {
+        var w = 0
+        for (var i = 0; i < parts.length; i++)
+            w += badgeMetrics.advanceWidth(parts[i]) + _bPad + (i > 0 ? _bGap : 0)
+        return w
     }
 
     function _load() {
@@ -141,7 +165,7 @@ Popup {
         _activeSlot = computerModel.hostActiveProfile(idx)
         var widest = 0
         for (var k = 0; k < e.length; k++)
-            widest = Math.max(widest, nameMetrics.advanceWidth(e[k].name) + sumMetrics.advanceWidth(e[k].sum))
+            widest = Math.max(widest, nameMetrics.advanceWidth(e[k].name) + _badgesW(e[k].sum))
         _rowTextW = widest
         _entries = e
         var at = 0
@@ -154,7 +178,15 @@ Popup {
         var p = anchorItem.mapToItem(parent, 0, 0)
         var gap = _px(10), margin = _px(16)
         var below = p.y + anchorItem.height + gap
+        // Below the badge with every row when they fit; otherwise above it, with only the rows
+        // that fit under the header (the brand, the hosts' strip, the clock) — the rest scroll.
+        _fitRows = 7
         _above = below + height > parent.height - margin
+        if (_above) {
+            var top = _px(120)
+            var rowsAbove = Math.floor((p.y - gap - top - 2 * _k8 - _divH) / _rowH)
+            _fitRows = Math.max(3, Math.min(7, rowsAbove))
+        }
         y = _above ? Math.max(margin, p.y - height - gap) : below
         x = Math.max(margin, Math.min(p.x - _px(12), parent.width - width - margin))
     }
@@ -180,6 +212,7 @@ Popup {
     onOpened: {
         list.positionViewAtIndex(list.currentIndex, ListView.Center)
         list.forceActiveFocus()
+        if (appShell) appShell.takeOverBar(pop)
     }
     onClosed: {
         var f = _focusBefore
@@ -191,40 +224,12 @@ Popup {
     }
 
     contentItem: Item {
-        // ── Header: whose profiles, and how many ──
-        Label {
-            x: pop._px(22)
-            y: Math.round((pop._headH - height) / 2) + pop._px(2)
-            width: parent.width - x - countLabel.width - pop._px(30)
-            elide: Text.ElideRight
-            text: (qsTr("Profile") + (pop.hostName.length ? "  ·  " + pop.hostName : "")).toUpperCase()
-            color: Theme.text3
-            font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: 1.6
-        }
-        Label {
-            id: countLabel
-            anchors.right: parent.right
-            anchors.rightMargin: pop._px(22)
-            y: Math.round((pop._headH - height) / 2) + pop._px(2)
-            // Plural by hand: no translation is loaded (§86).
-            text: (pop._entries.length - 1) === 1 ? qsTr("1 profile")
-                                                  : qsTr("%1 profiles").arg(Math.max(0, pop._entries.length - 1))
-            color: Theme.text3
-            font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-        }
-
-        // ── The list ──
         ListView {
             id: list
-            x: pop._px(10)
-            y: pop._headH
-            width: parent.width - 2 * x
-            height: pop._listH - pop._px(8)
+            anchors.fill: parent
             clip: true
+            topMargin: pop._k8
+            bottomMargin: pop._k8
             model: pop._entries
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: true
@@ -249,40 +254,71 @@ Popup {
             Keys.onEnterPressed:  function(event) { pop._choose(currentIndex); event.accepted = true }
             Keys.onSpacePressed:  function(event) { pop._choose(currentIndex); event.accepted = true }
 
-            ScrollBar.vertical: ThemedScrollBar {}
+            // The bar lives in the right-hand 8, where the cursor's ring is drawn: shown with the mouse
+            // in hand (no ring then), hidden with the pad (the faded last row says there is more).
+            // Out of the list's own layout (a scroll bar parented elsewhere keeps its anchors): its
+            // stroke in the middle of the right-hand 8, and only along the slab's straight side,
+            // never across the rounded corners (01/12/2026, Marcello).
+            ScrollBar.vertical: ThemedScrollBar {
+                parent: list.parent
+                visible: size < 1.0 && SdlGamepadKeyNavigation.inputMode !== "key"
+                anchors.right: parent.right
+                anchors.rightMargin: Math.round(pop._k8 / 2 - width / 2)
+                anchors.top: parent.top
+                anchors.topMargin: Math.round(24 * Theme.k)
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Math.round(24 * Theme.k)
+            }
 
             delegate: Item {
                 id: row
-                width: list.width - pop._px(10)
-                height: pop._rowH
+                // ⚠️ A vertical ListView puts every delegate at x 0, so the inset is the cell's own
+                // (01/12/2026: with `x` here the row ran to the slab's left edge).
+                width: list.width
+                // Global carries the hairline that sets it apart from the profiles (S4, Marcello).
+                height: pop._rowH + (index === 0 && pop._entries.length > 1 ? pop._divH : 0)
 
                 readonly property bool _cursor: ListView.isCurrentItem
                 readonly property bool _active: pop._activeSlot === modelData.slot
+                readonly property bool _pointer: SdlGamepadKeyNavigation.inputMode !== "key"
 
                 Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: pop._px(3)
-                    radius: pop._px(8)
-                    // Glass, as every button since 8.5.0 (variant A of docs/mockups/pulsanti):
-                    // the cursor tinted 22% under a 2 px border, the profile in use 14% under a
-                    // hairline at 55%, both in the accent's fill colour.
-                    color: row._cursor ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : row._active ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.14)
-                         : rowMouse.containsMouse ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.06)
-                         : "transparent"
-                    border.width: row._cursor ? 2 : row._active ? 1 : 0
-                    border.color: row._cursor ? Theme.accentFill
-                                              : Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
+                    visible: index === 0 && pop._entries.length > 1
+                    x: 2 * pop._k8; width: parent.width - 4 * pop._k8; height: 1
+                    y: pop._rowH + Math.floor(pop._divH / 2)
+                    color: Theme.line
+                }
+
+                Rectangle {
+                    id: cell
+                    // 8 from the slab on every side, so the two curves run parallel (G8 D5); the
+                    // scroll bar sits in the right-hand 8, outside the row.
+                    x: pop._k8
+                    width: parent.width - 2 * pop._k8
+                    height: pop._rowH
+                    // Concentric with the slab (G8 D5): its radius less the room between them.
+                    radius: pop._cellRadius
+                    // The cursor as in Options: a tint under the ring. The profile in use is the
+                    // dot alone (G4 D3); the mouse's hover only with the mouse in hand.
+                    color: row._cursor ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.16)
+                         : (rowMouse.containsMouse && row._pointer)
+                           ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
+                           : "transparent"
+                    FocusGlow {
+                        anchors.fill: parent; radius: parent.radius
+                        inset: true
+                        visible: row._cursor && SdlGamepadKeyNavigation.inputMode === "key"
+                    }
                     Behavior on color {
                         enabled: !Theme.reduceAnimations
-                        ColorAnimation { duration: 120 }
+                        ColorAnimation { duration: Theme.motionFast }
                     }
 
-                    // The profile in use: a dot in the accent, as a mark.
+                    // The profile in use: a dot (G4 D3).
                     Rectangle {
-                        x: pop._px(14)
+                        x: Math.round(14 * Theme.k)
                         anchors.verticalCenter: parent.verticalCenter
-                        width: pop._px(8); height: width; radius: width / 2
+                        width: Math.round(8 * Theme.k); height: width; radius: width / 2
                         color: Theme.ink
                         visible: row._active
                     }
@@ -297,87 +333,61 @@ Popup {
                         text: modelData.name
                         color: Theme.text
                         font.family: Theme.family
-                        font.pixelSize: pop._px(Theme.fontBody + 1)
+                        font.pixelSize: Theme.pxBody
                         font.weight: (row._cursor || row._active) ? Font.DemiBold : Font.Normal
                     }
-                    Label {
-                        id: sumLabel
+                    // The settings in badges, as under the host's name in the dock (S4, Marcello).
+                    // What gives way when the window is too narrow for both: cut on the left.
+                    Item {
                         anchors.right: parent.right
                         anchors.rightMargin: pop._sumPad
                         anchors.verticalCenter: parent.verticalCenter
-                        // What gives way when the window is too narrow for both.
-                        width: Math.min(implicitWidth,
+                        width: Math.min(badges.implicitWidth,
                                         Math.max(0, parent.width - nameLabel.x - nameLabel.width
                                                     - pop._gap - pop._sumPad))
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: modelData.sum
-                        color: Theme.text2
-                        font.family: Theme.family
-                        font.pixelSize: pop._px(Theme.fontSmall + 1)
-                    }
-                }
-
-                MouseArea {
-                    id: rowMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    // Hover moves the cursor only with the mouse in hand, as in Options: a
-                    // pointer parked over the list must not move the pad's row (#24).
-                    onEntered: if (SdlGamepadKeyNavigation.inputMode !== "key") list.currentIndex = index
-                    onClicked: pop._choose(index)
-                }
-            }
-        }
-
-        // ── Footer: the buttons, printed where the user is looking ──
-        Rectangle {
-            y: pop._headH + pop._listH
-            width: parent.width
-            height: 1
-            color: Theme.line
-        }
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: pop._headH + pop._listH + Math.round((pop._footH - height) / 2)
-            spacing: pop._px(22)
-
-            Repeater {
-                model: [
-                    { keys: [{ btn: "A", key: "Enter" }],                act: qsTr("Use"),   kind: "use" },
-                    { keys: [{ btn: "B", key: "Esc" }],                  act: qsTr("Close"), kind: "close" }
-                ]
-                delegate: Item {
-                    implicitWidth: promptRow.implicitWidth
-                    implicitHeight: promptRow.implicitHeight
-                    Row {
-                        id: promptRow
-                        spacing: pop._px(8)
-                        Repeater {
-                            model: modelData.keys
-                            delegate: ActionHint {
-                                anchors.verticalCenter: parent.verticalCenter
-                                buttonKey: modelData.btn
-                                keyLabel: modelData.key
-                                size: pop._px(24)
+                        height: badges.implicitHeight
+                        clip: width < badges.implicitWidth
+                        Row {
+                            id: badges
+                            anchors.right: parent.right
+                            spacing: pop._bGap
+                            Repeater {
+                                model: modelData.sum
+                                Item {
+                                    height: Math.round(28 * Theme.k)
+                                    width: badgeText.implicitWidth + pop._bPad
+                                    ReliefFill {
+                                        anchors.fill: parent
+                                        radius: Math.round(8 * Theme.k)
+                                        u: pop._u
+                                    }
+                                    Text {
+                                        id: badgeText
+                                        anchors.centerIn: parent
+                                        text: modelData
+                                        color: Theme.text2
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxCaption
+                                        font.weight: Font.Medium
+                                    }
+                                }
                             }
                         }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.act
-                            color: Theme.text
-                            font.family: Theme.family
-                            font.pixelSize: pop._px(Theme.fontBody)
-                        }
                     }
+
                     MouseArea {
+                        id: rowMouse
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: modelData.kind === "use" ? pop._choose(list.currentIndex) : pop.close()
+                        // Hover moves the cursor only with the mouse in hand, as in Options: a
+                        // pointer parked over the list must not move the pad's row (#24).
+                        onEntered: if (row._pointer) list.currentIndex = index
+                        onClicked: pop._choose(index)
                     }
                 }
             }
         }
+        EdgeFade { view: list }
     }
 }

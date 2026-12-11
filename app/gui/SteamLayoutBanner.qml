@@ -3,7 +3,7 @@ import QtQuick.Controls 2.15
 import Theme 1.0
 import WindowMove 1.0
 
-// "Steam is sending this controller as keyboard and mouse too" (6.5.1, #24).
+// "Steam also sends this controller as keyboard and mouse" (6.5.1, #24).
 //
 // Steam's Desktop Layout sends a controller's buttons as keys and clicks while SDL reads the
 // same pad, so every press arrives twice — in the menus and, worse, in the game on the host.
@@ -14,6 +14,11 @@ import WindowMove 1.0
 // Deliberately not a dialog: it asks nothing, takes no focus and goes away by itself after
 // shownMs. It is not remembered either — it comes back on the next launch for as long as the
 // layout is still Desktop, and stops by itself once it is not.
+//
+// 9.0.0 (S53, Marcello 09/12/2026): the app's notice (AppShell's themeNotice) in two lines —
+// its glass, padding, corners and place, top centre under the header. It used to drop in over
+// the host strip, with an amber stripe, an amber bar running down its 12 s and an amber pad icon
+// (G4 D7: amber is for words and dots only) and a bold title.
 Item {
     id: banner
 
@@ -26,149 +31,96 @@ Item {
     function _px(n) { return Math.round(n * _u) }
 
     property bool _shown: false
-    readonly property int _fadeMs: Theme.reduceAnimations ? 0 : 300
 
     function show(menuHold) {
         menuHoldSwitches = menuHold
-        drain.restart()
+        clock.restart()
         _shown = true
     }
 
-    width: Math.min(parent ? parent.width - _px(32) : _px(820), _px(820))
-    height: card.height
+    width: content.width + _px(46)
+    height: content.height + _px(18)
     visible: opacity > 0
     opacity: _shown ? 1 : 0
     enabled: false   // nothing here takes input: the page under it keeps the pad and the focus
 
-    Behavior on opacity { NumberAnimation { duration: banner._fadeMs; easing.type: Easing.OutCubic } }
+    Behavior on opacity {
+        enabled: !Theme.reduceAnimations
+        NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic }
+    }
 
     Rectangle {
-        id: card
-        width: parent.width
-        height: content.implicitHeight + banner._px(18) * 2
-        // Drops in from just above its place as it fades in.
-        // 7.0.0: it drops from above the top edge with a small spring, and goes back up
-        // without one — arriving is the event, leaving should just get out of the way.
-        y: banner._shown ? 0 : -banner._px(48)
-        Behavior on y {
-            NumberAnimation {
-                duration: banner._shown ? banner._fadeMs + 120 : banner._fadeMs
-                easing.type: banner._shown ? Easing.OutBack : Easing.InCubic
-                easing.overshoot: 1.3
-            }
-        }
-        radius: banner._px(10)
-        color: Theme.cardHigh
-        border.color: Theme.lineHigh
-        border.width: 1
-        clip: true
+        anchors.fill: parent
+        radius: banner._px(8)
+        // The popups' glass, as the app's notice; the words inside it.
+        color: "transparent"
+        GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius; popup: true }
 
-        Rectangle {
-            width: banner._px(5)
-            height: parent.height
-            color: Theme.warning
-        }
-
-        Row {
+        Column {
             id: content
-            x: banner._px(26)
-            y: banner._px(18)
-            width: parent.width - x - banner._px(22)
-            spacing: banner._px(16)
+            anchors.centerIn: parent
+            width: Math.max(title.implicitWidth, remedy.implicitWidth)
+            spacing: banner._px(2)
 
-            Image {
-                id: icon
-                anchors.verticalCenter: parent.verticalCenter
-                source: "qrc:/res/notice_pad.svg"
-                width: banner._px(40)
-                height: banner._px(27)
-                sourceSize.width: width * 2
-                sourceSize.height: height * 2
-                fillMode: Image.PreserveAspectFit
+            Label {
+                id: title
+                width: parent.width
+                text: qsTr("Steam also sends this controller as keyboard and mouse")
+                font.family: Theme.family
+                font.pixelSize: Theme.pxBody
+                font.weight: Font.DemiBold
+                color: Theme.text
+                horizontalAlignment: Text.AlignHCenter
             }
 
-            Column {
-                width: content.width - icon.width - content.spacing
-                spacing: banner._px(4)
+            // Words and the Menu glyph on one line: the button is drawn, not named (pad glyph rule).
+            // Short enough for one line at every size.
+            Row {
+                id: remedy
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: banner._px(5)
 
+                // S54 (10/12/2026): three pieces — words, glyph, words. One Label per word spread the
+                // words apart (5 units between each instead of the font's own space).
                 Label {
-                    width: parent.width
-                    text: qsTr("Steam is sending this controller as keyboard and mouse too")
+                    anchors.verticalCenter: parent.verticalCenter
                     font.family: Theme.family
-                    font.pixelSize: banner._px(Theme.fontTitle)
-                    font.bold: true
-                    color: Theme.text
-                    wrapMode: Text.WordWrap
+                    font.pixelSize: Theme.pxSmall
+                    color: Theme.text2
+                    text: banner.menuHoldSwitches ? qsTr("Switch it to Gamepad (hold")
+                                                  : qsTr("Switch it to Gamepad or launch StreamLight from Steam")
                 }
-
-                // Words and the Menu glyph in one wrapping line: the button is drawn, not named
-                // (pad glyph rule), at the size the status bar draws it. "MENU" marks its place.
-                Flow {
-                    id: remedy
-                    width: parent.width
-                    spacing: banner._px(5)
-
-                    readonly property var _tokens: banner.menuHoldSwitches
-                        ? (qsTr("Switch it to Gamepad (hold") + " MENU "
-                           + qsTr("for 3 s), or launch StreamLight from Steam.")).split(" ")
-                        : qsTr("Switch it to Gamepad, or launch StreamLight from Steam.").split(" ")
-
-                    Repeater {
-                        model: remedy._tokens
-                        delegate: Item {
-                            id: token
-                            required property string modelData
-                            readonly property bool _glyph: modelData === "MENU"
-                            width: _glyph ? glyph.implicitWidth : word.implicitWidth
-                            height: banner._px(24)
-
-                            Label {
-                                id: word
-                                visible: !token._glyph
-                                text: token._glyph ? "" : token.modelData
-                                anchors.verticalCenter: parent.verticalCenter
-                                font.family: Theme.family
-                                font.pixelSize: banner._px(Theme.fontBody)
-                                color: Theme.text2
-                            }
-                            PadGlyph {
-                                id: glyph
-                                visible: token._glyph
-                                anchors.verticalCenter: parent.verticalCenter
-                                buttonKey: "START"
-                                label: "Menu"
-                                size: banner._px(26)
-                            }
-                        }
-                    }
+                PadGlyph {
+                    visible: banner.menuHoldSwitches
+                    anchors.verticalCenter: parent.verticalCenter
+                    buttonKey: "START"
+                    label: "Menu"
+                    size: banner._px(20)
                 }
-            }
-        }
-
-        // What is left of the time on screen.
-        Rectangle {
-            id: countdown
-            anchors.bottom: parent.bottom
-            x: banner._px(5)
-            height: banner._px(3)
-            width: (parent.width - x) * fraction
-            color: Theme.warning
-            opacity: 0.8
-            property real fraction: 1
-
-            NumberAnimation {
-                id: drain
-                target: countdown
-                property: "fraction"
-                from: 1
-                to: 0
-                duration: banner.shownMs
-                // It is also the banner's clock. A one-off, but held while the window is dragged
-                // like every other animation here — with the basic render loop each frame is
-                // presented inside the move loop — and the time on screen is held with it.
-                paused: running && WindowMove.moving
-                onFinished: banner._shown = false
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    color: Theme.text2
+                    visible: banner.menuHoldSwitches
+                    text: qsTr("for 3 s) or launch StreamLight from Steam")
+                }
             }
         }
     }
+
+    // Its time on screen. Held while the window is dragged like every other animation here —
+    // with the basic render loop each frame is presented inside the move loop — and the time
+    // on screen is held with it.
+    NumberAnimation {
+        id: clock
+        target: banner
+        property: "_clockFraction"
+        from: 1
+        to: 0
+        duration: banner.shownMs
+        paused: running && WindowMove.moving
+        onFinished: banner._shown = false
+    }
+    property real _clockFraction: 1
 }

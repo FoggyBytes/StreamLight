@@ -43,7 +43,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  QT_VERSION: 6.12.0
+  QT_VERSION: 6.12.1
   INNO_VERSION: 7.0.2
   # SHA-256 of innosetup-7.0.2-x64.exe as published on jrsoftware/issrc's GitHub release is-7_0_2
   INNO_SHA256: 5ad54ca3def786f8f4212552e54cc6d8d61329e2d24a1cfee0571d42c2684ff1

@@ -62,7 +62,7 @@ Popup {
         var tenths = t % 10
         var s = Math.floor(t / 10)
         if (s >= 60) return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2) + "." + tenths
-        return s + "." + tenths + "s"
+        return s + "." + tenths + " s"            // G7: a space before the unit
     }
     function _rowTime(i, running) {
         if (i === 0) return ""
@@ -78,6 +78,26 @@ Popup {
     property bool waitForStreamTweak : true
 
     signal cancelled()
+    // After a failure (S6, Marcello 01/12/2026): send the wake again.
+    signal retry()
+
+    // The status bar while the window is up (G1 D6.2): A with the focused button's verb, B the
+    // way out.
+    property var appShell: null
+    readonly property var barHints: {
+        var h = []
+        if (retryBtn.visible && retryBtn.activeFocus)
+            h.push({ btn: "A", key: "Enter", act: retryBtn.text, kind: "retry" })
+        else
+            h.push({ btn: "A", key: "Enter", act: cancelBtn.text, kind: "close" })
+        h.push({ btn: "B", key: "Esc", act: cancelBtn.text, kind: "close" })
+        return h
+    }
+    function barAction(kind) {
+        if (kind === "retry") dialog.retry()
+        else if (kind === "close") dialog.cancelled()
+    }
+    onAboutToHide: if (appShell) appShell.releaseBar(dialog)
 
     // Shared dialog measurements — see Theme.uiScale.
     readonly property real _u: Theme.uiScale
@@ -99,11 +119,11 @@ Popup {
      */
     readonly property FontMetrics _bodyFm: FontMetrics {
         font.family: Theme.family
-        font.pixelSize: dialog._px(Theme.fontBody)
+        font.pixelSize: Theme.pxBody
     }
     readonly property FontMetrics _smallFm: FontMetrics {
         font.family: Theme.family
-        font.pixelSize: dialog._px(Theme.fontSmall)
+        font.pixelSize: Theme.pxSmall
     }
     readonly property real _glyphW: _px(26)
     readonly property real _gap: _px(10)
@@ -127,39 +147,26 @@ Popup {
     width: Math.min(_px(520), parent ? parent.width * 0.8 : _px(520))
     padding: _px(28)
 
-    background: Rectangle {
-        // Theme.card, not Theme.ground: ground is the colour of the page underneath, so a
-        // panel painted with it does not lift off what it is covering.
-        color: Theme.card
-        radius: dialog._px(14)
-        border.color: Theme.line
-        border.width: 1
-    }
+    // 9.0.0: the slab of glass every popup wears (LastraBackground).
+    background: LastraBackground {}
 
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: LastraScrim { }
 
     contentItem: Column {
         spacing: dialog._px(16)
         width: dialog.availableWidth
 
+        // One line that says what is happening and to whom (S6, Marcello 01/12/2026: it was
+        // «Wake» in grey over the host's name).
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("WAKE")
+            width: Math.min(implicitWidth, parent.width)
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: qsTr("Waking %1").arg(dialog.hostName)
             font.family: Theme.family
-            // The grey, not the accent: in this interface the accent means "the focus is
-            // here", and an eyebrow is never focusable.
-            font.pixelSize: dialog._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: dialog._u * 1.6
-            color: Theme.text3
-        }
-
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: dialog.hostName
-            font.family: Theme.family
-            font.pixelSize: dialog._px(Theme.fontH2)
-            font.bold: true
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
             color: Theme.text
         }
 
@@ -210,7 +217,7 @@ Popup {
                             visible: stepRow._failed
                             text: "✗"
                             font.family: Theme.family
-                            font.pixelSize: dialog._px(Theme.fontBody)
+                            font.pixelSize: Theme.pxBody
                             color: stepRow._done ? Theme.online : Theme.danger
                         }
                         Spinner {
@@ -227,10 +234,10 @@ Popup {
                         elide: Text.ElideRight
                         text: modelData
                         font.family: Theme.family
-                        font.pixelSize: dialog._px(Theme.fontBody)
+                        font.pixelSize: Theme.pxBody
+                        // Done: the green tick says it, the words stay as they are (S6, G4).
                         color: stepRow._failed  ? Theme.danger
-                             : stepRow._done    ? Theme.online
-                             : stepRow._running ? Theme.text
+                             : (stepRow._done || stepRow._running) ? Theme.text
                              :                    Theme.text3
                     }
 
@@ -245,9 +252,9 @@ Popup {
                         horizontalAlignment: Text.AlignRight
                         text: dialog._rowTime(index, stepRow._running)
                         font.family: Theme.family
-                        font.pixelSize: dialog._px(Theme.fontSmall)
+                        font.pixelSize: Theme.pxSmall
                         color: stepRow._failed ? Theme.danger
-                             : stepRow._done   ? Theme.online
+                             : stepRow._done   ? Theme.text2
                              :                   Theme.text3
                     }
                 }
@@ -261,13 +268,28 @@ Popup {
             visible: dialog.detail !== ""
             text: dialog.detail
             font.family: Theme.family
-            font.pixelSize: dialog._px(Theme.fontSmall)
+            font.pixelSize: Theme.pxSmall
             color: Theme.text3
+        }
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Math.round(16 * Theme.k)
+
+        // After a failure: send the wake again (S6, Marcello 01/12/2026). The verb first, as
+        // every dialog (G7), and the focus on it: trying again harms nothing.
+        DialogButton {
+            id: retryBtn
+            visible: dialog.failed
+            text: qsTr("Try again")
+            onActivated: dialog.retry()
+            Keys.onRightPressed: cancelBtn.forceActiveFocus()
+            Keys.onEscapePressed: dialog.cancelled()
+            onVisibleChanged: if (visible && dialog.opened) forceActiveFocus()
         }
 
         DialogButton {
             id: cancelBtn
-            anchors.horizontalCenter: parent.horizontalCenter
             // "Cancel" while there is something of ours to cancel — the wait for StreamTweak
             // to come up. With the integration off there is nothing running on our side: the
             // host boots either way and this dialog closes itself the moment it answers, so
@@ -278,8 +300,14 @@ Popup {
             text: (dialog.waitForStreamTweak && !dialog.failed) ? qsTr("Cancel") : qsTr("Close")
             onActivated: dialog.cancelled()
             Keys.onEscapePressed: dialog.cancelled()
+            Keys.onLeftPressed: if (retryBtn.visible) retryBtn.forceActiveFocus()
+        }
         }
     }
 
-    onOpened: cancelBtn.forceActiveFocus()
+    onOpened: {
+        if (retryBtn.visible) retryBtn.forceActiveFocus()
+        else cancelBtn.forceActiveFocus()
+        if (appShell) appShell.takeOverBar(dialog)
+    }
 }

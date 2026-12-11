@@ -13,9 +13,17 @@ import ShortcutManager 1.0
 import SystemProperties 1.0
 import StreamingPreferences 1.0
 import UiSound 1.0
+import GameArt 1.0
 
 Item {
     id: streamSegue
+
+    // G2 D8: behind the curtain the app is silent, but for the launch itself. The PIN pad (the
+    // unlock session runs through here) keeps its sounds.
+    Item {
+        Component.onCompleted: UiSound.hushed = !streamSegue.unlockMode
+        Component.onDestruction: UiSound.hushed = false
+    }
 
     // So Esc reaches us: it is the keyboard half of "show me the host now", the other half
     // being B on the pad. Nothing else on this screen takes focus.
@@ -57,6 +65,9 @@ Item {
     property var  computerModel : null
     property int  pcIndex : -1
     property string hostName : ""
+    // The host's link as Home's dock shows it, { glyph, text } or null (10/12/2026): the curtain's
+    // last badge. Handed in by the launcher, which reads it from the host; the Session does not know it.
+    property var  hostBadge : null
     property var  onUnlockResultFn : null
 
     property int  _unlockAttempt : 0
@@ -113,7 +124,7 @@ Item {
 
     // Unlock mode goes back to the host list; a normal launch shows the host it is hiding.
     readonly property string _exitHintTail:
-        unlockMode ? qsTr("go back") : qsTr("see the host")
+        unlockMode ? qsTr("Go back") : qsTr("See the host")
 
     function linkMatchStage(detail)
     {
@@ -139,6 +150,13 @@ Item {
     // Gated by the user setting; the retry segue passes an explicit decremented
     // value so the cap is honoured regardless of the preference.
     property int noVideoRetries : StreamingPreferences.autoReconnectNoVideo ? 1 : 0
+    // 9.0.0: one retry when the control stream cannot be opened (Session.wasControlConnectFailure:
+    // a socket error just after a wake, 22/11/2026). Always on: it is not what the no-video
+    // setting describes, and a launch that fails the same way twice still says so.
+    property int connectRetries : 1
+    // Which of the two retries is under way ("video" / "connect"): the replacement spends that
+    // budget, and keeps the other.
+    property string _retryKind : ""
 
     // Called once, when a stream ends for real. Distinct from the deliberate-stop hook in
     // QuitSegue: this one also covers the game closing itself on the host, which is the
@@ -160,7 +178,7 @@ Item {
         if (_cancelRequested) return
         _noticeText = text
         _noticeConfirm = needsConfirmation
-        streamSegueErrorDialog.text = ""
+        _clearError()
     }
 
     // Resume session captured during sessionFinished (while `session` is still
@@ -204,7 +222,7 @@ Item {
         hostSlowTimer.stop()
         stageText = qsTr("Cancelling…")
         _override = stageText
-        streamSegueErrorDialog.text = ""
+        _clearError()
 
         if (session && _sessionStarted) {
             // The session takes it from here: the teardown it triggers ends in
@@ -232,12 +250,11 @@ Item {
         // from here on failed because they asked it to.
         if (_cancelRequested) return
 
-        // Display the error dialog after Session::exec() returns
-        streamSegueErrorDialog.text = qsTr("Starting %1 failed: Error %2").arg(stage).arg(errorCode)
-
-        if (failingPorts) {
-            streamSegueErrorDialog.text += "\n\n" + qsTr("Check your firewall and port forwarding rules for port(s): %1").arg(failingPorts)
-        }
+        // Display the error dialog after Session::exec() returns. S49 (G7 D3/D8): the title says
+        // what did not work, the red line what happened, then what to do and the code.
+        _setError(_startTitle(), qsTr("%1 failed").arg(stage),
+                  (failingPorts ? qsTr("Check the firewall and port forwarding for ports %1").arg(failingPorts) + "\n" : "")
+                  + qsTr("Error %1").arg(errorCode))
     }
 
     function connectionStarted()
@@ -280,6 +297,29 @@ Item {
         window.hideForStream()
     }
 
+    // S49: the stream error in three parts (ErrorMessageDialog, S20). A part of one sentence
+    // loses its full stop (G7 D5).
+    function _plain(s) {
+        s = (s || "").trim()
+        return s.indexOf(". ") < 0 && s.endsWith(".") ? s.slice(0, -1) : s
+    }
+    function _startTitle() {
+        return unlockMode ? qsTr("Could not unlock %1").arg(_hostName || hostName || qsTr("the host"))
+             : appName !== "" ? qsTr("Could not start %1").arg(appName)
+             : qsTr("Could not start the stream")
+    }
+    function _setError(title, what, todo) {
+        streamSegueErrorDialog.headerText = title
+        streamSegueErrorDialog.resultText = _plain(what)
+        streamSegueErrorDialog.text = todo.length ? todo.split("\n").map(_plain).join("\n") : ""
+    }
+    function _clearError() {
+        streamSegueErrorDialog.text = ""
+        streamSegueErrorDialog.resultText = ""
+    }
+    // An error is set when either part has words.
+    function _hasError() { return streamSegueErrorDialog.text !== "" || streamSegueErrorDialog.resultText !== "" }
+
     function displayLaunchError(text)
     {
         hostSlowTimer.stop()
@@ -288,8 +328,12 @@ Item {
         // See stageFailed(): a cancelled launch reports nothing.
         if (_cancelRequested) return
 
-        // Display the error dialog after Session::exec() returns
-        streamSegueErrorDialog.text = text
+        // Display the error dialog after Session::exec() returns. The session's messages are
+        // "what happened\n\nwhat to do": the first part is the red line, the rest the advice.
+        var parts = text.split("\n\n")
+        _setError(_sessionStarted ? qsTr("The stream from %1 stopped").arg(_hostName || qsTr("the host"))
+                                  : _startTitle(),
+                  parts[0], parts.slice(1).join("\n"))
         console.error(text)
     }
 
@@ -328,8 +372,16 @@ Item {
         // read the aborted handshake as a host that was slow to send a picture and bring the
         // whole thing straight back.
         if (_cancelRequested) {
-            streamSegueErrorDialog.text = ""
+            _clearError()
             noVideoRetries = 0
+            connectRetries = 0
+        }
+        // Nor an unlock session the pad has already finished (26/11/2026): it was ended on
+        // purpose. A lock screen may send no video, and the no-video retry brought the Desktop
+        // back as a resume five seconds after a successful unlock.
+        if (unlockMode && _unlockFinished) {
+            noVideoRetries = 0
+            connectRetries = 0
         }
 
         // Live "Stream Settings" reconfigure (4.4.0): the user changed resolution/
@@ -340,7 +392,7 @@ Item {
             _pendingRetrySession = session.createReconfiguredSession()
             if (_pendingRetrySession) {
                 SdlGamepadKeyNavigation.enable()
-                streamSegueErrorDialog.text = ""
+                _clearError()
                 stageText = qsTr("Applying new settings…")
                 _override = stageText
                 _contentShown = true
@@ -363,7 +415,7 @@ Item {
                 SdlGamepadKeyNavigation.enable()
 
                 // Suppress the "No video received" error that was queued.
-                streamSegueErrorDialog.text = ""
+                _clearError()
 
                 // ⚠️ The wording does not change. This retry exists to make one launch succeed,
                 // so from the user's side it is still that launch — announcing "reconnecting"
@@ -373,6 +425,7 @@ Item {
                 _contentShown = true
                 window.restoreAfterStream()
 
+                _retryKind = "video"
                 noVideoRetryTimer.start()
                 return
             }
@@ -380,12 +433,31 @@ Item {
             // error-handling path below.
         }
 
+        // 9.0.0: the control stream did not open (a socket error while the client's network was
+        // still settling after a wake — 22/11/2026, the PIN unlock's session). The host accepted
+        // the launch and holds the session, so it is resumed once, a few seconds later, the same
+        // way as the no-video retry: same screen, same words, the error never shown unless the
+        // second try fails too.
+        if (session && session.wasControlConnectFailure() && connectRetries > 0) {
+            _pendingRetrySession = session.createRetrySession()
+            if (_pendingRetrySession) {
+                console.info("[launch] control stream did not open — retrying once as a resume")
+                SdlGamepadKeyNavigation.enable()
+                _clearError()
+                _contentShown = true
+                window.restoreAfterStream()
+                _retryKind = "connect"
+                noVideoRetryTimer.start()
+                return
+            }
+        }
+
         // Not when the failure was diagnosed as host-side: audio reached us, so a line about
         // this network blocking StreamLight contradicts the message it would be appended to.
         // It stays true in general — it just has nothing to do with this failure.
-        if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text
+        if (portTestResult !== 0 && portTestResult !== -1 && _hasError()
                 && !(session && session.hostSideVideoFailure())) {
-            streamSegueErrorDialog.text += "\n\n" + qsTr("This network is blocking StreamLight. Streaming over the Internet may not work while you are on it.")
+            streamSegueErrorDialog.text += (streamSegueErrorDialog.text.length ? "\n" : "") + qsTr("This network is blocking StreamLight · streaming over the Internet may not work while you are on it")
         }
 
         // An unlock session that ends without the pad having decided anything — the launch
@@ -437,7 +509,7 @@ Item {
             stackView.pop()
         }
 
-        if (quitAfter && !streamSegueErrorDialog.text) {
+        if (quitAfter && !_hasError()) {
             // If this was a CLI launch without errors, exit now
             Qt.quit()
         }
@@ -456,7 +528,7 @@ Item {
             // the Qt UI is visible again to prevent losing
             // focus on the dialog which would impact gamepad
             // users.
-            if (streamSegueErrorDialog.text) {
+            if (_hasError()) {
                 streamSegueErrorDialog.quitAfter = quitAfter
                 streamSegueErrorDialog.open()
             }
@@ -481,7 +553,7 @@ Item {
 
         if (!newSession) {
             // Couldn't build a retry session — fall back to the normal error path.
-            streamSegueErrorDialog.text = qsTr("No video received from host.")
+            _setError(qsTr("No video from %1").arg(_hostName || qsTr("the host")), "", "")
             streamSegueErrorDialog.open()
             return
         }
@@ -489,7 +561,7 @@ Item {
         var component = Qt.createComponent("StreamSegue.qml")
         if (component.status !== Component.Ready) {
             console.warn("StreamSegue.qml not ready for retry:", component.errorString())
-            streamSegueErrorDialog.text = qsTr("No video received from host.")
+            _setError(qsTr("No video from %1").arg(_hostName || qsTr("the host")), "", "")
             streamSegueErrorDialog.open()
             return
         }
@@ -509,7 +581,15 @@ Item {
             "session":        newSession,
             "isResume":       true,
             "quitAfter":      quitAfter,
-            "noVideoRetries": noVideoRetries - 1,
+            "noVideoRetries": noVideoRetries - (_retryKind === "video" ? 1 : 0),
+            "connectRetries": connectRetries - (_retryKind === "connect" ? 1 : 0),
+            // 9.0.0: the PIN unlock's session too. Until now a retry dropped all of this and
+            // came back as an ordinary resume of the Desktop, with no pad and nobody told.
+            "unlockMode":       unlockMode,
+            "computerModel":    computerModel,
+            "pcIndex":          pcIndex,
+            "hostName":         hostName,
+            "onUnlockResultFn": onUnlockResultFn,
             "entrance":       "cross"
         })
         if (Window.window) Window.window.markStreamLaunching()
@@ -524,7 +604,7 @@ Item {
         var newSession = _pendingRetrySession
         _pendingRetrySession = null
         if (!newSession) {
-            streamSegueErrorDialog.text = qsTr("Could not apply the new settings.")
+            _setError(qsTr("Could not apply the new settings"), "", "")
             streamSegueErrorDialog.open()
             return
         }
@@ -532,7 +612,7 @@ Item {
         var component = Qt.createComponent("StreamSegue.qml")
         if (component.status !== Component.Ready) {
             console.warn("StreamSegue.qml not ready for reconfigure:", component.errorString())
-            streamSegueErrorDialog.text = qsTr("Could not apply the new settings.")
+            _setError(qsTr("Could not apply the new settings"), "", "")
             streamSegueErrorDialog.open()
             return
         }
@@ -578,7 +658,7 @@ Item {
 
         // A launch's own sound. A launch started with A already has it — UiSound drops the
         // second within 200 ms — so this is for the click, and the one place both pass.
-        if (entrance === "fade" && !unlockMode) UiSound.play(UiSound.Confirm)
+        if (entrance === "fade" && !unlockMode) UiSound.play(UiSound.Launch)     // «Scatto», G2 D13
         _beginEntrance()
 
         // Hook up our signals
@@ -706,7 +786,9 @@ Item {
         // Brief delay so the host's display/encoder finishes warming up before
         // we resume. The cold attempt already gave it the full no-video timeout,
         // so this just covers RTSP teardown/settle of the failed session.
-        interval: 1500
+        // 9.0.0: longer for a control stream that did not open — the client's own network was
+        // still settling (the manual retry that worked came six seconds later).
+        interval: streamSegue._retryKind === "connect" ? 3000 : 1500
         onTriggered: startNoVideoRetry()
     }
 
@@ -831,7 +913,15 @@ Item {
                 console.warn(text)
 
                 // Show the tooltip for 3 seconds
-                var toast = Qt.createQmlObject('import QtQuick.Controls 2.2; ToolTip {}', parent, '')
+                // The app's popup slab, not Material's grey (26/11/2026): the dark glass of the
+                // curtain at the popups' 0.94, its hairline and its light words.
+                var toast = Qt.createQmlObject(
+                    'import QtQuick 2.15; import QtQuick.Controls 2.2; import Theme 1.0; '
+                    + 'ToolTip { id: t; '
+                    + 'background: Rectangle { radius: 12; border.width: 1; border.color: Theme.stageLine; '
+                    + 'color: Qt.rgba(Theme.stageGlassTint.r, Theme.stageGlassTint.g, Theme.stageGlassTint.b, Theme.stageGlassPopupAlpha) } '
+                    + 'contentItem: Text { text: t.text; color: Theme.stageText; font.family: Theme.family; '
+                    + 'font.pixelSize: 15; wrapMode: Text.Wrap } }', parent, '')
                 toast.timeout = 3000
                 toast.text = text
                 toast.y += yOffset
@@ -867,7 +957,6 @@ Item {
     // Session, and the Session is released while this screen is still up: a no-video retry
     // holds it here for another second and a half, and readyForDeletion lands in the middle
     // of that. The stage, the host and the badges are latched for the same reason.
-    readonly property bool   _hasCover: boxArt.toString() !== ""
     property int    _stage: 0
     property string _hostName: ""
     property var    _badges: []
@@ -962,34 +1051,38 @@ Item {
     }
 
     /*
-     * Background: the app's own floor, with the blurred box art of whatever is starting
-     * laid over it — the same drawing the host page uses, from the same component.
+     * Background. 9.0.0 (plan phase 7, variant A «Wallpaper» of TendeVetroMockup.qml, 23/11/2026):
+     * the game's wallpaper, darker at each step, or its blurred cover when it has none
+     * (CurtainBackdrop) — the picture the host page stood on, so crossing into the launch the
+     * background does not change under you at the one moment nothing else should move. GameArt
+     * holds the pictures the host page already asked for, by the app's name.
      *
-     * It used to be a gradient built from two colours sampled out of the cover. That was a
-     * second picture of the same game, so crossing from the host page into the launch the
-     * background changed under you at the one moment when nothing else should move.
-     *
-     * With no artwork (a CLI launch, the PIN pad, a game with no cover) CoverAmbient draws
-     * nothing and the floor below is what shows — which is also what the PIN pad wanted
-     * anyway: it should look like part of the app, not like a launch that lost its picture.
-     *
-     * 6.1.0: the waves only on the PIN pad, never on a game's launch screen. At normal
-     * speed: Home does not count the unlock's own session as a stream either
-     * (HomeScreen._runningFor), and the two must agree.
-     *
-     * 7.0.0: unchanged, by decision (13/10/2026) — it only rises out of the black now.
+     * The PIN pad stands on the host's own picture, blurred, or on Nebbia (PinBackdrop). Its
+     * slab looks through that, not through the pages (pinGlass). Home does not count the
+     * unlock's own session as a stream (HomeScreen._runningFor), and this screen draws no game
+     * for it either.
      */
-    AmbientBackground {
-        waves: streamSegue.unlockMode
-        // The curtain stays dark in Light (7.0.0); the PIN pad follows the theme.
-        dark: !streamSegue.unlockMode
+    CurtainBackdrop {
+        anchors.fill: parent
+        visible: !streamSegue.unlockMode
         opacity: streamSegue._bgOpacity
+        running: visible
+        hero: GameArt.revision >= 0 && streamSegue.appName !== "" ? GameArt.hero(streamSegue.appName) : ""
+        boxArt: streamSegue.boxArt
+        darkness: 0.18 + 0.14 * Math.min(3, streamSegue._stage)
     }
 
-    CoverAmbient {
-        source: streamSegue.unlockMode ? "" : streamSegue.boxArt
+    PinBackdrop {
+        id: pinBackdrop
+        anchors.fill: parent
+        visible: streamSegue.unlockMode
         opacity: streamSegue._bgOpacity
+        picture: streamSegue.unlockMode && streamSegue.computerModel && streamSegue.pcIndex >= 0
+                 ? streamSegue.computerModel.hostStageImage(streamSegue.pcIndex) : ""
     }
+    // The window's buttons (CaptionButtons in main.qml): light on everything here, but for the PIN
+    // pad standing on the pale Nebbia of Light.
+    readonly property bool captionOnDark: !unlockMode || !Theme.light || pinBackdrop.showingPicture
 
     CurtainHorizon {
         anchors.fill: parent
@@ -999,8 +1092,8 @@ Item {
 
         hostName: streamSegue._hostName
         badges: streamSegue._badges
-        boxArt: streamSegue.boxArt
-        kicker: streamSegue.isResume ? qsTr("RESUMING") : qsTr("NOW STARTING")
+        hostBadge: streamSegue.hostBadge
+        logo: GameArt.revision >= 0 && streamSegue.appName !== "" ? GameArt.logo(streamSegue.appName) : ""
         gameName: streamSegue._c && streamSegue._c.gameName !== "" ? streamSegue._c.gameName
                                                                     : streamSegue.appName
         status: streamSegue._status
@@ -1039,7 +1132,9 @@ Item {
 
         readonly property int  _glyph: Math.max(22, Math.round(streamSegue._h * 0.028))
         readonly property int  _font:  Math.max(10, Math.round(streamSegue._h * 0.016))
-        readonly property color _dim:  streamSegue.unlockMode ? Theme.text2 : Theme.stageText2
+        // 11/12/2026 (Marcello, Light after a WOL): on the pale Nebbia of the PIN screen the stage's
+        // white words vanished — dark there, as the window's buttons (captionOnDark).
+        readonly property color _dim:  streamSegue.captionOnDark ? Theme.stageText2 : Theme.text2
 
         // "B" as the app means it, which is what the user's controller calls B on every
         // vendor — the glyph resolver handles that, including Nintendo's swapped faces.
@@ -1052,7 +1147,7 @@ Item {
                 buttonKey: "B"
                 keyLabel: "Esc"
                 size: hintRow._glyph
-                onDark: !streamSegue.unlockMode
+                onDark: streamSegue.captionOnDark
             }
 
             Label {
@@ -1072,12 +1167,12 @@ Item {
                 buttonKey: "X"
                 keyLabel: "X"
                 size: hintRow._glyph
-                onDark: !streamSegue.unlockMode
+                onDark: streamSegue.captionOnDark
             }
 
             Label {
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("cancel")
+                text: qsTr("Cancel")
                 font.pointSize: hintRow._font
                 color: hintRow._dim
             }
@@ -1105,7 +1200,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Connecting…")
             font.pointSize: Math.max(13, Math.round(streamSegue._h * 0.026))
-            color: Theme.text
+            // Dark on the pale Nebbia of Light (11/12/2026), white on a picture or in Dark.
+            color: streamSegue.captionOnDark ? Theme.stageText : Theme.text
         }
     }
 
@@ -1116,6 +1212,7 @@ Item {
         anchors.fill: parent
         visible: false
         hostName: streamSegue.hostName
+        onPicture: pinBackdrop.showingPicture
 
         onDigitPressed: function (digit) {
             if (!session) return

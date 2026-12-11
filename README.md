@@ -44,23 +44,22 @@ Everything below is in the current release, whichever version first introduced i
 - **DualSense haptics** *(7.0.0+)* — the fine vibration games play through the DualSense's actuators reaches the controller in your hands, over USB or Bluetooth, from a Vibeshine or Vibepollo 2.0.1+ host with its *DualSense USB audio and haptics* component
 
 **🏠 Home and the host page**
-- **Home** is your hosts as tabs under the wordmark. The selected one's card takes the left of the screen — name, state, addresses, stream settings and actions at once — and its game stands beside it. **LB / RB** move between hosts, **LT / RT** between that host's profiles — as on the host page *(7.0.0+)*
-- **Moving background** *(6.0.0+)* — waves in your accent colour rise over the lower three quarters of Home, Settings and the PIN pad, twice as fast while a host is streaming. Still with *Reduce animations*, paused behind dialogs
+- **Home** *(9.0.0+)* is a large tile with the game you last played on the selected host, on its wallpaper, the other games you played there lately and, along the foot, the host's dock — name, state, stream settings and actions at once (the addresses are in Options → Details). The hosts sit in a strip at the top: **LB / RB** move between them, **LT / RT** between that host's profiles — as on the host page *(7.0.0+)*
+- **Moving background** *(6.0.0+)* — waves in your accent colour rise over the lower three quarters of Home, Settings, the StreamTweak section, the profiles and the PIN pad, twice as fast while a host is streaming. Still with *Reduce animations*, paused behind dialogs
 - **Opening animation** *(6.0.0+)* — the waves rise, the icon fades in and a band of light writes STREAMLIGHT before Home appears; any button skips it, and *Settings → Interface* turns it off
 - **Start at sign-in** *(8.2.0+)* — StreamLight opens when you sign in to Windows and asks where to go: **A** for StreamLight, **B** for the Windows desktop, StreamLight by itself after 10 seconds. No host is contacted before you choose. Switched on in *Settings → Interface*
 - **The TV follows this PC** *(8.4.0+)* — with an LG webOS TV, *Settings → TV* pairs it once and then the TV comes on and switches to this PC's input when the PC starts, and goes off when it shuts down; a restart or sleep leaves it on. A small StreamLight service does it from boot, so the TV is on at the Windows sign-in screen too. A TV showing another input or app is left alone, and a soundbar on HDMI goes off with it. LG webOS TVs only
-- **The host page** puts the library down the left at full height and the game in the spotlight beside it — cover, name, store, and the right verb (*Resume* if it is already running, *Play* if not)
-- **Grid of covers** *(8.1.0+)* — the left stick click or **V** turns the host page's list into a wall of covers, keeping the selected game; in the grid the bottom bar carries Play, Per-game settings and Stop, and the covers mark the game streaming now, the last one played and the pinned ones. *Settings → Interface* picks the layout, the cover size and whether titles show
-- **Library search** *(8.4.0+)* — a magnifier before *ALL* on the host page (**LB** from ALL, **/** or **Ctrl+F**, a click) searches the library in both layouts as you type, ignoring case, accents and punctuation; with a controller **A** opens the on-screen keyboard, and **B** goes back to the tab you came from with the game found selected
-- **All, Games and Apps** *(5.9.0+, All 6.1.0+)* — **LB / RB** switch the host page between everything you can launch, the games, and everything else: Desktop, Virtual Display, Steam Big Picture and the host's controls, which open with *Open* and never count hours. The page reopens on the tab you last chose on that host *(6.3.0+)*, All the first time; **LT / RT** move the host's profile
-- **Move between Games and Apps** *(6.1.0+)* — the **right stick click** or **M** moves the selected entry to the other tab, remembered per host. The host's own controls stay on Apps
+- **The host page** *(9.0.0+)* stands on the focused game's wallpaper, with its logo and the right verb (*Resume* if it is already running, *Play* if not) above two rows of covers, GAMES and APPS
+- **Grid of covers** *(8.1.0+)* — the left stick click or **V** turns the host page's rows into a wall of covers, keeping the selected game; the covers mark the game streaming now and the last one played. *Settings → Interface* picks the layout, how many full rows fit *(9.0.0+)* and whether titles show
+- **Library search** *(8.4.0+)* — a magnifier before *GAMES* on the host page (**LB** from GAMES, **/** or **Ctrl+F**, a click) searches the library in both layouts as you type, ignoring case, accents and punctuation; with a controller **A** opens the on-screen keyboard, and **B** goes back to the tab you came from with the game found selected
+- **Games and Apps** *(5.9.0+)* — **LB / RB** switch the host page between the games and everything else: Desktop, Virtual Display, Steam Big Picture and the host's controls, which open with *Open* and never count hours. The page reopens on the section you last chose on that host *(6.3.0+)*; **LT / RT** move the host's profile
+- **Your own order** *(9.0.0+)* — **Start** or **P** sorts each section A–Z, by last launched or in your own order; the **right stick click** or **M** picks the selected entry up to carry it along the row or *(6.1.0+)* to the other section, remembered per host. The host's own controls stay on Apps
 - **Remote Input and Remote Monitor** *(5.9.0+)* — the host controls of Vibeshine and Vibepollo 2.0 open beside a running game, and their results and confirmation requests appear as messages and Yes/No questions rather than errors
-- **Last played** *(5.7.0+)* — the game you last streamed on that host fills the right of its card, with how long ago you left it and the hours you have played it in total. **Play again** starts it without opening the library, and the same game sits first on the host page under *Last played*
-- **Play time** *(5.7.0+)* — how long you have streamed each game, beside the store on every row. Filed under the game's name, so it survives a reinstall, and resettable from the per-game panel
-- **Pinned games** *(6.0.0+)* — **Start** on the pad (Menu / Options / +) or **P** pins the selected game: pinned games sit under their own heading right after *Last played*, alphabetically, marked with a pin on the row. Kept per host and by name, so a pin survives a reinstall
-- **Resume from Home** *(6.0.0+)* — while a host is streaming, its card shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play again*
+- **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play again** starts it without opening the library, and on the host page its cover says *Last played*
+- **Play time** *(5.7.0+)* — how long you have streamed each game, beside its name under the selected cover and on its page. Filed under the game's name, so it survives a reinstall, and resettable from the game's page
+- **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play again*
 - **Wake through a second network card** *(8.1.0+)* — the *Wake-on-LAN* tile in a host's Options takes the MAC address of another card of the same PC; **Wake** sends the magic packet to both
-- **Per-host backgrounds** — *(7.0.0+: a small popup that previews on the card)* a picture of your own, and *(6.0.0+)* how much of the moving background shows through the card, from 70% to 100%. Without a picture the card wears your accent colour, in a gradient
+- **Per-host backgrounds** — *(7.0.0+: a small popup that previews on Home)* a picture of your own, and *(9.0.0+)* how dark Home makes it, up to 60%. Without a picture Home shows a soft colour background, in your accent or a colour of your own — all in the host's *Options → Background*
 - **Your accent colour** *(7.0.0+: a palette of 24, previewed live)* — or any hex code. Status colours never follow it: online stays green, a pending link change amber, *Shutdown* red
 - **Light or dark** *(7.0.0+)* — *Dark*, *Light*, *System* or *Auto* (sunrise and sunset, or two set hours), switched from Home with the right stick click, and an interface scale of 90%, 100% or 110%
 - **Time, date and battery** in the top right of every screen, in the clock and date format you read
@@ -95,7 +94,7 @@ Everything below is in the current release, whichever version first introduced i
 
 These cross the bridge and need both apps. The version shown is the **minimum StreamTweak** on the host.
 
-- **StreamTweak section** *(10.0.0+)* — StreamTweak's logo on the host card opens the host's own pages, on the pad: a **Dashboard** of the host at rest (GPU, temperature, VRAM, CPU and RAM as they are now, who is streaming from it, link speed with Match and Restore, spatial audio, Windows Update), its **Sessions** — the history with each verdict, its four checks and a timeline read with the right stick (from 10.0.4 with every series of Host compute and Host power), two sessions side by side, and *(8.2.0+, StreamTweak 10.0.6)* a session deleted with the right stick click —, its **Library** — the games the streaming server lists, and *Sync and restart* to add new ones without going to the host —, its **Apps** managed by StreamTweak and **NVIDIA Sentinel**. Changing anything needs **Host management** for this device, granted on the host; without it the pages are read-only, and only switches ever travel — no path, no command
+- **StreamTweak section** *(10.0.0+)* — StreamTweak's logo in the host's dock on Home opens the host's own pages, on the pad: a **Dashboard** of the host at rest (who is streaming from it, link speed with Match and Restore, spatial audio, Windows Update), its **Sessions** — the history with each verdict, its four checks and a timeline read with the right stick (from 10.0.4 with every series of Host compute and Host power), two sessions side by side, and *(8.2.0+, StreamTweak 10.0.6)* a session deleted with the right stick click —, its **Library** — the games the streaming server lists, and *Sync and restart* to add new ones without going to the host —, its **Apps** managed by StreamTweak and **NVIDIA Sentinel**. Changing anything needs **Host management** for this device, granted on the host; without it the pages are read-only, and only switches ever travel — no path, no command
 
 All of them are switched on **per host**, in the **Setup** tab of the host's StreamTweak section *(Settings → StreamTweak before 8.0.0)* — a host added from StreamLight 5.2.0 on starts off, and hosts you were already using StreamTweak with are switched on for you on first run. Streaming itself is never affected either way.
 
@@ -104,6 +103,7 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **A game left open after Quit** *(9.2.3+)* — a few seconds after a **Quit session**, StreamLight asks StreamTweak whether the game is still running and says so when the streaming server could not close it, as with Xbox app games; *(8.2.0+)* a game that is only slow to close is asked about again for half a minute first
 - **Remote PIN unlock** *(8.1.0+)* — after a **Wake**, or *(7.0.0+)* from the **Unlock** button of any host sitting at its lock screen and before any launch on it, a controller-navigable number pad takes its Windows PIN. The session carrying the PIN is never shown and never recorded on the host; wrong attempts stop at three, since Windows suspends the PIN after a few failures
 - **Host metrics in the overlay** *(4.4.0+)* — GPU %, encoder %, GPU temperature, VRAM, CPU and network TX, hidden entirely when StreamTweak is unreachable
+- **Game wallpapers and logos** *(10.5.0+)* — the host looks up each synced game's wallpaper and logo from its store and sends StreamLight the addresses only; the host page, the game page and the launch curtain stand on them. Without it, StreamLight can ask Steam itself (Settings → Interface → *Game art from the internet*)
 - **Store badges** *(5.0.0+)* — which store the selected game comes from, its mark beside its name on the host page: Steam, Epic, GOG, Ubisoft, Xbox, Battle.net and EA App
 - **Session quality reporting** *(5.2.0+)* — FPS, drops, RTT, jitter, decode latency and bitrate sent every second; StreamTweak turns them into a grade and charts
 - **Delivered vs target bitrate** *(8.0.0+)* — StreamLight reports the rate it was told to aim for, so the host can show what it actually delivered against it. Neither side can work that out alone
@@ -115,43 +115,17 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host
 
-## ✨ What's New in 8.8.4 — Straight Answer
+## ✨ What's New in 9.0.0 — Showcase
 
-Works with any host.
+Works with any host; StreamTweak 10.5.0 finds the games' wallpapers and logos on the host.
 
-- **Updates finish on Restart, said plainly** — the Power chooser's *Install updates* switch under Shut down did nothing: the updates waiting were already installed, and only a restart finishes them. With updates waiting, Restart now reads **Update & restart** and a shut down says they stay pending, for this PC and the host alike
-
-## ✨ What's New in 8.8.3 — Full Name
-
-Works with any host.
-
-- **Longer profile names** — 20 characters, up from 14
-- **Names in full in Home's profile list** — the list (**Start** / **W**) is as wide as its longest row, so a name is no longer cut to make room for the settings beside it
-- **No flood of refused commands** — a host that approved this device but refuses its signed commands is no longer asked again in a loop, and its refusal no longer shows up on the card as the Tailscale address
-
-## ✨ What's New in 8.8.2 — Light Step
-
-Works with any host.
-
-- **A shadow under the host card** — the large card on Home casts the same shadow as the game covers, in place of the thin line round it
-- **Quiet during a stream** — Home stops asking the hosts for their state while a game is streaming or the window is minimized, and asks one question where it asked two
-- **Smoother timeline cursor** — moving along a session's timeline no longer redraws the whole chart
-
-## ✨ What's New in 8.8.1 — Clean Lines
-
-Works with any host.
-
-- **Cleaner profile dialogs** — one border on the profile list instead of two, the selected setting no longer runs under the scroll bar, and the footer hints sit on one line
-- **Fewer hints** — ◀ Profiles, ◀ Game and ▶ Settings are gone from the footer: the D-pad moves between the two sides as everywhere else
-
-## ✨ What's New in 8.8.0 — In Order
-
-Works with any host.
-
-- **Host profiles, redone** — the dialog fills the window: your profiles and Global in a list on the left, walked with the D-pad, every setting in one list on the right, divided into sections instead of tabs. Global can be changed from here too
-- **One badge per setting** — **A** opens a value into every choice, **◀ ▶** choose, **A** confirms, **B** leaves it as it was; on Bitrate, a slider
-- **Sort your profiles** — Alphabetical, Created or Custom; in Custom **R3** (**M**) picks a profile up, **▲ ▼** carry it, **A** puts it down, or drag it with the mouse. The same order in the **LT / RT** cycle and in Home's profile list (**Start** / **W**)
-- **Per-game settings** in the same layout, with the game on the left
+- **A new Home** — a large tile framed by the waves: your last game on the host with its wallpaper, logo and **Play again**, the other games you played there lately, the host's dock along the foot and the hosts in a strip at the top
+- **Game wallpapers and logos** — Home, the host page, the game page and the launch curtain stand on the game's own wallpaper; logos only from Steam, and only when truly transparent — otherwise the game's name
+- **The host page rebuilt** — GAMES and APPS as two rows of covers or a **grid**, each section in A–Z, Last launched or your own order; pinned games became the start of your own order
+- **Pages for a game and for a host's profiles** — settings as tiles in rows, one per section, the choices in a small menu beside them
+- **The launch curtain on the game** and **the PIN pad on the host's picture**
+- **A new look** — translucent panels with a thin edge, nearly solid popups, the focus as a thin line in your accent, tabs in rounded strips, **Options** as a menu beside its button, popups that name the action on their button, new navigation sounds
+- **One scale for the whole app**, and **the keyboard one to one with the controller** on every page
 
 *Older releases are in [changelog.txt](changelog.txt).*
 

@@ -27,7 +27,7 @@ public:
     bool hasTv() const;
     ULONGLONG lastActivity() const { return m_Pipe ? m_Pipe->lastActivity() : 0; }
 
-    void suspending();
+    void suspending(bool afterSignOut);
     void resumed();
     void shutdownRequested(const QString& source, bool restart, const QString& type);
     void booted(int bootType);

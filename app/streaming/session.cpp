@@ -45,6 +45,7 @@
 #include <QtEndian>
 #include <QCoreApplication>
 #include <QThreadPool>
+#include <QThread>
 #include <QNetworkAccessManager>
 #include <QPainter>
 #include <QImage>
@@ -103,6 +104,11 @@ void Session::clStageStarting(int stage)
 
 void Session::clStageFailed(int stage, int errorCode)
 {
+    // 9.0.0: read by StreamSegue to retry once (see Session::wasControlConnectFailure).
+    if (stage == STAGE_CONTROL_STREAM_START) {
+        s_ActiveSession->m_ControlConnectFailed = true;
+    }
+
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
@@ -185,6 +191,21 @@ void Session::clConnectionTerminated(int errorCode)
                                                  tr("Try disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution."));
         break;
 
+    case -1:
+        /*
+         * 9.0.0 (issue #18, and TW3 on the SER9 on 22/11/2026): -1 is the host's control stream
+         * disconnecting with no termination message. When a game ends on Vibeshine/Vibepollo the
+         * host sends the termination and drops the ENet peer a few ms later; with pad traffic in
+         * flight the client receives both in one round and ENet throws the termination away
+         * (memory streamlight-issue-18). So a game quit inside the game came out as
+         * "Connection terminated, error -1". The message is held: at the end of the session the
+         * host is asked whether a game is still running — none, and it was the game ending; still
+         * one, or no answer, and the message is shown as before (DeferredSessionCleanupTask).
+         */
+        s_ActiveSession->m_UnexpectedTermination = true;
+        s_ActiveSession->m_PendingUnexpectedDisconnect = true;
+        break;
+
     default:
         s_ActiveSession->m_UnexpectedTermination = true;
 
@@ -252,12 +273,17 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
 
     switch (connectionStatus)
     {
-    case CONN_STATUS_POOR:
-        s_ActiveSession->m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                                            s_ActiveSession->m_StreamConfig.bitrate > 5000 ?
-                                                                "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
+    case CONN_STATUS_POOR: {
+        // 9.0.0 (S52, G7 D6): the host by its name, never "PC".
+        const QString host = s_ActiveSession->m_Computer != nullptr ? s_ActiveSession->m_Computer->name
+                                                                    : QStringLiteral("the host");
+        const QByteArray text = (s_ActiveSession->m_StreamConfig.bitrate > 5000
+                                 ? QStringLiteral("Slow connection to %1\nLower the bitrate")
+                                 : QStringLiteral("Poor connection to %1")).arg(host).toUtf8();
+        s_ActiveSession->m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
         s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         break;
+    }
     case CONN_STATUS_OKAY:
         s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
         break;
@@ -704,31 +730,47 @@ int Session::slowLaunchAfterMs() const
     return static_cast<int>(PlaytimeManager::get()->slowLaunchAfterMs(uuid, m_App.name));
 }
 
-QStringList Session::streamBadges() const
+QVariantList Session::streamBadges() const
 {
-    // The Home card's wording (HostStage._resLabel/_codecLabel), so a host reads the same on
-    // the card you launched from and on the curtain that follows it.
-    QStringList b;
+    // Home's dock (HostStage) and the host page (AppsScreen) build the same four badges in QML:
+    // the words of _resLabel / _codecLabel / _audioLabel and the same icons of Segoe Fluent
+    // Icons, so a stream reads the same on the card you launched from and on the curtain.
+    auto badge = [](char16_t glyph, const QString& text) {
+        return QVariantMap { { QStringLiteral("glyph"), QString(QChar(glyph)) },
+                             { QStringLiteral("text"), text } };
+    };
+
+    QStringList video;
     const int w = m_Preferences->width, h = m_Preferences->height;
-    if (w == 3840 && h == 2160)      b << QStringLiteral("4K");
-    else if (w == 2560 && h == 1440) b << QStringLiteral("1440p");
-    else if (w == 1920 && h == 1080) b << QStringLiteral("1080p");
-    else if (w == 1280 && h == 720)  b << QStringLiteral("720p");
-    else                             b << QStringLiteral("%1×%2").arg(w).arg(h);
+    if (w == 3840 && h == 2160)      video << QStringLiteral("4K");
+    else if (w == 2560 && h == 1440) video << QStringLiteral("1440p");
+    else if (w == 1920 && h == 1080) video << QStringLiteral("1080p");
+    else if (w == 1280 && h == 720)  video << QStringLiteral("720p");
+    else                             video << QStringLiteral("%1×%2").arg(w).arg(h);
+    video << QStringLiteral("%1 FPS").arg(m_Preferences->fps);
+    if (m_Preferences->enableHdr) video << QStringLiteral("HDR");
 
-    b << QStringLiteral("%1 FPS").arg(m_Preferences->fps);
-    if (m_Preferences->enableHdr) b << QStringLiteral("HDR");
-
+    QString codec;
     switch (m_Preferences->videoCodecConfig) {
-    case StreamingPreferences::VCC_FORCE_H264:     b << QStringLiteral("H.264"); break;
+    case StreamingPreferences::VCC_FORCE_H264:     codec = QStringLiteral("H.264"); break;
     case StreamingPreferences::VCC_FORCE_HEVC:
     case StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED:
-                                                    b << QStringLiteral("HEVC"); break;
-    case StreamingPreferences::VCC_FORCE_AV1:      b << QStringLiteral("AV1"); break;
-    case StreamingPreferences::VCC_FORCE_PYROWAVE: b << QStringLiteral("PyroWave"); break;
-    default: break;   // "Auto codec" says nothing about this stream: left out
+                                                    codec = QStringLiteral("HEVC"); break;
+    case StreamingPreferences::VCC_FORCE_AV1:      codec = QStringLiteral("AV1"); break;
+    case StreamingPreferences::VCC_FORCE_PYROWAVE: codec = QStringLiteral("PyroWave"); break;
+    default:                                        codec = QObject::tr("Auto codec"); break;
     }
-    return b;
+
+    const QString audio = m_Preferences->audioConfig == StreamingPreferences::AC_51_SURROUND ? QStringLiteral("5.1")
+                        : m_Preferences->audioConfig == StreamingPreferences::AC_71_SURROUND ? QStringLiteral("7.1")
+                        : QObject::tr("Stereo");
+
+    return {
+        badge(u'', video.join(QStringLiteral(" · "))),                                         // Video
+        badge(u'', QStringLiteral("%1 Mbps").arg(qRound(m_Preferences->bitrateKbps / 1000.0))), // SpeedHigh
+        badge(u'', codec),                                                                       // MapLayers
+        badge(u'', audio),                                                                       // Volume
+    };
 }
 
 Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences)
@@ -1454,11 +1496,6 @@ void Session::refreshHostCapabilities()
 
 bool Session::validateLaunch(SDL_Window* testWindow)
 {
-    if (!m_Computer->isSupportedServerVersion) {
-        emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of StreamLight. You must update StreamLight to stream from %1.").arg(m_Computer->name));
-        return false;
-    }
-
     if (m_Preferences->absoluteMouseMode && !m_App.isAppCollectorGame) {
         emitLaunchWarning(tr("Your selection to enable remote desktop mouse mode may cause problems in games."));
     }
@@ -1816,6 +1853,33 @@ private:
         // 7.0.2: read by the launch screen in sessionFinished(), to ask StreamTweak afterwards
         // whether the game really went (Session::endedWithQuit()).
         m_Session->m_EndedWithQuit = shouldQuit;
+
+        // 9.0.0 (#18): the -1 held back in clConnectionTerminated. Ask the host whether a game
+        // is still running — twice, a second apart, because the host may still be tearing the
+        // app down. No game: it was the game ending, and nothing is shown. A game, or no answer:
+        // the connection really broke, and the message is the one it always was.
+        if (m_Session->m_PendingUnexpectedDisconnect) {
+            m_Session->m_PendingUnexpectedDisconnect = false;
+            int currentGame = -1;
+            for (int attempt = 0; attempt < 2 && currentGame != 0; attempt++) {
+                if (attempt > 0) {
+                    QThread::msleep(1000);
+                }
+                try {
+                    NvHTTP http(m_Session->m_Computer);
+                    currentGame = NvHTTP::getCurrentGame(http.getServerInfo(NvHTTP::NvLogLevel::NVLL_NONE, true));
+                } catch (...) {
+                    currentGame = -1;
+                }
+            }
+            if (currentGame == 0) {
+                qInfo() << "[end] control stream dropped (-1), but the host runs no game any more: the game ended on the host";
+            }
+            else {
+                qInfo() << "[end] control stream dropped (-1); host current game:" << currentGame;
+                emit m_Session->displayLaunchError(Session::tr("Connection terminated") + "\n\n" + Session::tr("Error code: %1").arg(-1));
+            }
+        }
 
         // Notify the UI
         if (shouldQuit) {
@@ -2225,7 +2289,8 @@ void Session::notifyMouseEmulationMode(bool enabled)
     // We re-use the status update overlay for mouse mode notification
     m_ClipboardNoticeShown = false;
     if (m_MouseEmulationRefCount > 0) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
+        // 9.0.0 (S52): the name the Stream Settings panel gives it, and its own words.
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Mouse control on\nHold Start to turn it off");
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
     }
     else {
@@ -2242,7 +2307,8 @@ void Session::showClipboardNotice(const QString& text)
     m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.toUtf8().constData());
     m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
     m_ClipboardNoticeShown = true;
-    QTimer::singleShot(3000, this, [this]() {
+    // 4 s, the app's notice (G8 D7; 3 s until 9.0.0).
+    QTimer::singleShot(4000, this, [this]() {
         // Only if nothing has taken the corner since: a warning that arrived meanwhile stays.
         if (m_ClipboardNoticeShown.exchange(false))
             m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
@@ -2676,6 +2742,11 @@ Session* Session::createRetrySession()
     StreamingPreferences* prefs = m_Preferences->clone();
     Session* session = new Session(m_Computer, m_App, prefs);
     prefs->setParent(session);
+    // ⚠️ 11/12/2026 (SER9, Light, after a WOL): the PIN unlock's session too. The segue carried
+    // unlockMode to the retry (9.0.0) but the Session did not, so after a 10055 the retry was an
+    // ordinary stream: its window revealed over the pad, showing the host's logon screen, and the
+    // pad's keys sent to the host. setUnlockMode() is the only state QML sets on a Session.
+    session->m_UnlockMode = m_UnlockMode;
     return session;
 }
 
@@ -2713,7 +2784,7 @@ void Session::beginLinkMatch()
     // The curtain opens here, before anything else: this is the first moment the user has
     // committed to a launch, and from now until the game is on screen there is always
     // something to say.
-    m_Curtain.begin(m_App.name);
+    m_Curtain.begin(m_App.name, hostName());
 
     // ⚠️ After the curtain, not before: the launch screen takes the game's name from it, so
     // returning above this line would leave a nameless launch screen on every host whose

@@ -64,10 +64,11 @@ Item {
         visible: glyph._resolved !== ""
         anchors.fill: parent
         source: glyph._resolved
-        // Twice the drawn size, like the status bar: these are SVGs rasterised once at
-        // sourceSize, so asking for the exact pixel size leaves them soft on a scaled display.
-        sourceSize.width:  glyph.implicitWidth  * 2
-        sourceSize.height: glyph.implicitHeight * 2
+        // Three times the drawn size (25/11/2026; it was twice, and on a 4K screen at 150 % the
+        // edges showed their pixels): these are SVGs rasterised once at sourceSize, then drawn
+        // through the window's device pixel ratio and any scale above them.
+        sourceSize.width:  glyph.implicitWidth  * 3
+        sourceSize.height: glyph.implicitHeight * 3
         fillMode: Image.PreserveAspectFit
         mipmap: true
     }

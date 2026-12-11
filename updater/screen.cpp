@@ -180,6 +180,13 @@ void drawText(Gdiplus::Graphics& g, const Gdiplus::FontFamily* family, double px
                  Gdiplus::StringFormat::GenericTypographic(), &brush);
 }
 
+void fillPlain(Gdiplus::Graphics& g, double x, double y, double w, double h, quint32 colour)
+{
+    if (w <= 0 || h <= 0) return;
+    Gdiplus::SolidBrush brush(argb(colour));
+    g.FillRectangle(&brush, Gdiplus::REAL(x), Gdiplus::REAL(y), Gdiplus::REAL(w), Gdiplus::REAL(h));
+}
+
 void fillRounded(Gdiplus::Graphics& g, double x, double y, double w, double h, quint32 colour)
 {
     if (w <= 0 || h <= 0) return;
@@ -210,7 +217,9 @@ void drawFloor(BYTE* bits, int w, int h, const Look& look)
         const double p = h > 1 ? double(y) / (h - 1) : 0;
         quint32 a, b;
         double k;
-        if (p <= 0.7) { a = look.top; b = look.mid; k = p / 0.7; }
+        if (look.hasTop2 && p <= 0.35) { a = look.top; b = look.top2; k = p / 0.35; }
+        else if (look.hasTop2 && p <= 0.7) { a = look.top2; b = look.mid; k = (p - 0.35) / 0.35; }
+        else if (p <= 0.7) { a = look.top; b = look.mid; k = p / 0.7; }
         else { a = look.mid; b = look.foot; k = (p - 0.7) / 0.3; }
         double rgb[3];
         for (int c = 0; c < 3; ++c) {
@@ -353,21 +362,19 @@ void paint(State& st, HDC target)
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
 
-        QString status, percent;
+        QString status;
         switch (st.phase) {
         case ScreenPhase::Closing:    status = QStringLiteral("Closing StreamLight"); break;
-        case ScreenPhase::Installing: status = QStringLiteral("Installing");
-                                      percent = QStringLiteral("%1%").arg(st.progress / 10); break;
-        case ScreenPhase::Starting:   status = QStringLiteral("Starting StreamLight");
-                                      percent = QStringLiteral("100%"); break;
+        case ScreenPhase::Installing: status = QStringLiteral("Installing \u00B7 %1%").arg(st.progress / 10); break;
+        case ScreenPhase::Starting:   status = QStringLiteral("Starting StreamLight"); break;
         case ScreenPhase::Failed:     status = QStringLiteral("The update did not install"); break;
         }
-        drawText(g, st.fonts.medium, look.statusPx, status, look.statusX, look.statusBaseline, look.text, Left);
-        drawText(g, st.fonts.mono, look.percentPx, percent, look.percentRight, look.percentBaseline, look.text2, Right);
-        fillRounded(g, look.bar[0], look.bar[1], look.bar[2], look.bar[3], look.line);
+        drawText(g, st.fonts.medium, look.statusPx, status, look.statusCx, look.statusBaseline, look.text, Centre);
+        // The thread along the bottom edge (S51), square like the launch curtain's.
+        fillPlain(g, look.bar[0], look.bar[1], look.bar[2], look.bar[3], look.line);
         const double done = st.phase == ScreenPhase::Starting ? 1.0
                           : st.phase == ScreenPhase::Installing ? st.progress / 1000.0 : 0.0;
-        fillRounded(g, look.bar[0], look.bar[1], look.bar[2] * done, look.bar[3], look.ink);
+        fillPlain(g, look.bar[0], look.bar[1], look.bar[2] * done, look.bar[3], look.ink);
     }
     BitBlt(target, 0, 0, st.width, st.height, frameDc, 0, 0, SRCCOPY);
     SelectObject(frameDc, old);
@@ -513,10 +520,13 @@ bool parseLook(const QByteArray& json, Look& out)
             || !colour(c.value(QStringLiteral("text3")), l.text3) || !colour(c.value(QStringLiteral("line")), l.line)) {
         return false;
     }
+    if (c.contains(QStringLiteral("top2"))) {
+        if (!colour(c.value(QStringLiteral("top2")), l.top2)) return false;
+        l.hasTop2 = true;
+    }
 
     const QJsonObject word = o.value(QStringLiteral("word")).toObject();
     const QJsonObject status = o.value(QStringLiteral("status")).toObject();
-    const QJsonObject percent = o.value(QStringLiteral("percent")).toObject();
     const QJsonObject version = o.value(QStringLiteral("version")).toObject();
     if (!nums(o.value(QStringLiteral("icon")), 4, -maxXY, maxXY, l.icon)
             || !nums(o.value(QStringLiteral("bar")), 4, -maxXY, maxXY, l.bar)
@@ -524,11 +534,8 @@ bool parseLook(const QByteArray& json, Look& out)
             || !num(word.value(QStringLiteral("baseline")), -maxXY, maxXY, l.wordBaseline)
             || !nums(word.value(QStringLiteral("x")), 11, -maxXY, maxXY, l.wordX)
             || !num(status.value(QStringLiteral("px")), 1, 1000, l.statusPx)
-            || !num(status.value(QStringLiteral("x")), -maxXY, maxXY, l.statusX)
+            || !num(status.value(QStringLiteral("cx")), -maxXY, maxXY, l.statusCx)
             || !num(status.value(QStringLiteral("baseline")), -maxXY, maxXY, l.statusBaseline)
-            || !num(percent.value(QStringLiteral("px")), 1, 1000, l.percentPx)
-            || !num(percent.value(QStringLiteral("right")), -maxXY, maxXY, l.percentRight)
-            || !num(percent.value(QStringLiteral("baseline")), -maxXY, maxXY, l.percentBaseline)
             || !num(version.value(QStringLiteral("px")), 1, 1000, l.versionPx)
             || !num(version.value(QStringLiteral("cx")), -maxXY, maxXY, l.versionCx)
             || !num(version.value(QStringLiteral("baseline")), -maxXY, maxXY, l.versionBaseline)) {
@@ -558,27 +565,29 @@ Look defaultLook()
     l.foot = tint(floor, accent, 0.20);
     l.ink = accent;
     const double s = l.dpr, u = l.u;
-    const double iconSize = 150 * u;
+    // As UpdateScreen lays it out (S51): icon and word where the opening animation leaves them,
+    // centred at 44 % of the height; the status centred under them; the thread at the bottom edge.
+    const double iconSize = 175 * u;
+    const double wordPx = std::round(42 * u);
+    const double brandH = iconSize + 27 * u + wordPx * 1.2;
+    const double brandY = 0.44 * H - brandH / 2;
     l.icon[0] = (W - iconSize) / 2 * s;
-    l.icon[1] = 0.20 * H * s;
+    l.icon[1] = brandY * s;
     l.icon[2] = l.icon[3] = iconSize * s;
-    l.wordPx = std::round(36 * u) * s;
-    l.wordBaseline = (0.20 * H + iconSize + 24 * u + 36 * u * 0.95) * s;
+    l.wordPx = wordPx * s;
+    l.wordBaseline = (brandY + iconSize + 27 * u + wordPx * 0.95) * s;
     l.wordX[0] = -1;                                   // centred by drawBackground
-    const double blockW = 480 * u, x0 = (W - blockW) / 2;
     l.statusPx = 21 * u * s;
-    l.statusX = x0 * s;
-    l.statusBaseline = l.wordBaseline + (64 + 21) * u * s;
-    l.percentPx = 17 * u * s;
-    l.percentRight = (x0 + blockW) * s;
-    l.percentBaseline = l.statusBaseline;
-    l.bar[0] = x0 * s;
-    l.bar[1] = l.statusBaseline + 12 * u * s;
-    l.bar[2] = blockW * s;
-    l.bar[3] = qMax(3.0, 5 * u) * s;
+    l.statusCx = W / 2 * s;
+    l.statusBaseline = (brandY + brandH + (64 + 21) * u) * s;
+    const double thread = qMax(3.0, std::round(4 * H / 1080));
+    l.bar[0] = 0;
+    l.bar[1] = (H - thread) * s;
+    l.bar[2] = W * s;
+    l.bar[3] = thread * s;
     l.versionPx = 15 * u * s;
     l.versionCx = W / 2 * s;
-    l.versionBaseline = l.bar[1] + l.bar[3] + (12 + 15) * u * s;
+    l.versionBaseline = l.statusBaseline + (12 + 15) * u * s;
     return l;
 }
 

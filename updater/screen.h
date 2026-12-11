@@ -24,12 +24,17 @@ struct Look {
     bool waves = true;
     // ARGB
     quint32 top = 0xff151515, mid = 0xff151515, foot = 0xff151515;
+    // The stop at 35 % (9.0.0); an older look.json has none, and it then lies on the line
+    // from top to mid, which is what three stops drew.
+    quint32 top2 = 0xff151515;
+    bool hasTop2 = false;
     quint32 ink = 0xff00d3f2, text = 0xfff3f7f8, text2 = 0xffa2b2ba, text3 = 0xff758790, line = 0x14ffffff;
     double icon[4] = {};        // x, y, w, h
     double wordPx = 0, wordBaseline = 0;
     double wordX[11] = {};
-    double statusPx = 0, statusX = 0, statusBaseline = 0;
-    double percentPx = 0, percentRight = 0, percentBaseline = 0;
+    // S51 (08/12/2026): the status line centred on statusCx, the percentage inside it; the bar is
+    // the thread along the bottom edge, drawn square.
+    double statusPx = 0, statusCx = 0, statusBaseline = 0;
     double bar[4] = {};
     double versionPx = 0, versionCx = 0, versionBaseline = 0;
 };

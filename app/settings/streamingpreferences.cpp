@@ -66,7 +66,6 @@
 #define SER_SWAPFACEBUTTONS "swapfacebuttons"
 #define SER_CAPTURESYSKEYS "capturesyskeys"
 #define SER_KEEPAWAKE "keepawake"
-#define SER_HIDEHOSTIPS "hidehostips"
 #define SER_TAILSCALE_AUTOSTART "tailscaleautostart"
 #define SER_GLYPHSET "glyphset"
 #define SER_INPUTPROMPTS "inputprompts"
@@ -165,7 +164,6 @@ StreamingPreferences* StreamingPreferences::clone(QObject* parent) const
     p->reverseScrollDirection = reverseScrollDirection;
     p->swapFaceButtons = swapFaceButtons;
     p->keepAwake = keepAwake;
-    p->hideHostIps = hideHostIps;
     p->tailscaleAutoStart = tailscaleAutoStart;
     p->packetSize = packetSize;
     p->audioConfig = audioConfig;
@@ -339,7 +337,6 @@ void StreamingPreferences::reload()
     reverseScrollDirection = settings.value(SER_REVERSESCROLL, false).toBool();
     swapFaceButtons = settings.value(SER_SWAPFACEBUTTONS, false).toBool();
     keepAwake = settings.value(SER_KEEPAWAKE, true).toBool();
-    hideHostIps = settings.value(SER_HIDEHOSTIPS, false).toBool();
     tailscaleAutoStart = settings.value(SER_TAILSCALE_AUTOSTART, false).toBool();
     enableHdr = settings.value(SER_HDR, false).toBool();
     captureSysKeysMode = static_cast<CaptureSysKeysMode>(settings.value(SER_CAPTURESYSKEYS,
@@ -449,7 +446,6 @@ void StreamingPreferences::save()
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
-    settings.setValue(SER_HIDEHOSTIPS, hideHostIps);
     settings.setValue(SER_TAILSCALE_AUTOSTART, tailscaleAutoStart);
     settings.setValue(SER_GLYPHSET, static_cast<int>(glyphSet));
     settings.setValue(SER_INPUTPROMPTS, static_cast<int>(inputPrompts));

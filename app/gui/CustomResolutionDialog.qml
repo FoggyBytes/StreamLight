@@ -1,20 +1,31 @@
 import Theme 1.0
 import SystemProperties 1.0
+import InputHints 1.0
 import QtQuick 2.15
 import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
 
-// Enter-a-custom-resolution popup. Standalone file: Overlay.modal cannot resolve
-// inline. Mirrors AddHostDialog styling/navigation.
-// D-pad: Width → Right/Tab → Height → Down → Apply; Apply ⇄ Cancel via Left/Right.
-Popup {
-    id: pop
+/*
+ * A resolution outside the strip — opened by the «Custom» pill of Settings, the game's page and
+ * the host's profiles. Twin of CustomFrameRateDialog: same popup, same rules.
+ *
+ * S28 (04/12/2026, variant E of docs/mockups/serie/personalizza, Marcello): on the app's popup
+ * (NavigableDialog) where it was a Popup built by hand. Two ways, chosen when it opens:
+ *   • from the PAD the number keypad is part of the popup (NumberPad) in place of the buttons:
+ *     A types, X deletes, LB/RB move between width and height, the last key (Start) is «Next» on
+ *     the width and «Apply» on the height, B cancels;
+ *   • with mouse and keyboard the fields and Apply | Cancel; Enter applies, Tab and the arrows
+ *     move between the fields.
+ * The line under the fields says what this machine's display is, or — in red with a ✕ — what is
+ * wrong with the numbers; Apply does nothing while they are wrong. Encoders want even sizes:
+ * the numbers are rounded down on the way out.
+ *
+ * ⚠️ The signal is `resolutionChosen`, not `accepted(w, h)` as before: Dialog has its own accepted().
+ */
+NavigableDialog {
+    id: dlg
 
-    // 7.0.0: the shared spring in and quick out (PopEnter/PopExit), off with Reduce animations.
-    enter: PopEnter {}
-    exit: PopExit {}
-
-    signal accepted(int outWidth, int outHeight)
+    signal resolutionChosen(int outWidth, int outHeight)
 
     property int initWidth:  1920
     property int initHeight: 1080
@@ -22,264 +33,224 @@ Popup {
     readonly property int _minDim: 256
     readonly property int _maxDim: 7680
 
-    /*
-     * The shared dialog scale — see SettingsResetDialog for why a dialog cannot take this
-     * from the page behind it.
-     *
-     * ⚠️ This file was missed by 5.3.0's conversion to a single scale and stayed in fixed
-     * pixels: on a 1920 handheld (uiScale 1.44) it was drawn at 69% of everything around it.
-     * Converted in 5.5.0 alongside its new twin, CustomFrameRateDialog — writing the twin to
-     * match a broken original would have doubled the defect instead of ending it.
-     */
-    readonly property real _u: Theme.uiScale
-    function _px(n) { return Math.round(n * _u) }
+    // Fixed when it opens: the pad's way or the mouse and keyboard's (InputHints.padActive).
+    property bool padMode: false
+    // The development hook opens it in the pad's way whatever the last input was.
+    property var _forcePad: undefined     // true / false from the development hook, else undefined
+    // The field the keypad types into (pad's way): 0 width, 1 height.
+    property int _field: 0
+    readonly property Item _target: _field === 0 ? wField : hField
 
-    // What this machine's displays report, for the line under the fields. Read when the
-    // dialog opens rather than bound: SystemProperties settles at startup and cannot change
-    // while a modal is up.
     property string _nativeHint: ""
 
     function _parse(field) { var n = parseInt(field.text, 10); return isNaN(n) ? 0 : n }
     readonly property int  _w: _parse(wField)
     readonly property int  _h: _parse(hField)
-    readonly property bool _valid: _w >= _minDim && _w <= _maxDim
-                                && _h >= _minDim && _h <= _maxDim
+    readonly property bool _wOk: _w >= _minDim && _w <= _maxDim
+    readonly property bool _hOk: _h >= _minDim && _h <= _maxDim
+    readonly property bool _valid: _wOk && _hOk
 
-    modal: true
-    Overlay.modal: Item {}
-    focus: true
-    // Centred but offset higher so a virtual keyboard (handheld) does not cover it.
-    // Placed in the window, not in whatever opened it (7.0.0): x and y are worked out on the
-    // overlay, and a popup positions itself in its PARENT's coordinates — opened from inside
-    // a dialog, it landed off to the right by the dialog's own offset.
-    parent: Overlay.overlay
-    x: (Overlay.overlay ? (Overlay.overlay.width  - width)  / 2 : 0)
-    y: (Overlay.overlay ? Math.max(pop._px(40), Overlay.overlay.height * 0.12) : pop._px(40))
-    closePolicy: Popup.CloseOnEscape
-    padding: pop._px(32)
-
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.lineHigh // 7.0.0: no scrim, so the edge has to separate it from the card below
-        border.width: 1
-        radius: pop._px(12)
+    standardButtons: padMode ? Dialog.NoButton : (Dialog.Ok | Dialog.Cancel)
+    acceptText: qsTr("Apply")
+    // Mouse and keyboard: Enter on a field applies, and the bar says so.
+    fieldHint: padMode ? "" : qsTr("Apply")
+    onFieldActivated: _apply()
+    hintsOverride: padMode ? [
+        { btn: "A", key: "Enter", act: qsTr("Type"), kind: "type" },
+        { btn: "X", key: "X", act: qsTr("Delete"), kind: "bksp" },
+        { btn: "LB", key: "", act: "", kind: "field" },
+        { btn: "RB", key: "", act: qsTr("Width · Height"), kind: "field" },
+        { btn: "START", key: "", act: _field === 0 ? qsTr("Next") : qsTr("Apply"), kind: "done" },
+        { btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "b" }
+    ] : null
+    onHintAction: function(kind) {
+        if (kind === "type") keypad.press(keypad.cur)
+        else if (kind === "bksp") keypad.act("bksp")
+        else if (kind === "field") _pick(_field === 0 ? 1 : 0)
+        else if (kind === "done") _done()
+        else if (kind === "b") reject()
     }
 
-    // ⚠️ Reads the scale from Theme rather than from pop._px: an inline component is its
-    // own scope and cannot see the enclosing component's ids.
-    component DimField: TextField {
-        readonly property real _fu: Theme.uiScale
-        function _fpx(n) { return Math.round(n * _fu) }
+    function _pick(f) {
+        _field = f
+        var t = _target
+        t.persistentSelection = true
+        t.selectAll()
+    }
+    // Start / the last key: on the width it goes on to the height, on the height it applies.
+    function _done() {
+        if (padMode && _field === 0) { _pick(1); return }
+        _apply()
+    }
+    function _apply() {
+        if (!_valid) return
+        if (devOnly) { close(); return }
+        // Encoders require even dimensions — round down to the nearest even value.
+        resolutionChosen(_w - (_w % 2), _h - (_h % 2))
+        close()
+    }
+    onAccepted: { if (_valid && !devOnly) resolutionChosen(_w - (_w % 2), _h - (_h % 2)) }
 
-        Layout.preferredWidth: _fpx(130)
-        implicitHeight: _fpx(48)
-        color: Theme.text
+    onAboutToShow: {
+        padMode = _forcePad !== undefined ? _forcePad : InputHints.padActive
+        _forcePad = undefined
+        var v = SystemProperties.videoOptions()
+        var hint = v.resHint ? v.resHint : ""
+        _nativeHint = hint.length === 0 ? ""
+            : (v.displays > 1 ? qsTr("Your displays are %1").arg(hint)
+                              : qsTr("This display is %1").arg(hint))
+        wField.text = String(initWidth)
+        hField.text = String(initHeight)
+        keypad.reset()
+    }
+    onOpened: {
+        var ok = standardButton(Dialog.Ok)
+        if (ok) ok.enabled = Qt.binding(function() { return dlg._valid })
+        if (padMode) { _pick(0); keyScope.forceActiveFocus() }
+        else { wField.forceActiveFocus(); wField.selectAll() }
+    }
+    // Connections: an owner's own onClosed would replace a handler written here.
+    Connections {
+        target: dlg
+        function onClosed() { wField.persistentSelection = false; hField.persistentSelection = false; dlg.devOnly = false }
+    }
+
+    component DimField: TextField {
+        id: df
+        property bool active: false
+        // Red on the wrong number only, not on both.
+        property bool ok: true
+        Layout.preferredWidth: Math.round(130 * Theme.k)
+        implicitHeight: Math.round(48 * Theme.k)
+        color: df.ok ? Theme.text : Theme.danger
         selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
-        selectedTextColor: Theme.text
+        selectedTextColor: color
         font.family: Theme.family
-        font.pixelSize: _fpx(Theme.fontTitle)
+        font.pixelSize: Theme.pxTitle
         font.bold: true
         horizontalAlignment: TextInput.AlignHCenter
         inputMethodHints: Qt.ImhDigitsOnly
         validator: IntValidator { bottom: 0; top: 99999 }
-        background: Rectangle {
-            color: Theme.ground
-            // Not parent._fpx(): a Control's background sees its parent as a bare
-            // QQuickItem, so the call resolves at runtime and nowhere earlier.
-            radius: Math.round(Theme.uiScale * 8)
-            border.color: parent.activeFocus ? Theme.ink : Theme.line
-            border.width: parent.activeFocus ? 2 : 1
+        // The pad's way types with the keypad: a click only chooses the field, the focus stays put.
+        readOnly: dlg.padMode
+        activeFocusOnPress: !dlg.padMode
+        background: ReliefFill {
+            radius: Math.round(8 * Theme.k)
+            hot: df.activeFocus || df.active || !df.ok
+            hue: !df.ok ? Theme.danger : Theme.accentFill
+        }
+        // The cursor, drawn here in the pad's way: the focus is on the keypad, and Material shows
+        // its own only with the focus on the field. Hidden over a selection.
+        Rectangle {
+            visible: df.active && df.selectionStart === df.selectionEnd
+            x: Math.round(df.cursorRectangle.x)
+            y: Math.round(df.cursorRectangle.y)
+            width: 2
+            height: df.cursorRectangle.height
+            color: Theme.ink
         }
     }
 
-    contentItem: ColumnLayout {
-        spacing: pop._px(20)
-
-        Label {
-            text: qsTr("CUSTOM RESOLUTION")
-            font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: pop._u * 1.6
-            color: Theme.text3
-            Layout.alignment: Qt.AlignHCenter
+    // In the pad's way the focus is here and every key goes to the keypad first. An Item, not a
+    // FocusScope: a scope would hand its focus on to the field a click had chosen.
+    Item {
+        id: keyScope
+        implicitWidth: col.implicitWidth
+        implicitHeight: col.implicitHeight
+        Keys.onPressed: function(event) {
+            if (!dlg.padMode) return
+            var k = event.key
+            if (k === Qt.Key_Escape) { dlg.reject(); event.accepted = true; return }
+            if (k === Qt.Key_F16 || k === Qt.Key_F17) { dlg._pick(dlg._field === 0 ? 1 : 0); event.accepted = true; return }
+            event.accepted = keypad.handleKey(event)
         }
 
-        Label {
-            text: qsTr("Enter a custom resolution in pixels")
-            font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontTitle)
-            color: Theme.text
-            wrapMode: Text.Wrap
-            horizontalAlignment: Text.AlignHCenter
-            Layout.alignment: Qt.AlignHCenter
-            Layout.maximumWidth: pop._px(520)
-        }
+        ColumnLayout {
+            id: col
+            anchors.fill: parent
+            spacing: dlg._px(16)
 
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: pop._px(12)
-
-            DimField {
-                id: wField
-                // The pad's A opens the on-screen keyboard (8.0.0); Enter on a keyboard applies.
-                Keys.onReturnPressed: function(event) { if (!wKeyboard.offer(event)) pop._commit() }
-                Keys.onEnterPressed:  function(event) { if (!wKeyboard.offer(event)) pop._commit() }
-                Keys.onSpacePressed:  function(event) { event.accepted = wKeyboard.offer(event) }
-                Keys.onRightPressed:  hField.forceActiveFocus()
-                // Shift+Tab (the pad's up in Settings arrives as Tab + Shift) keeps going back.
-                Keys.onTabPressed:    function(event) { if ((event.modifiers & Qt.ShiftModifier)) { event.accepted = false; return } hField.forceActiveFocus() }
-                Keys.onDownPressed:   applyBtn.forceActiveFocus()
-            }
             Label {
-                text: "×"
-                color: Theme.text3
+                text: qsTr("Custom resolution")
                 font.family: Theme.family
-                font.pixelSize: pop._px(Theme.fontH2)
-                Layout.alignment: Qt.AlignVCenter
+                font.pixelSize: Theme.pxH2
+                font.weight: Font.DemiBold
+                color: Theme.text
+                Layout.alignment: Qt.AlignHCenter
             }
-            DimField {
-                id: hField
-                Keys.onReturnPressed: function(event) { if (!hKeyboard.offer(event)) pop._commit() }
-                Keys.onEnterPressed:  function(event) { if (!hKeyboard.offer(event)) pop._commit() }
-                Keys.onSpacePressed:  function(event) { event.accepted = hKeyboard.offer(event) }
-                Keys.onLeftPressed:   wField.forceActiveFocus()
-                Keys.onTabPressed:    function(event) { if ((event.modifiers & Qt.ShiftModifier)) wField.forceActiveFocus(); else applyBtn.forceActiveFocus() }
-                Keys.onDownPressed:   applyBtn.forceActiveFocus()
-            }
-        }
 
-        // One line, two jobs: what the display can do while the numbers are sane, what is
-        // wrong with them when they are not. They never both apply, so they never both show.
-        // Same line, same place, same rules as CustomFrameRateDialog — the two are twins and
-        // a dialog that told you about your display while its twin stayed silent would just
-        // look like one of them was broken.
-        Label {
-            text: pop._valid
-                  ? pop._nativeHint
-                  : qsTr("Width and height must be between %1 and %2 px.")
-                    .arg(pop._minDim).arg(pop._maxDim)
-            visible: text.length > 0
-            color: pop._valid ? Theme.text2 : Theme.danger
-            font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            Layout.alignment: Qt.AlignHCenter
-            Layout.maximumWidth: pop._px(360)
-        }
-
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(4)
-            spacing: pop._px(14)
-
-            Button {
-                id: applyBtn
-                text: qsTr("Apply")
-                enabled: pop._valid
-                opacity: enabled ? 1.0 : 0.4
-                activeFocusOnTab: true
-                onClicked: pop._commit()
-                Keys.onReturnPressed: pop._commit()
-                Keys.onEnterPressed:  pop._commit()
-                Keys.onSpacePressed:  pop._commit()
-                Keys.onRightPressed:  cancelBtn.forceActiveFocus()
-                Keys.onUpPressed:     wField.forceActiveFocus()
-
-                background: Rectangle {
-                    implicitWidth: pop._px(140)
-                    implicitHeight: pop._px(42)
-                    radius: pop._px(8)
-                    color: applyBtn.activeFocus ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : applyBtn.hovered     ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.15)
-                         :                         Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                    border.color: applyBtn.activeFocus ? Theme.accentFill
-                                : applyBtn.hovered     ? Theme.lineHigh
-                                :                         Theme.lineHigh
-                    border.width: applyBtn.activeFocus ? 2 : 1
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: dlg._px(12)
+                DimField {
+                    id: wField
+                    ok: dlg._wOk
+                    active: dlg.padMode && dlg._field === 0
+                    onPressed: if (dlg.padMode) { dlg._pick(0); keyScope.forceActiveFocus() }
+                    Keys.onReturnPressed: dlg._apply()
+                    Keys.onEnterPressed:  dlg._apply()
+                    Keys.onRightPressed: function(event) {
+                        if (cursorPosition === length) hField.forceActiveFocus(); else event.accepted = false
+                    }
+                    Keys.onDownPressed: dlg.standardButton(Dialog.Ok).forceActiveFocus()
                 }
-                contentItem: Label {
-                    text: applyBtn.text
-                    color: Theme.inkText
+                Label {
+                    text: "×"
+                    color: Theme.text3
                     font.family: Theme.family
-                    font.pixelSize: pop._px(Theme.fontBody)
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.pxH2
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                DimField {
+                    id: hField
+                    ok: dlg._hOk
+                    active: dlg.padMode && dlg._field === 1
+                    onPressed: if (dlg.padMode) { dlg._pick(1); keyScope.forceActiveFocus() }
+                    Keys.onReturnPressed: dlg._apply()
+                    Keys.onEnterPressed:  dlg._apply()
+                    Keys.onLeftPressed: function(event) {
+                        if (cursorPosition === 0) wField.forceActiveFocus(); else event.accepted = false
+                    }
+                    Keys.onDownPressed: dlg.standardButton(Dialog.Ok).forceActiveFocus()
                 }
             }
 
-            Button {
-                id: cancelBtn
-                text: qsTr("Cancel")
-                activeFocusOnTab: true
-                onClicked: pop.close()
-                Keys.onReturnPressed: pop.close()
-                Keys.onEnterPressed:  pop.close()
-                Keys.onSpacePressed:  pop.close()
-                Keys.onLeftPressed:   applyBtn.forceActiveFocus()
-                Keys.onUpPressed:     hField.forceActiveFocus()
-
-                background: Rectangle {
-                    implicitWidth: pop._px(140)
-                    implicitHeight: pop._px(42)
-                    radius: pop._px(8)
-                    color: cancelBtn.activeFocus ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                         : cancelBtn.hovered     ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.15)
-                         :                         Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                    border.color: cancelBtn.activeFocus ? Theme.accentFill
-                                : cancelBtn.hovered     ? Theme.lineHigh
-                                :                         Theme.lineHigh
-                    border.width: cancelBtn.activeFocus ? 2 : 1
-                }
-                contentItem: Label {
-                    text: cancelBtn.text
-                    color: Theme.text
+            // What this display is while the numbers are sane; what is wrong with them when not.
+            Row {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: dlg._px(8)
+                visible: !dlg._valid || dlg._nativeHint.length > 0
+                Label {
+                    visible: !dlg._valid
+                    text: "✕"
+                    color: Theme.danger
                     font.family: Theme.family
-                    font.pixelSize: pop._px(Theme.fontBody)
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.pxSmall
                 }
+                Label {
+                    text: dlg._valid ? dlg._nativeHint
+                                     : qsTr("Between %1 and %2 px").arg(dlg._minDim).arg(dlg._maxDim)
+                    color: dlg._valid ? Theme.text2 : Theme.danger
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                }
+            }
+
+            NumberPad {
+                id: keypad
+                visible: dlg.padMode
+                target: dlg._target
+                doneLabel: dlg._field === 0 ? qsTr("Next") : qsTr("Apply")
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: dlg._px(4)
+                onDone: dlg._done()
             }
         }
     }
+    onButtonsUp: wField.forceActiveFocus()
 
-    function _commit() {
-        if (!_valid) return
-        // Encoders require even dimensions — round down to the nearest even value.
-        var w = _w - (_w % 2)
-        var h = _h - (_h % 2)
-        pop.accepted(w, h)
-        pop.close()
-    }
-
-    // Done on the width goes on to the height (whose keyboard opens with its focus); Done on
-    // the height applies.
-    VirtualKeyboard {
-        id: wKeyboard
-        target: wField
-        mode: "number"
-        onAccepted: { close(); hField.forceActiveFocus() }
-    }
-    VirtualKeyboard {
-        id: hKeyboard
-        target: hField
-        mode: "number"
-        onAccepted: { close(); pop._commit() }
-    }
-
-    onOpened: {
-        var v = SystemProperties.videoOptions()
-        var hint = v.resHint ? v.resHint : ""
-        pop._nativeHint = hint.length === 0 ? ""
-            : (v.displays > 1 ? qsTr("Your displays are %1.").arg(hint)
-                              : qsTr("This display is %1.").arg(hint))
-
-        wField.text = String(initWidth)
-        hField.text = String(initHeight)
-        wField.forceActiveFocus()
-        wField.selectAll()
-    }
+    // Development (docs/strumenti): open it in the pad's way or the mouse's, whatever the last input was.
+    // Marked devOnly: applying it writes nothing.
+    property bool devOnly: false
+    function devOpen(pad) { devOnly = true; _forcePad = pad; open() }
 }

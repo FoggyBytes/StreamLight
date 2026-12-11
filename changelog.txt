@@ -5,6 +5,59 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ---------------------------------------
+Version 9.0.0 - Showcase (11/12/2026)
+---------------------------------------
+
+Works with any host; with StreamTweak 10.5.0 the host also finds each game's wallpaper and logo. A new look from Home to the launch curtain, with every game on its own wallpaper.
+
+✨ NEW FEATURES:
+• A new Home — a large tile framed by the waves with the game you last played on the selected host, on that game's wallpaper, its logo and Play again (Resume while it streams), the other games you played there lately in a row under it, and the host's dock along the foot: name, state, the stream settings on one line, Open, Profiles, StreamTweak and Options; the hosts in a strip at the top (LB/RB)
+• Game wallpapers and logos — Home, the host page, the game page and the launch curtain stand on the game's own wallpaper, with its logo; StreamTweak 10.5.0 finds them on the host, Steam first, or StreamLight asks Steam itself if you allow it (Settings → Interface → Game art from the internet), recognising a game whose name carries its edition ("… – Game of the Year Edition"); logos come from Steam only, and a picture is used as one only if its background is really transparent — otherwise the game's name
+• The host page rebuilt — GAMES and APPS on the focused game's wallpaper, as two rows of covers or as a grid (V / L3), each section in A–Z, Last launched or your own order (Start / P, then move with the right stick click / M); pinned games became the first of your own order
+• A page for each game — Per-game settings open the game's page: its settings as tiles in rows, one row per section named on the left, the choices in a small menu beside the tile, Reset all and Reset stats at the top
+• A page for a host's profiles — Profiles on Home opens them as a row of cards with what each streams at, the order at the top (Start / P), Rename and Remove under X, and the settings of the card under the cursor as tiles in the same rows; Global can be changed from there
+• The launch curtain on the game — its wallpaper growing darker at each step, its logo, the host and the stream settings as the same badges as Home, and a thin line along the foot that fills as the launch goes on; quitting lands on the same picture
+• The PIN pad on the host's picture — blurred like Windows' own lock screen, the clock large at the top
+• Home background — the host's picture, as dark as you like, or without one a soft colour background in your accent or a colour of your own, all in the host's Options → Background — the same in Light and Dark, or one for each theme
+
+✨ IMPROVEMENTS:
+• One scale for the whole app — the host page, the game page and the profiles grow and shrink with the window as Settings and Home do, and their text uses the same sizes, readable on a 7-inch screen and in a 1280 × 720 window
+• Text a step smaller at every Interface scale, and the labels inside selectors a step larger, so they fill them instead of floating
+• The keyboard follows the controller one to one on every page — X, Y, Start = P, right stick click = M; on Home Power moves to X and the profile list to P (S, W and T still work)
+• Grid cover size sets how many full rows of covers fit, names included — Large 2, Medium 3, Small 4 — on any shape of window
+• Sync and restart again at once — in the StreamTweak section's Library a sync no longer waits two minutes after the last one: the confirmation says how long ago it ran, with Cancel first
+• A clock out of step says so — StreamTweak refuses the commands of a device whose clock is more than a minute off the host's; with StreamTweak 10.5.0 the StreamTweak button on Home is greyed with how many seconds this device is ahead or behind, instead of failing in silence
+
+🎨 UI:
+• Translucent panels with a thin edge, nearly solid popups, and the focus as a thin line in your accent a little away from what it marks
+• Tabs and choices in rounded strips at the top of Home, Settings, the profiles and the host page
+• Settings as one wide column of cards
+• Every popup is one slab over the darkened page, its title large at the top and the action's own word on the button — Delete, Quit, Restart now — instead of Yes and No; menus that belong to what opened them have no veil
+• Options is a menu beside its button, with one set of monochrome icons instead of the colour emoji
+• B says Back on every page, the version moved from the status bar to Settings → About, and animations no longer bounce
+• New navigation sounds, softer and shorter, with a sound of its own when a game starts; the keyboard's letters sound like the controller buttons they stand for
+• Notices and the Steam Desktop Layout banner at the top centre of the window, under the clock
+• The waves of Home and Settings also behind the StreamTweak section and the profiles
+• In-stream overlays with rounder corners; the bar on one line and the chips are rounded rectangles instead of pills
+• The StreamTweak section's Dashboard no longer opens with the row of host numbers
+• Gone from the host page: the ALL tab, the Pinned and Last played sections, and Host page background in Settings — the game's wallpaper took their place
+
+🐛 FIXES:
+• "Connection terminated, error -1" after quitting a game from inside it — a Vibeshine or Vibepollo host drops the connection a moment after saying the game ended, and that word could be lost; StreamLight now asks the host whether a game is still running and says nothing when none is (#18)
+• A stream that would not start right after waking the host — when the connection to the host fails while this device's network is still settling, it is tried once more, as a resume
+• Host profiles — turning VRR off on one profile could give it the frame rate another profile had before VRR
+• About showed the latest release on GitHub beside the app's name, as if it were the version installed; it shows the installed one, and the release after it
+• X · Default was offered on every tab of Settings; only on Video now, where the bitrate is
+• A game streamed for a few seconds read "0 m total"; it reads "< 1 m"
+• The Desktop left open on the host — closing the PIN pad with B, after a wake or from Unlock, left the Desktop session it had opened running, and Unlock and Open then resumed it as if it were yours; it is closed now
+• No more call to moonlight-stream.org at every start — it fetched a GeForce Experience version ceiling that no streaming server of the Sunshine family can reach, and with it went the "This host needs a newer StreamLight" check
+• The TV turned off on a restart — a restart started by a setup or by Windows servicing leaves Windows no time to say it is a restart, and the TV service took it for a shut down; it now waits a moment for Windows to say so and otherwise treats it as a restart, so the TV stays on — it turns off only when the PC shuts down
+• The TV left on after Start → Shut down — with Fast Startup Windows does not always record the shut down, and the TV service took it for a sleep; it now also knows a shut down from the user being signed out just before, and turns the TV off
+
+⚠️ COMPATIBILITY:
+• Wallpapers and logos found by the host, the clock check and a Sync and restart right after another need StreamTweak 10.5.0; with an older host StreamLight asks Steam itself when Game art from the internet is on, and otherwise shows the cover
+
+---------------------------------------
 Version 8.8.4 - Straight Answer (22/11/2026)
 ---------------------------------------
 

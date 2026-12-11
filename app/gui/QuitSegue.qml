@@ -4,12 +4,20 @@ import QtQuick.Controls 2.5
 // ⚠️ 7.0.0: without this import every Theme.* below was undefined — the spinner and the
 // "Quitting…" line came out black on the dark curtain.
 import Theme 1.0
+import GameArt 1.0
 
 import ComputerManager 1.0
 import Session 1.0
+import UiSound 1.0
 
 Item {
     id: quitSegue
+
+    // G2 D8: silent behind the exit curtain.
+    Item {
+        Component.onCompleted: UiSound.hushed = true
+        Component.onDestruction: UiSound.hushed = false
+    }
 
     // The box art of the app being closed, so this screen can stand on it. Empty for the
     // paths that have none (the CLI), where the floor below shows through on its own.
@@ -47,7 +55,6 @@ Item {
 
     property real _veil: entrance === "rise" ? 1 : 0
     property real _rise: Theme.reduceAnimations ? 1 : 0
-    readonly property real _h: height > 0 ? height : 1080
     readonly property real _bgOpacity: Math.min(1, _rise / 0.6)
 
     SequentialAnimation {
@@ -70,28 +77,27 @@ Item {
         visible: opacity > 0
     }
 
-    // Same floor as the rest of the app: this used to be the one screen that showed the bare
-    // window behind it, so ending a session dropped out of the app's own surface for a moment.
-    // No waves here (6.1.0): they belong to Home, Settings and the PIN pad only.
-    AmbientBackground { waves: false; dark: true; opacity: quitSegue._bgOpacity }   // dark in both themes (7.0.0)
-
-    // ...with the blurred artwork of whatever is being closed over it, the same drawing the
-    // host page and the launch screen use. Quitting is the other half of launching, and it
-    // should not land on a different surface.
-    CoverAmbient {
-        source: quitSegue.boxArt
+    // The launch curtain's background (9.0.0, plan phase 7): the game's wallpaper, dark — a quit
+    // is the launch's other half and lands on the same surface — or its blurred cover.
+    CurtainBackdrop {
+        anchors.fill: parent
         opacity: quitSegue._bgOpacity
+        running: false
+        hero: GameArt.revision >= 0 && quitSegue.appName !== "" ? GameArt.hero(quitSegue.appName) : ""
+        boxArt: quitSegue.boxArt
+        darkness: 0.55
     }
 
-    // The launch curtain's own layout (7.0.0), without the bar: a quit has no steps to show.
+    // The launch curtain's own layout, without the bar: a quit has no steps to show.
     CurtainHorizon {
         anchors.fill: parent
         rise: quitSegue._rise
         hostName: quitSegue.hostName
-        boxArt: quitSegue.boxArt
-        kicker: qsTr("QUITTING")
+        logo: GameArt.revision >= 0 && quitSegue.appName !== "" ? GameArt.logo(quitSegue.appName) : ""
         gameName: quitSegue.appName
-        status: qsTr("Quitting…")
+        tone: "quit"
+        status: quitSegue.hostName !== "" ? qsTr("Closing the game on %1").arg(quitSegue.hostName)
+                                          : qsTr("Quitting…")
         detail: quitSegue.nextAppName ? qsTr("next: %1").arg(quitSegue.nextAppName) : ""
     }
 

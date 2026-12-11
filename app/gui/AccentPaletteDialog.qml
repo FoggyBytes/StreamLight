@@ -2,6 +2,7 @@ import Theme 1.0
 import QtQuick 2.15
 import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
+import QtQuick.Effects
 import SdlGamepadKeyNavigation 1.0
 
 /*
@@ -40,6 +41,17 @@ Popup {
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
 
+    /*
+     * 9.0.0: which colour this chooses — "accent" (the theme's accent, as always) or "home":
+     * Nebbia's colour, Settings → Interface → Background colour (plan phase 1). Same palette,
+     * same keys; for "home" the preview is Theme.previewHomeColor() and a small Nebbia under
+     * the grid shows it, since Settings behind the popup does not stand on Nebbia.
+     */
+    property string target: "accent"
+    readonly property bool _home: target === "home"
+    readonly property color _shown: _home ? Theme.homeColor : Theme.accent
+    function _preview(c) { if (_home) Theme.previewHomeColor(c); else Theme.previewAccent(c) }
+
     // What was on screen when the popup opened: the colour B goes back to, and the one the
     // tick marks as current.
     property color _original: Theme.accent
@@ -71,12 +83,8 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     padding: pop._px(28)
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.lineHigh // 7.0.0: no scrim, so the edge has to separate it from the card below
-        border.width: 1
-        radius: pop._px(12)
-    }
+    // 9.0.0: the slab of glass (LastraBackground); no scrim, the page is the preview (§9.3).
+    background: LastraBackground {}
 
     function _same(a, b) { return Qt.colorEqual(a, b) }
 
@@ -88,7 +96,8 @@ Popup {
 
     function _commit(c) {
         pop._committed = true
-        Theme.accent = c
+        if (pop._home) Theme.setHomeColor(c)
+        else           Theme.accent = c
         pop.close()
     }
 
@@ -97,12 +106,12 @@ Popup {
         target: hexField
         mode: "hex"
         // What is typed shows at once, as it does from a keyboard (textEdited does not fire).
-        onEdited: { var c = hexField._full(); if (c.length > 0) Theme.previewAccent(c) }
+        onEdited: { var c = hexField._full(); if (c.length > 0) pop._preview(c) }
         onAccepted: { var c = hexField._full(); if (c.length > 0) { close(); pop._commit(c) } }
     }
 
     onOpened: {
-        pop._original = Theme.accent
+        pop._original = pop._shown
         pop._committed = false
         var i = pop._indexOf(pop._original)
         grid.cursor = i >= 0 ? i : 0
@@ -112,19 +121,22 @@ Popup {
 
     // Every way out that was not a confirmation puts the colour back.
     onClosed: {
-        if (!pop._committed) Theme.previewAccent(pop._original)
+        // Nebbia's preview simply ends: the colour saved (or the accent) shows again.
+        if (!pop._committed) {
+            if (pop._home) Theme.endHomeColorPreview()
+            else           Theme.previewAccent(pop._original)
+        }
     }
 
     contentItem: ColumnLayout {
         spacing: pop._px(20)
 
         Label {
-            text: qsTr("ACCENT COLOUR")
+            text: pop._home ? qsTr("Background colour") : qsTr("Accent colour")
             font.family: Theme.family
-            font.pixelSize: pop._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: pop._u * 1.6
-            color: Theme.text3
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
+            color: Theme.text
             Layout.alignment: Qt.AlignHCenter
         }
 
@@ -140,7 +152,7 @@ Popup {
             // Only a MOVE previews. Gaining the focus does not: opening the popup on a colour
             // typed by hand puts the cursor on the first swatch, and that must not repaint the
             // app before the user has touched anything.
-            onCursorChanged: if (grid.activeFocus) Theme.previewAccent(pop._palette[grid.cursor].color)
+            onCursorChanged: if (grid.activeFocus) pop._preview(pop._palette[grid.cursor].color)
 
             Grid {
                 id: swatches
@@ -158,13 +170,12 @@ Popup {
 
                         // The focus ring is drawn in the text colour, not the accent: the
                         // accent IS the swatch under the cursor, so a ring in it would vanish.
-                        Rectangle {
+                        // The neon tube (FocusGlow) in the text's colour, for that reason.
+                        FocusGlow {
                             anchors.centerIn: parent
                             width: parent.width + pop._px(10); height: width
                             radius: width / 2
-                            color: "transparent"
-                            border.color: Theme.text
-                            border.width: pop._px(3)
+                            hue: Theme.text
                             visible: cell._cursor
                         }
                         Rectangle {
@@ -176,14 +187,14 @@ Popup {
                             scale: cell._cursor && !Theme.reduceAnimations ? 1.08 : 1.0
                             Behavior on scale {
                                 enabled: !Theme.reduceAnimations
-                                NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
+                                NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                             }
                             Label {
                                 anchors.centerIn: parent
                                 visible: cell._current
                                 text: "✓"
                                 color: Theme.onColor(modelData.color)
-                                font.pixelSize: pop._px(Theme.fontTitle)
+                                font.pixelSize: Theme.pxTitle
                                 font.bold: true
                             }
                         }
@@ -242,7 +253,7 @@ Popup {
                 text: qsTr("Custom")
                 color: Theme.text2
                 font.family: Theme.family
-                font.pixelSize: pop._px(Theme.fontSmall)
+                font.pixelSize: Theme.pxSmall
                 Layout.alignment: Qt.AlignVCenter
             }
 
@@ -259,13 +270,12 @@ Popup {
                 selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
                 selectedTextColor: Theme.text
                 font.family: Theme.family
-                font.pixelSize: pop._px(Theme.fontSmall)
+                font.pixelSize: Theme.pxSmall
                 font.bold: true
-                background: Rectangle {
-                    color: Theme.cardHigh
+                // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+                background: ReliefFill {
                     radius: pop._px(6)
-                    border.color: hexField.activeFocus ? Theme.ink : Theme.line
-                    border.width: hexField.activeFocus ? 2 : 1
+                    hot: hexField.activeFocus
                 }
 
                 function _full() {
@@ -281,9 +291,9 @@ Popup {
                 Binding on text {
                     // Nor while the on-screen keyboard is typing into it: the focus is there then.
                     when: !hexField.activeFocus && !hexKeyboard.visible
-                    value: Theme.accent.toString()
+                    value: pop._shown.toString()
                 }
-                onTextEdited: { var c = _full(); if (c.length > 0) Theme.previewAccent(c) }
+                onTextEdited: { var c = _full(); if (c.length > 0) pop._preview(c) }
                 // The pad's A (Space, in Settings) opens the on-screen keyboard (8.0.0).
                 Keys.onReturnPressed: function(event) { if (hexKeyboard.offer(event)) return; var c = _full(); if (c.length > 0) pop._commit(c); event.accepted = true }
                 Keys.onEnterPressed:  function(event) { if (hexKeyboard.offer(event)) return; var c = _full(); if (c.length > 0) pop._commit(c); event.accepted = true }
@@ -291,7 +301,7 @@ Popup {
                 // Back on the grid, the cursor's colour is what A would choose: show it.
                 function _backToGrid() {
                     grid.forceActiveFocus()
-                    Theme.previewAccent(pop._palette[grid.cursor].color)
+                    pop._preview(pop._palette[grid.cursor].color)
                 }
                 Keys.onUpPressed:      function(event) { _backToGrid(); event.accepted = true }
                 Keys.onBacktabPressed: function(event) { _backToGrid(); event.accepted = true }
@@ -304,9 +314,33 @@ Popup {
                 Layout.alignment: Qt.AlignVCenter
                 implicitWidth: pop._px(28); implicitHeight: pop._px(28)
                 radius: pop._px(6)
-                color: Theme.accent
+                color: pop._shown
                 border.color: Theme.lineHigh
                 border.width: 1
+            }
+        }
+
+        // 9.0.0, Background colour: Nebbia in the colour under the cursor — Settings behind the
+        // popup does not stand on it, so this is where the preview is seen. A low strip as wide as
+        // the colours (S5, Marcello 01/12/2026: it was 320 × 180, half the popup).
+        Item {
+            visible: pop._home
+            Layout.fillWidth: true
+            implicitHeight: Math.round(56 * Theme.k)
+            NebbiaBackground {
+                id: homePreview
+                anchors.fill: parent
+                tone: pop._shown
+                visible: false
+            }
+            Rectangle { id: homePreviewShape; anchors.fill: parent; radius: Math.round(8 * Theme.k); visible: false; layer.enabled: true }
+            MultiEffect {
+                anchors.fill: parent
+                source: homePreview
+                maskEnabled: true
+                maskSource: homePreviewShape
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
             }
         }
     }

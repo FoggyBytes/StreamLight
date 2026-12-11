@@ -13,6 +13,7 @@ import AppUpdate 1.0
 import LogsAndCache 1.0
 import UiSound 1.0
 import SteamArtwork 1.0
+import GameArt 1.0
 import SignInLaunch 1.0
 import TvLink 1.0
 import QtQuick.Dialogs as QD
@@ -46,10 +47,6 @@ FocusScope {
      */
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    // Text a size smaller than the rest of the app, every label on this page in one proportion
-    // (Theme.textScale, set by AppShell while Settings is up — 21/10/2026). Sizes of boxes and
-    // rows stay on _px; only font sizes go through this.
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
 
     /*
      * The hairline between two rows in a card.
@@ -90,9 +87,7 @@ FocusScope {
      * The names stay because they are read everywhere; what they MEAN is now defined once, in
      * theme.h, together with the rest of the interface.
      */
-    // The cards are 75% opaque (13/10/2026, Marcello; 80% from 09/10 after trying 90/80/60): at
-    // full strength the light surface was a bright white. Dark gets the same for consistency.
-    readonly property color _bg2:       Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
+    // (`_bg2`, the cards' 75% Theme.card, went in 9.0.0: the cards are glass — SettingsCardGlass.)
     readonly property color _border:    Theme.line
     readonly property color _text:      Theme.text
     readonly property color _textDim:   Theme.text2
@@ -110,25 +105,10 @@ FocusScope {
      * painted cyan, plus two more that were aliases of an alias. The call sites now say
      * `Theme.accent`, which is what all three always meant.
      */
-    readonly property int   _focusBd:   3
 
-    // The fill every button in this screen sits on, so they read as one family.
-    // ⚠️ Here rather than repeated, because it had been written out twice — in MiniButton and in
-    // SegmentedSelector — and AboutLinkButton, which never got the memo, used a plain neutral
-    // grey and was visibly the odd one out in the StreamTweak and About tabs.
-    // (SegmentedSelector is a separate file with its own strip: the same recipe at 5%, the wash a
-    // strip of choices wears rather than a button's; if the recipe changes, change it there too.)
-    //
-    // ⚠️ Glass since 05/11/2026 (Marcello, variant A of docs/mockups/pulsanti): the host card's
-    // recipe — a wash of the reading colour at 8% under Theme.lineHigh; 15% under the pointer;
-    // focused, the wash tinted by the accent (22%) under a 2 px accent border; selected, tinted
-    // 18% under a 55% accent hairline. It was the card tinted 7% by the accent, 50% opaque.
-    readonly property color _btnBg:      Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-    readonly property color _btnBgHover: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.15)
-    readonly property color _btnBgFocus: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-    readonly property color _btnBgSel:   Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.18)
-    readonly property color _btnLineSel: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-    readonly property int   _btnFocusBd: 2
+    // (The fill every button in this screen sat on — _btnBg, _btnBgHover, _btnBgFocus, _btnBgSel,
+    //  _btnLineSel, _btnFocusBd — went on 25/11/2026: MiniButton, the link buttons and the choice
+    //  rows are drawn by ReliefFill now, like every button of the app.)
     // The leverage: these two are read 57 times across the tabs, so scaling the definitions
     // scales 57 rows without touching one of them.
     readonly property int   _rowHeight: _px(58)
@@ -150,8 +130,8 @@ FocusScope {
             var speed = info.mbps >= 1000 ? (info.mbps / 1000) + " Gbps" : info.mbps + " Mbps"
             _linkPill = speed
             _linkDetail = StreamingPreferences.matchHostLinkSpeed
-                ? qsTr("Reaching the network over %1 at %2.").arg(info.adapter).arg(speed)
-                : qsTr("Reaching the network over %1 at %2. Hosts are left as they are.").arg(info.adapter).arg(speed)
+                ? qsTr("%1 at %2").arg(info.adapter).arg(speed)
+                : qsTr("%1 at %2 · hosts are left as they are").arg(info.adapter).arg(speed)
             return
         }
 
@@ -160,11 +140,17 @@ FocusScope {
         _linkPill = qsTr("Not available")
         _linkDetail = info.reason && info.reason.length > 0
             ? info.reason.charAt(0).toUpperCase() + info.reason.slice(1) + "."
-            : qsTr("This device's wired connection could not be identified.")
+            : qsTr("The wired connection could not be identified")
     }
 
     // Read by AppShell to show the "X · Default" status-bar prompt.
     property bool bitrateNonDefault: false
+    // ⚠️ Only on the Video tab, where the bitrate is (review 26/11/2026: "D Default" was offered on
+    // all nine tabs, and pressing it on About changed a value out of sight).
+    // S33 (G1.6): and only with the focus on the bitrate's row — X is the other action of the row in
+    // focus, so it was offered on every row of the tab.
+    readonly property bool bitrateResettable: bitrateNonDefault && tabBar.currentIndex === _ti("video")
+                                              && bitrateSlider.activeFocus
 
     // Active host-profile context (set by AppShell when Settings is opened from a
     // host with an active profile). Rows whose key the profile overrides are shown
@@ -286,10 +272,9 @@ FocusScope {
         } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_F17) {
             tabBar.currentIndex = (tabBar.currentIndex + 1) % tabBar.count
             event.accepted = true
-        } else if ((event.key === Qt.Key_Menu || event.key === Qt.Key_D)
-                   && settingsScreen.bitrateNonDefault) {
-            // D is the keyboard half of the same prompt. The status bar was already offering
-            // it while nothing listened for it — a prompt naming a key that did nothing.
+        } else if ((event.key === Qt.Key_Menu || event.key === Qt.Key_X)
+                   && settingsScreen.bitrateResettable) {
+            // X on the keyboard too (1:1 with the pad); D went with the extra letters (G1 D5).
             settingsScreen.resetBitrateToDefault()
             event.accepted = true
         }
@@ -418,7 +403,8 @@ FocusScope {
     // Manual resolution entry — opened by the "Custom" pill in the Video tab.
     CustomResolutionDialog {
         id: customResDialog
-        onAccepted: function(w, h) {
+        appShell: settingsScreen.appShell
+        onResolutionChosen: function(w, h) {
             if (StreamingPreferences.width !== w || StreamingPreferences.height !== h) {
                 StreamingPreferences.width  = w
                 StreamingPreferences.height = h
@@ -436,7 +422,8 @@ FocusScope {
     // outside it could only arrive from the settings store we used to share with Moonlight.
     CustomFrameRateDialog {
         id: customFpsDialog
-        onAccepted: function(fps) {
+        appShell: settingsScreen.appShell
+        onFrameRateChosen: function(fps) {
             if (StreamingPreferences.fps !== fps) {
                 StreamingPreferences.fps = fps
                 if (StreamingPreferences.autoAdjustBitrate) {
@@ -461,6 +448,7 @@ FocusScope {
     // the TV's own card), to the tab's first control, a beat after the Repeater has tried.
     TvPairDialog {
         id: tvPairDialog
+        appShell: settingsScreen.appShell
         onClosed: {
             TvLink.resetPair()
             Qt.callLater(function() {
@@ -516,8 +504,7 @@ FocusScope {
             radius: ts._px(8)
             color: ts._keyFocused ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.06)
                                   : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.05)
-            border.color: ts._keyFocused ? Theme.accentFill : Theme.lineHigh
-            border.width: ts._keyFocused ? 2 : 1
+            FocusGlow { anchors.fill: parent; radius: parent.radius; visible: ts._keyFocused }
         }
 
         Row {
@@ -538,7 +525,7 @@ FocusScope {
                         text: modelData === 0 ? ts._text() : (modelData < 0 ? "‹" : "›")
                         color: modelData === 0 ? Theme.text : (arrowMouse.containsMouse ? Theme.text : Theme.text2)
                         font.family: Theme.family
-                        font.pixelSize: ts._px((modelData === 0 ? Theme.fontBody : Theme.fontTitle) * Theme.textScale)
+                        font.pixelSize: modelData === 0 ? Theme.pxBody : Theme.pxTitle
                         font.weight: modelData === 0 ? Font.DemiBold : Font.Normal
                     }
                     MouseArea {
@@ -610,7 +597,7 @@ FocusScope {
             id: headerTitle
             text: qsTr("Settings")
             font.family: Theme.family
-            font.pixelSize: settingsScreen._fpx(Theme.fontH1)
+            font.pixelSize: Theme.pxH1
             font.bold: true
             color: settingsScreen._text
             anchors.verticalCenter: parent.verticalCenter
@@ -671,17 +658,64 @@ FocusScope {
         return -1
     }
 
+    // For the capture tool only (S33, 04/12/2026): a tab by its key, without LB/RB, and the PyroWave
+    // notice (a notice: Close writes nothing).
+    function devTab(key) { tabBar.currentIndex = _ti(key) }
+    function devPyroWaveNotice(unused) { pyroWaveNoticeDialog.open() }
+    // S41: the two clear dialogs ("logs" / "covers"), closed with Esc by the capture script —
+    // the focus starts on Cancel, and Clear is never pressed.
+    function devClearDialog(kind) {
+        if (kind === "covers") clearCoversDialog.open()
+        else clearLogsDialog.open()
+    }
+    // S40: the Overlay tab drawn as "card" or "bar" (or "saved" again) — nothing is saved.
+    function devOverlayLayout(shape) {
+        overlayTab._devLayout = shape === "bar" ? 1 : shape === "card" ? 0 : -1
+    }
+    // S52: the page scrolled to its end, where the Overlay tab's preview is — the focus stays put.
+    function devScrollEnd(unused) {
+        contentFlick.contentY = Math.max(0, contentFlick.contentHeight - contentFlick.height)
+    }
+    // S39: the TV pairing popup drawn at one step ("search", "choose", "prompt", "none", "done",
+    // "failed") — nothing is looked for or paired.
+    function devTvPair(step) {
+        tvPairDialog.devMode = step
+        tvPairDialog.open()
+    }
+    // S38: the window-mode notice; closed with Esc by the capture script, never Restart.
+    function devUiModeNotice(unused) { uiModeRestartDialog.open() }
+    // S37: the two Tailscale notices ("restart" / "stop"). The restart one never restarts here:
+    // its Restart is the only way to act, and a capture script never presses it.
+    function devTailscaleNotice(kind) {
+        if (kind === "stop") tailscaleStopNoticeDialog.open()
+        else tailscaleRestartDialog.open()
+    }
+    // S36: the keyboard shortcut popup for the first action, nothing saved.
+    function devKeyCapture(unused) {
+        var rows = ShortcutManager.keyboardModel()
+        if (rows.length === 0) return
+        kbCaptureDialog.devOnly = true
+        kbCaptureDialog.openFor(rows[0].action, rows[0].name)
+    }
+    // S35: the pad combo popup for the first action, nothing saved.
+    function devPadCapture(unused) {
+        var rows = ShortcutManager.gamepadModel()
+        if (rows.length === 0) return
+        padCaptureDialog.devOnly = true
+        padCaptureDialog.openFor(rows[0].action, rows[0].name, rows[0].mask)
+    }
+
     // The strip itself is SectionTabBar (6.0.0), shared with the host profile and per-game
     // dialogs so the three are one design. Settings leaves its LB/RB prompts off: the status
     // bar already carries them here.
+    // ⚠️ 9.0.0 «A · Schede»: the pill of glass sits on the title's line, in the middle, between
+    // "Settings" and the clock — no longer a strip under the title. It shrinks its tabs' padding
+    // when the room between the two is short (SectionTabBar).
     SectionTabBar {
         id: tabBar
-        anchors.top: header.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: settingsScreen._px(30)
-        anchors.rightMargin: settingsScreen._px(30)
-        anchors.topMargin: settingsScreen._px(8)
+        anchors.verticalCenter: header.verticalCenter
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(settingsScreen._px(300), parent.width - 2 * settingsScreen._px(190))
         height: settingsScreen._px(48)
         u: settingsScreen._u
         tabs: settingsScreen._tabs
@@ -692,12 +726,28 @@ FocusScope {
     // Hidden in pointer mode so the keyboard/gamepad focus ring does not
     // linger on the last-focused control while the user is driving with
     // the mouse (would otherwise highlight two controls at once).
-    component FocusFrame: Rectangle {
-        property Item target
+    // 25/11/2026: the neon tube every focus wears (FocusGlow), not a 3 px line of its own.
+    // «experimental» beside a row's name (S33, 04/12/2026): a tag, not words in the name — the name is
+    // the one the game's page and the profiles use.
+    component ExperimentalTag: Rectangle {
+        implicitWidth: tagText.implicitWidth + settingsScreen._px(12)
+        implicitHeight: tagText.implicitHeight + settingsScreen._px(4)
+        radius: settingsScreen._px(4)
         color: "transparent"
+        border.width: 1
+        border.color: Theme.lineHigh
+        Label {
+            id: tagText
+            anchors.centerIn: parent
+            text: qsTr("experimental")
+            font.family: Theme.family
+            font.pixelSize: Theme.pxCaption
+            color: settingsScreen._textDim
+        }
+    }
+    component FocusFrame: FocusGlow {
+        property Item target
         radius: settingsScreen._px(6)
-        border.color: Theme.ink
-        border.width: settingsScreen._focusBd
         visible: target && target.activeFocus && SdlGamepadKeyNavigation.inputMode !== "pointer"
         z: 1
     }
@@ -718,14 +768,14 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             spacing: settingsScreen._px(8)
             Label {
-                text: "🔌"; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                text: "🔌"; font.pixelSize: Theme.pxSmall
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
                 width: parent.width - settingsScreen._px(28)
                 anchors.verticalCenter: parent.verticalCenter
                 text: settingsScreen._stOffWhy
-                font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 color: settingsScreen._textDim
                 wrapMode: Text.WordWrap
             }
@@ -743,7 +793,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             spacing: settingsScreen._px(8)
             Label {
-                text: "🔒"; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                text: "🔒"; font.pixelSize: Theme.pxSmall
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
@@ -751,7 +801,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Greyed settings are controlled by the active host profile “%1”.")
                       .arg(settingsScreen.activeProfileName)
-                font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 color: settingsScreen._textDim
                 wrapMode: Text.WordWrap
             }
@@ -764,21 +814,35 @@ FocusScope {
     // The right stick scrolls this view (7.0.0) — see PadScroll.
     PadScroll { flick: contentFlick }
     TabSlide { id: tabSlide }
+    // Room kept around the cards inside the view, for their shadows: the view clips, and a
+    // card flush with its edge had its shadow cut straight at the sides (23/11/2026).
+    readonly property int _shadowPad: _px(24)
+    /*
+     * How far the first card's glass reaches above the view's content (25/11/2026): the glass
+     * grows up over its section title by SettingsCardGlass.titlePad, so the first card started
+     * above the view and its top — the 8.8.4 hairline since that day — was cut by the clip. The
+     * content goes down by this much inside the view, and the view up by as much, so nothing
+     * moves on screen.
+     */
+    readonly property int _glassLift: Math.round(16 * Theme.uiScale)
     Flickable {
         id: contentFlick
-        anchors.top: tabBar.bottom
+        // 9.0.0 «A · Schede»: one column of cards as wide as the window allows, edge to edge with
+        // the header's margins — Marcello, 23/11/2026, «colonna più larga»: the 900 px column in
+        // the middle left the sides empty. The view reaches _shadowPad past the cards.
+        anchors.top: header.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: settingsScreen._px(30)
-        anchors.rightMargin: settingsScreen._px(30)
-        anchors.topMargin: settingsScreen._px(16)
+        anchors.leftMargin: settingsScreen._px(30) - settingsScreen._shadowPad
+        anchors.rightMargin: settingsScreen._px(30) - settingsScreen._shadowPad
+        anchors.topMargin: settingsScreen._px(22) - settingsScreen._glassLift
         anchors.bottomMargin: settingsScreen._px(20)
 
         boundsBehavior: Flickable.OvershootBounds
         clip: true
-        contentWidth: tabContent.width
-        contentHeight: tabContent.implicitHeight
+        contentWidth: width
+        contentHeight: tabContent.implicitHeight + settingsScreen._shadowPad + settingsScreen._glassLift
 
         // LB/RB must reach the tab switcher even if focus is inside the Flickable.
         Keys.forwardTo: [settingsScreen]
@@ -798,7 +862,9 @@ FocusScope {
             }
             if (!inside) return
 
-            var margin = 24
+            // Clear of the edge's fade (EdgeFade, 40 units) and a little more (S33, 04/12/2026): at 24 px
+            // the focused row stopped half under the fade at the bottom of the page.
+            var margin = settingsScreen._px(56)
 
             // A row may ask for its container to be revealed instead of itself — the overlay
             // preview does, because one of its lines on screen says nothing about the block.
@@ -811,12 +877,17 @@ FocusScope {
             var ref = (target && target.height <= height - margin * 2)
                       ? target : activeFocusItem
 
-            var pos    = ref.mapToItem(tabContent, 0, 0)
+            // In the view's content coordinates (tabContent sits _glassLift down in it).
+            var pos    = ref.mapToItem(contentFlick.contentItem, 0, 0)
             var top    = pos.y
             var bottom = pos.y + ref.height
 
             if (top < contentY + margin) {
-                contentY = Math.max(0, top - margin)
+                // Near the start of the page, all the way up (25/11/2026): stopping 24 px above
+                // the first row left the first card's top — its title and its hairline — out of
+                // view, and it showed for a moment while scrolling up and went again.
+                var y = top - margin
+                contentY = y < settingsScreen._px(160) ? 0 : y
             } else if (bottom > contentY + height - margin) {
                 contentY = Math.min(
                     Math.max(0, contentHeight - height),
@@ -836,7 +907,11 @@ FocusScope {
             opacity: tabSlide.opacity
             
             
-            width: contentFlick.width - settingsScreen._px(16)
+            // Inside the view's shadow margin on both sides; the scroll bar runs in the right one.
+            x: settingsScreen._shadowPad
+            y: settingsScreen._glassLift
+            width: contentFlick.width - 2 * settingsScreen._shadowPad
+
             // Use only the active tab's column height; childrenRect would
             // include invisible sibling tabs and oversize the scrollbar.
             implicitHeight: {
@@ -868,21 +943,26 @@ FocusScope {
                 // ── Section: STREAM ──────────────────────────────────────
                 Label {
                     text: qsTr("Stream")
+                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: streamCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -926,7 +1006,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Resolution")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -937,7 +1017,7 @@ FocusScope {
                                     text: settingsScreen._displayHint(settingsScreen._video.resHint)
                                     visible: text.length > 0
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -959,7 +1039,13 @@ FocusScope {
                                     // built in C++, shared with the two override dialogs.
                                     readonly property var _entries: settingsScreen._video.res
 
+                                    // S33 (04/12/2026, variant B): Custom is the strip's last entry, as on
+                                    // the game's page and the profiles — it was a pill of its own beside it.
+                                    // Chosen when no entry matches, and then it names the value.
+                                    property bool _isCustom: false
                                     labels: _entries.map(function(e) { return e.label })
+                                            .concat([_isCustom ? StreamingPreferences.width + "×" + StreamingPreferences.height
+                                                               : qsTr("Custom")])
                                     nativeIndices: {
                                         var out = []
                                         for (var i = 0; i < _entries.length; i++)
@@ -967,18 +1053,24 @@ FocusScope {
                                         return out
                                     }
 
-                                    // Highlight the matching entry, or -1 (none) when the
-                                    // current resolution is a custom one — the Custom pill
-                                    // then shows the actual value instead.
+                                    // The matching entry, or Custom when the resolution is not one of them.
                                     function _resync() {
                                         for (var i = 0; i < _entries.length; i++) {
                                             if (_entries[i].width === StreamingPreferences.width
                                              && _entries[i].height === StreamingPreferences.height) {
+                                                _isCustom = false
                                                 currentIndex = i
                                                 return
                                             }
                                         }
-                                        currentIndex = -1
+                                        _isCustom = true
+                                        currentIndex = _entries.length
+                                    }
+                                    // The selector moved to Custom by itself: back to the truth once
+                                    // the dialog is gone, applied or not.
+                                    Connections {
+                                        target: customResDialog
+                                        function onClosed() { resolutionSelector._resync() }
                                     }
 
                                     Component.onCompleted: _resync()
@@ -990,6 +1082,12 @@ FocusScope {
                                     }
 
                                     onActivated: function(idx) {
+                                        if (idx >= _entries.length) {
+                                            customResDialog.initWidth  = StreamingPreferences.width
+                                            customResDialog.initHeight = StreamingPreferences.height
+                                            customResDialog.open()
+                                            return
+                                        }
                                         var w = _entries[idx].width, h = _entries[idx].height
                                         if (StreamingPreferences.width !== w || StreamingPreferences.height !== h) {
                                             StreamingPreferences.width  = w
@@ -1003,26 +1101,6 @@ FocusScope {
                                         }
                                     }
 
-                                    KeyNavigation.right: customResBtn
-                                }
-
-                                // Standalone "Custom" pill — opens the manual-entry dialog.
-                                // Selected (and shows the value) when no entry matches.
-                                PillButton {
-                                    id: customResBtn
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    enabled: !settingsScreen._lockRes
-                                    opacity: enabled ? 1.0 : 0.4
-                                    selected: resolutionSelector.currentIndex < 0
-                                    text: selected ? (StreamingPreferences.width + "×" + StreamingPreferences.height)
-                                                   : qsTr("Custom")
-                                    onClicked: {
-                                        customResDialog.initWidth  = StreamingPreferences.width
-                                        customResDialog.initHeight = StreamingPreferences.height
-                                        customResDialog.open()
-                                    }
-                                    KeyNavigation.left:  resolutionSelector
-                                    KeyNavigation.right: fpsSelector
                                 }
                             }
                         }
@@ -1045,7 +1123,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Frame rate")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -1067,7 +1145,7 @@ FocusScope {
                                     }
                                     visible: text.length > 0
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1103,7 +1181,10 @@ FocusScope {
                                     }
                                     on_EntriesChanged: _resync()
 
+                                    // Custom last, in the strip (S33), naming the value when it is one.
+                                    property bool _isCustom: false
                                     labels: _entries.map(function(e) { return e.label })
+                                            .concat([_isCustom ? String(StreamingPreferences.fps) : qsTr("Custom")])
                                     nativeIndices: {
                                         var out = []
                                         for (var i = 0; i < _entries.length; i++)
@@ -1123,11 +1204,17 @@ FocusScope {
                                     function _resync() {
                                         for (var i = 0; i < _entries.length; i++) {
                                             if (_entries[i].value === StreamingPreferences.fps) {
+                                                _isCustom = false
                                                 currentIndex = i
                                                 return
                                             }
                                         }
-                                        currentIndex = -1
+                                        _isCustom = true
+                                        currentIndex = _entries.length
+                                    }
+                                    Connections {
+                                        target: customFpsDialog
+                                        function onClosed() { fpsSelector._resync() }
                                     }
 
                                     Component.onCompleted: _resync()
@@ -1138,6 +1225,11 @@ FocusScope {
                                     }
 
                                     onActivated: function(idx) {
+                                        if (idx >= _entries.length) {
+                                            customFpsDialog.initFps = StreamingPreferences.fps
+                                            customFpsDialog.open()
+                                            return
+                                        }
                                         var f = _entries[idx].value
                                         if (StreamingPreferences.fps !== f) {
                                             StreamingPreferences.fps = f
@@ -1150,22 +1242,6 @@ FocusScope {
                                         }
                                     }
 
-                                    KeyNavigation.left:  customResBtn
-                                    KeyNavigation.right: customFpsBtn
-                                }
-
-                                PillButton {
-                                    id: customFpsBtn
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    enabled: !settingsScreen._lockFps
-                                    opacity: enabled ? 1.0 : 0.4
-                                    selected: fpsSelector.currentIndex < 0
-                                    text: selected ? String(StreamingPreferences.fps) : qsTr("Custom")
-                                    onClicked: {
-                                        customFpsDialog.initFps = StreamingPreferences.fps
-                                        customFpsDialog.open()
-                                    }
-                                    KeyNavigation.left: fpsSelector
                                 }
                             }
                         }
@@ -1181,7 +1257,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Video codec")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -1263,16 +1339,16 @@ FocusScope {
                                 spacing: settingsScreen._px(3)
 
                                 Label {
-                                    text: qsTr("Enable HDR")
+                                    text: qsTr("HDR")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Some games require an HDR monitor on the host to enable HDR")
+                                    text: qsTr("Some games need an HDR monitor on the host")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1311,17 +1387,22 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: settingsScreen._px(3)
 
-                                Label {
-                                    text: qsTr("Enable YUV 4:4:4 (experimental)")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                    font.bold: true
-                                    color: settingsScreen._text
+                                // S33: the name as on the game's page and the profiles, «experimental» as a tag.
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("YUV 4:4:4")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    ExperimentalTag { anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Label {
-                                    text: qsTr("Better for desktop and text-heavy games. Not recommended for fast-paced action.")
+                                    text: qsTr("Sharper text, for the desktop and slow games")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1360,9 +1441,9 @@ FocusScope {
                                 spacing: settingsScreen._px(3)
 
                                 Label {
-                                    text: qsTr("Video bitrate")
+                                    text: qsTr("Bitrate")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -1372,7 +1453,7 @@ FocusScope {
                                           ? qsTr("PyroWave: wired network, hundreds of Mbps")
                                           : qsTr("Above 150 Mbps: wired network only")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1482,7 +1563,7 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: (StreamingPreferences.bitrateKbps / 1000).toFixed(0) + " Mbps"
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.pixelSize: Theme.pxSmall
                                 font.bold: true
                                 color: Theme.inkText
                                 horizontalAlignment: Text.AlignRight
@@ -1495,21 +1576,26 @@ FocusScope {
                 // ── Section: DISPLAY ─────────────────────────────────────
                 Label {
                     text: qsTr("Display")
+                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: displayCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -1542,14 +1628,15 @@ FocusScope {
                                 Label {
                                     text: qsTr("Display mode")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Fullscreen has the best performance. Borderless windowed allows Alt+Tab, screenshots and overlays.")
+                                    text: settingsScreen._vrrActive ? qsTr("Borderless with VRR")
+                                                                    : qsTr("Fullscreen is fastest · Borderless allows Alt+Tab and overlays")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1600,14 +1687,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("V-Sync")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Disabling reduces latency but may cause visible tearing")
+                                    text: settingsScreen._vrrActive ? qsTr("On with VRR") : qsTr("Off lowers latency but can tear")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1662,20 +1749,21 @@ FocusScope {
                                 spacing: settingsScreen._px(3)
 
                                 Label {
-                                    text: qsTr("Frame Pacing")
+                                    text: qsTr("Frame pacing")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: StreamingPreferences.enableVsync
-                                          ? qsTr("Spaces frames out evenly instead of drawing them the moment they arrive, which removes judder on high-refresh displays.")
-                                          : qsTr("Requires V-Sync — with it off the stream renders as fast as it can, so nothing is paced. Your saved mode is kept and comes back as soon as you re-enable V-Sync.")
+                                    text: settingsScreen._vrrActive ? qsTr("On with VRR")
+                                          : StreamingPreferences.enableVsync
+                                          ? qsTr("Even frame timing, no judder on high-refresh displays")
+                                          : qsTr("Needs V-Sync")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1745,12 +1833,17 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: settingsScreen._px(3)
 
-                                Label {
-                                    text: qsTr("Fractional V-Sync (experimental)")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                    font.bold: true
-                                    color: settingsScreen._text
+                                // S33: the name as on the game's page and the profiles, «experimental» as a tag.
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("Fractional V-Sync")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    ExperimentalTag { anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Label {
                                     width: parent.width
@@ -1764,12 +1857,12 @@ FocusScope {
                                           // move is also the actionable half — the screen is not
                                           // something the user can change from here, and the
                                           // Custom pill on the row above is.
-                                          ? qsTr("Shows each frame for a whole number of refreshes instead of once per refresh — 60 FPS on a 120 Hz screen becomes one frame every two. Needs the screen to run at an exact multiple of the frame rate: at 60 FPS that means 120, 180 or 240 Hz, and on a 144 Hz screen it takes 72 FPS instead.")
+                                          ? qsTr("Each frame held for whole refreshes · the screen at an exact multiple of the frame rate (144 Hz: 72 FPS)")
                                           : settingsScreen._vrrActive
-                                            ? qsTr("Off while VRR is on.")
-                                            : qsTr("Requires V-Sync and Frame Pacing.")
+                                            ? qsTr("Off with VRR")
+                                            : (!StreamingPreferences.enableVsync ? qsTr("Needs V-Sync") : qsTr("Needs Frame pacing"))
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1808,23 +1901,28 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: settingsScreen._px(3)
 
-                                Label {
-                                    text: qsTr("VRR (experimental)")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                    font.bold: true
-                                    color: settingsScreen._text
+                                // S33: the name as on the game's page and the profiles, «experimental» as a tag.
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("VRR")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    ExperimentalTag { anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
                                     text: vrrRow.enabled
                                           ? ((StreamingPreferences.enableVrr && settingsScreen._vrrOverRate)
-                                             ? qsTr("Inactive at %1 FPS on this %2 Hz display.").arg(StreamingPreferences.fps).arg(settingsScreen._vrrRec.refreshHz)
-                                             : qsTr("Shows each frame as soon as it is ready, for displays with variable refresh."))
-                                          : qsTr("Requires V-Sync.")
+                                             ? qsTr("Inactive at %1 FPS on this %2 Hz display").arg(StreamingPreferences.fps).arg(settingsScreen._vrrRec.refreshHz)
+                                             : qsTr("Each frame shown as soon as it is ready, for variable-refresh displays"))
+                                          : qsTr("Needs V-Sync")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1862,17 +1960,17 @@ FocusScope {
                                 Label {
                                     text: qsTr("VRR timing")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: vrrTimingRow.enabled ? qsTr("Latency against smoothness. Applies from the next stream.")
-                                                               : qsTr("Requires VRR.")
+                                    text: vrrTimingRow.enabled ? qsTr("Latency against smoothness · from the next stream")
+                                                               : qsTr("Needs VRR")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1926,17 +2024,17 @@ FocusScope {
                                 Label {
                                     text: qsTr("Reduce judder")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: vrrJudderRow.enabled ? qsTr("Evens out uneven frame timing with the buffer VRR already keeps.")
-                                                               : qsTr("Requires VRR.")
+                                    text: vrrJudderRow.enabled ? qsTr("Evens out frame timing with the buffer VRR keeps")
+                                                               : qsTr("Needs VRR")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -1956,21 +2054,26 @@ FocusScope {
                 // ── Section: DECODER ─────────────────────────────────────
                 Label {
                     text: qsTr("Decoder")
+                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: decoderCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -1989,7 +2092,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Video decoder")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2032,21 +2135,26 @@ FocusScope {
                 // went to the StreamTweak tab instead (Launch): it needs StreamTweak.
                 Label {
                     text: qsTr("While streaming")
+                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: whileStreamingCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2065,7 +2173,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Optimize game settings for streaming")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2101,14 +2209,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Quit app when the stream window closes")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Also when a launch is cancelled. Quit session always closes the game, Pause session never does.")
+                                    text: qsTr("Also when a launch is cancelled · Quit session always closes the game, Pause session never does")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2138,14 +2246,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Keep display awake while streaming")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Prevents screensaver and display sleep during streaming")
+                                    text: qsTr("No screensaver or display sleep while streaming")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2175,14 +2283,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Discord Rich Presence")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     text: qsTr("Shows the streamed game in your Discord status")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2210,23 +2318,12 @@ FocusScope {
                 visible: tabBar.currentIndex === settingsScreen._ti("audio")
                 spacing: settingsScreen._px(16)
 
-                Label {
-                    text: qsTr("Audio")
-                    font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                    font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
-                    color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
-                }
-
+                // S34 (04/12/2026, Marcello): one card and no title — «Audio» only repeated the tab.
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    SettingsCardGlass {}
                     implicitHeight: audioCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2239,7 +2336,7 @@ FocusScope {
 
                         ProfileLockNotice { active: settingsScreen._lockAudio }
 
-                        // ── Audio configuration ───────────────────────────────
+                        // ── Channels (S34: «Audio configuration», named as on the game's page and the profiles) ──
                         Item {
                             width: parent.width
                             height: settingsScreen._rowHeight
@@ -2247,9 +2344,9 @@ FocusScope {
                             opacity: enabled ? 1.0 : 0.4
 
                             Label {
-                                text: qsTr("Audio configuration")
+                                text: qsTr("Channels")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2298,14 +2395,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Mute the host's speakers while streaming")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Restart any in-progress game for this to take effect")
+                                    text: qsTr("Restart a running game to apply it")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2326,27 +2423,18 @@ FocusScope {
                         // ── Mute when window not focused ──────────────────────
                         Item {
                             width: parent.width
-                            height: settingsScreen._rowHeightTall
+                            height: settingsScreen._rowHeight
 
-                            Column {
+                            // S34: the name says it, the line under it said it again.
+                            Label {
+                                text: qsTr("Mute when the window is in the background")
+                                font.family: Theme.family
+                                font.pixelSize: Theme.pxBody
+                                font.bold: true
+                                color: settingsScreen._text
                                 anchors.left: parent.left
                                 anchors.leftMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Label {
-                                    text: qsTr("Mute audio when window is not focused")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                    font.bold: true
-                                    color: settingsScreen._text
-                                }
-                                Label {
-                                    text: qsTr("Mutes when you switch to another window")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                    color: settingsScreen._textDim
-                                }
                             }
 
                             OnOffSelector {
@@ -2375,21 +2463,26 @@ FocusScope {
                 // ── GAMEPAD section ───────────────────────────────────────────
                 Label {
                     text: qsTr("Controller")
+                    // S35 (G5 D6): in sentence case, as Video's (S33); named so SettingsCardGlass
+                    // takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: gpCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2413,14 +2506,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Swap A/B and X/Y controller buttons")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Nintendo-style button layout")
+                                    text: qsTr("Nintendo-style layout")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2449,14 +2542,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Force controller #1 always connected")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Keeps a virtual pad on the host. Enable only for games that don't support hot-plug.")
+                                    text: qsTr("A virtual pad stays on the host · for games without hot-plug")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2479,7 +2572,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Mouse control with controller (Start)")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2511,14 +2604,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Process controller input in background")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Captures controller input even when the window is not focused")
+                                    text: qsTr("Also when the window is not in focus")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2537,22 +2630,27 @@ FocusScope {
 
                 // ── MOUSE & KEYBOARD section ──────────────────────────────────
                 Label {
-                    text: qsTr("Mouse & Keyboard")
+                    text: qsTr("Mouse & keyboard")
+                    // S35 (G5 D6): in sentence case, as Video's (S33); named so SettingsCardGlass
+                    // takes it in. 10 shorter: the band above the first row.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: mkCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2577,14 +2675,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Optimize mouse for remote desktop")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Seamless cursor without capture. Toggle live with Ctrl+Alt+Shift+M.")
+                                    text: qsTr("Cursor without capture · Ctrl+Alt+Shift+M")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2608,7 +2706,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Swap left and right mouse buttons")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2635,7 +2733,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Reverse scroll direction")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2668,7 +2766,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Use touchscreen as virtual trackpad")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -2676,9 +2774,9 @@ FocusScope {
                                     // 8.3.0 (#48): Off passes touch and pen to the host as they are
                                     // (abstouch.cpp, LI_FF_PEN_TOUCH_EVENTS); the old text only said
                                     // "controls the pointer", the fallback for hosts without it.
-                                    text: qsTr("On: the screen works as a trackpad.  Off: touch and pen reach the host as they are.")
+                                    text: qsTr("Off: touch and pen reach the host as they are")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2708,14 +2806,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Capture system keyboard shortcuts")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Forwards shortcuts like Alt+Tab to the host. Ctrl+Alt+Del cannot be intercepted.")
+                                    text: qsTr("Alt+Tab and the like · never Ctrl+Alt+Del")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2726,7 +2824,7 @@ FocusScope {
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
 
-                                labels: [qsTr("Never"), qsTr("In Game"), qsTr("Always")]
+                                labels: [qsTr("Never"), qsTr("In game"), qsTr("Always")]
                                 property var _values: [
                                     StreamingPreferences.CSK_OFF,
                                     StreamingPreferences.CSK_FULLSCREEN,
@@ -2759,23 +2857,14 @@ FocusScope {
                 visible: tabBar.currentIndex === settingsScreen._ti("network")
                 spacing: settingsScreen._px(16)
 
-                Label {
-                    text: qsTr("Network")
-                    font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                    font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
-                    color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
-                }
+                // S37 (08/12/2026): no title on the first card — «Network» only repeated the tab (as Audio, S34).
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: netCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2793,7 +2882,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Automatically discover PCs on local network")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2822,7 +2911,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Automatically detect blocked connections")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -2857,14 +2946,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Automatically reconnect if the host is slow to start")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("If the host doesn't send video right away (e.g. a virtual display or HDR/AV1 encoder still warming up), StreamLight quietly retries once instead of showing an error.")
+                                    text: qsTr("Retries once when the video is late · a virtual display or an encoder warming up")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                     width: parent.width
                                     wrapMode: Text.WordWrap
@@ -2903,14 +2992,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Auto-start Tailscale on launch")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Launches Tailscale in the background so remote hosts can be reached via Tailscale IP.")
+                                    text: qsTr("Hosts reachable at their Tailscale address")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -2940,21 +3029,26 @@ FocusScope {
                 // ── HOST LINK SPEED ───────────────────────────────────────────
                 Label {
                     text: qsTr("Host link speed")
+                    // S37 (G5 D6): in sentence case, as Video's (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: linkCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -2983,16 +3077,16 @@ FocusScope {
                                 spacing: settingsScreen._px(3)
 
                                 Label {
-                                    text: qsTr("Match host link speed to this device")
+                                    text: qsTr("Match host link speed")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Before connecting, ask the host to run its wired link at this device's speed. Fixes the packet loss caused by a faster host link feeding a slower one.")
+                                    text: qsTr("Before connecting, the host's wired link runs at this device's speed · no packet loss from a faster host link")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                     wrapMode: Text.Wrap
                                     width: parent.width
@@ -3001,9 +3095,9 @@ FocusScope {
                                 // there is nothing on the other end to ask, and the client simply
                                 // connects as it always did.
                                 Label {
-                                    text: qsTr("Requires StreamTweak 8.1.0 or later on the host, with Let clients change the link speed on. Hosts without it are unaffected.")
+                                    text: qsTr("Needs StreamTweak 8.1.0 or later, with Let clients change the link speed on")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                     wrapMode: Text.Wrap
                                     width: parent.width
@@ -3048,14 +3142,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("This device")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     text: settingsScreen._linkDetail
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                     wrapMode: Text.Wrap
                                     width: parent.width
@@ -3072,18 +3166,18 @@ FocusScope {
                                 radius: settingsScreen._px(5)
                                 // Matches a selected SegmentedSelector pill: solid accent with dark
                                 // text, so a live value reads the same everywhere in Settings.
-                                color: settingsScreen._linkUsable ? Theme.accentFill : Qt.rgba(Theme.text2.r, Theme.text2.g, Theme.text2.b, 0.10)
-                                border.width: settingsScreen._linkUsable ? 0 : 1
-                                border.color: Theme.lineHigh
+                                // S37 (G4): a state, not a choice — neutral, never the accent.
+                                color: Qt.rgba(Theme.text2.r, Theme.text2.g, Theme.text2.b, 0.10)
+                                border.width: 0
 
                                 Label {
                                     id: linkPillText
                                     anchors.centerIn: parent
                                     text: settingsScreen._linkPill
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontCaption)
+                                    font.pixelSize: Theme.pxCaption
                                     font.bold: true
-                                    color: settingsScreen._linkUsable ? Theme.onAccent : settingsScreen._textMut
+                                    color: settingsScreen._linkUsable ? settingsScreen._text : settingsScreen._textMut
                                 }
                             }
                         }
@@ -3113,28 +3207,30 @@ FocusScope {
                 }
                 spacing: settingsScreen._px(16)
 
-                // ── INTERFACE section ─────────────────────────────────────────
                 Label {
-                    text: qsTr("Interface")
+                    text: qsTr("Appearance")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
-                    implicitHeight: ifaceCol.implicitHeight + settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceLookCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
-                        id: ifaceCol
+                        id: ifaceLookCol
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
@@ -3160,7 +3256,7 @@ FocusScope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("Theme")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -3203,7 +3299,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Switch")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -3218,11 +3314,11 @@ FocusScope {
                                             ? qsTr("Reading the location from Windows…")
                                           : Theme.sunriseMinutes < 0 || Theme.sunsetMinutes < 0
                                             ? qsTr("No sunrise or sunset here today")
-                                            : qsTr("Sunrise %1 · Sunset %2 here today — Light between the two")
+                                            : qsTr("Sunrise %1 · Sunset %2 here today · light between the two")
                                                   .arg(settingsScreen._hm(Theme.sunriseMinutes))
                                                   .arg(settingsScreen._hm(Theme.sunsetMinutes))
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3253,7 +3349,7 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Light from")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                             }
@@ -3280,7 +3376,7 @@ FocusScope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Dark from")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                             }
@@ -3295,7 +3391,6 @@ FocusScope {
                             }
                         }
                         RowSeparator { visible: Theme.mode === Theme.ModeAuto }
-
                         // ── Accent colour ─────────────────────────────────────
                         // One colour drives the whole interface: the focus ring, the primary
                         // button, the active tab, the mark in the header. Semantic colours are
@@ -3316,7 +3411,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Accent colour")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -3325,10 +3420,10 @@ FocusScope {
                                 Label {
                                     // Each theme keeps its own accent (13/10/2026): this row edits
                                     // the one in force, and says which.
-                                    text: Theme.light ? qsTr("Saved for the Light theme — each theme keeps its own")
-                                                      : qsTr("Saved for the Dark theme — each theme keeps its own")
+                                    text: Theme.light ? qsTr("Saved for the Light theme · each theme keeps its own")
+                                                      : qsTr("Saved for the Dark theme · each theme keeps its own")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3371,7 +3466,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Interface scale")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -3380,7 +3475,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Text and controls, on top of the fit to the window")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3406,9 +3501,9 @@ FocusScope {
                             height: settingsScreen._rowHeight
 
                             Label {
-                                text: qsTr("GUI mode")
+                                text: qsTr("Window mode")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -3453,7 +3548,38 @@ FocusScope {
                                 }
                             }
                         }
-                        RowSeparator { }
+                    }
+                }
+
+                Label {
+                    text: qsTr("Motion")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
+
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceMotionCol.implicitHeight + settingsScreen._px(8)
+
+                    Column {
+                        id: ifaceMotionCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
                         // ── Reduce animations ─────────────────────────────────
                         Item {
@@ -3469,14 +3595,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Reduce animations")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Turns off movement and glow outside the stream — worth it on battery")
+                                    text: qsTr("Turns off movement and glow outside the stream · worth it on battery")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3491,6 +3617,7 @@ FocusScope {
                             }
                         }
                         RowSeparator { }
+
                         // ── Unlock frame rate (8.0.0) ─────────────────────────
                         // The basic render loop advances animations on a 16 ms timer, so the
                         // interface moves at 60 whatever the screen; on, it follows the display
@@ -3510,7 +3637,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Unlock frame rate")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -3523,7 +3650,7 @@ FocusScope {
                                             ? qsTr("The interface moves at %1 Hz, the display's rate").arg(Theme.interfaceRefreshHz())
                                             : qsTr("The interface moves at the display's refresh rate")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3554,7 +3681,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Startup animation")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -3564,7 +3691,7 @@ FocusScope {
                                           ? qsTr("Skipped while Reduce animations is on")
                                           : qsTr("Waves and logo before Home")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3578,198 +3705,45 @@ FocusScope {
                                 onToggled: function(v) { Theme.startupAnimation = v }
                             }
                         }
-                        RowSeparator { }
+                    }
+                }
 
-                        // ── Start at sign-in (8.2.0, 28/10/2026) ──────────────
-                        // A scheduled task starts StreamLight when the user signs in to
-                        // Windows, and the opening animation stops on StreamLight / Windows
-                        // desktop (StartupSplash, backend/signinlaunch.h). The switch shows
-                        // Task Scheduler's truth, read back after every change.
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
+                Label {
+                    text: qsTr("Home and library")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
 
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.right: signInSwitch.left
-                                anchors.rightMargin: settingsScreen._px(12)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceLibraryCol.implicitHeight + settingsScreen._px(8)
 
-                                Row {
-                                    spacing: settingsScreen._px(8)
-                                    Label {
-                                        text: qsTr("Start at sign-in")
-                                        font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                        font.bold: true
-                                        color: settingsScreen._text
-                                    }
-                                    NewBadge { since: "8.2.0"; anchors.verticalCenter: parent.verticalCenter }
-                                }
-                                Label {
-                                    width: parent.width
-                                    elide: Text.ElideRight
-                                    text: SignInLaunch.lastError !== ""
-                                          ? qsTr("Could not change it: %1").arg(SignInLaunch.lastError)
-                                          : qsTr("Opens with a choice: StreamLight or the Windows desktop")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                    color: SignInLaunch.lastError !== "" ? Theme.danger : settingsScreen._textDim
-                                }
-                            }
+                    Column {
+                        id: ifaceLibraryCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
-                            OnOffSelector {
-                                id: signInSwitch
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: SignInLaunch.enabled
-                                onToggled: function(v) {
-                                    if (!SignInLaunch.setEnabled(v)) {
-                                        // Nothing changed, so the binding has nothing to re-assert:
-                                        // move it once by hand, then hand it back to the truth.
-                                        signInSwitch.checked = v
-                                        signInSwitch.checked = Qt.binding(function() { return SignInLaunch.enabled })
-                                    }
-                                }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Navigation sounds (7.0.0, 14/10/2026) ─────────────
-                        // Move, confirm and back, from the controller, the keyboard and (7.0.3)
-                        // mouse clicks, never a hover. 7.0.3: the volume on the same row, 0–100,
-                        // left of the switch. Saved and applied at once (UiSound).
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
-
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Row {
-                                    spacing: settingsScreen._px(8)
-                                    Label {
-                                        text: qsTr("Navigation sounds")
-                                        font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                        font.bold: true
-                                        color: settingsScreen._text
-                                    }
-                                    NewBadge { since: "7.0.3"; anchors.verticalCenter: parent.verticalCenter }
-                                }
-                                Label {
-                                    text: qsTr("Move, confirm and back, with a controller, the keyboard or the mouse")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            FocusFrame { anchors.fill: navSoundsVolume; anchors.margins: -6; target: navSoundsVolume }
-
-                            // The pad and the keyboard step it by 5 and hear the step itself, as a
-                            // Move at the new volume; a drag with the mouse plays Confirm on release.
-                            ThemedSlider {
-                                id: navSoundsVolume
-                                anchors.right: navSoundsVolumeLabel.left
-                                anchors.rightMargin: settingsScreen._px(12)
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: settingsScreen._px(160)
-                                enabled: UiSound.enabled
-                                from: 0
-                                to: 100
-                                stepSize: 5
-                                snapMode: Slider.SnapAlways
-                                value: UiSound.volume
-                                onMoved: UiSound.volume = Math.round(value)
-                                onPressedChanged: if (!pressed) UiSound.play(UiSound.Confirm)
-                            }
-
-                            Label {
-                                id: navSoundsVolumeLabel
-                                anchors.right: navSoundsSwitch.left
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: settingsScreen._px(44)
-                                horizontalAlignment: Text.AlignRight
-                                text: UiSound.volume + "%"
-                                font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                font.bold: true
-                                color: UiSound.enabled ? Theme.inkText : Theme.text3
-                            }
-
-                            OnOffSelector {
-                                id: navSoundsSwitch
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: UiSound.enabled
-                                onToggled: function(v) { UiSound.enabled = v }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Host page background (7.0.0, 13/10/2026) ──────────
-                        // The waves of Home, or the focused game's cover blurred behind the list,
-                        // as in 6.5.1 — the old look kept as a choice.
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
-
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.right: hostBgSelector.left
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Row {
-                                    spacing: settingsScreen._px(8)
-                                    Label {
-                                        text: qsTr("Host page background")
-                                        font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                        font.bold: true
-                                        color: settingsScreen._text
-                                    }
-                                    NewBadge { since: "7.0.0"; anchors.verticalCenter: parent.verticalCenter }
-                                }
-                                Label {
-                                    width: parent.width
-                                    wrapMode: Text.WordWrap
-                                    // The cover is not drawn under Reduce animations: say so.
-                                    text: Theme.hostPageCovers && Theme.reduceAnimations
-                                          ? qsTr("Waves while Reduce animations is on")
-                                          : qsTr("Behind the games and apps: the waves, or the selected one's cover")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            SegmentedSelector {
-                                id: hostBgSelector
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                labels: [qsTr("Waves"), qsTr("Game cover")]
-                                Binding on currentIndex { value: Theme.hostPageCovers ? 1 : 0 }
-                                onActivated: function(idx) { Theme.hostPageCovers = idx === 1 }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Library layout (8.1.0, PR #46) ────────────────────
-                        // The host page's games as the list (default) or as a grid of covers.
+                        // ── Library layout (8.1.0, PR #46; 9.0.0 Shelf / Grid) ─
+                        // The host page as the Shelf — GAMES and APPS in two rows of covers on the
+                        // focused game's wallpaper (default) — or as the Grid, a wall of covers.
                         // Also switched on the page itself with the left-stick click or V.
+                        // ⚠️ 9.0.0: "Host page background" (Waves / Game cover) is gone — the page
+                        // stands on the focused game's wallpaper (plan §5).
                         Item {
                             width: parent.width
                             height: settingsScreen._rowHeightTall
@@ -3787,18 +3761,18 @@ FocusScope {
                                     Label {
                                         text: qsTr("Library layout")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
-                                    NewBadge { since: "8.1.0"; anchors.verticalCenter: parent.verticalCenter }
+                                    NewBadge { since: "9.0.0"; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: qsTr("The host page's games, also switched there with the left stick")
+                                    text: qsTr("The host page as two rows of covers or as a grid, also switched there with the left stick")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3808,7 +3782,7 @@ FocusScope {
                                 anchors.right: parent.right
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                labels: [qsTr("List"), qsTr("Grid")]
+                                labels: [qsTr("Shelf"), qsTr("Grid")]
                                 Binding on currentIndex { value: Theme.libraryGrid ? 1 : 0 }
                                 onActivated: function(idx) { Theme.libraryGrid = idx === 1 }
                             }
@@ -3816,7 +3790,7 @@ FocusScope {
                         RowSeparator { }
 
                         // ── Grid cover size (8.1.0) ───────────────────────────
-                        // Sets the columns: the grid fits as many covers of this size as it can.
+                        // Rows on screen, names included: Large 2, Medium 3, Small 4; the columns follow the width.
                         Item {
                             width: parent.width
                             height: settingsScreen._rowHeight
@@ -3829,7 +3803,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Grid cover size")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -3862,7 +3836,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Grid titles")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -3879,6 +3853,84 @@ FocusScope {
                             }
                         }
                         RowSeparator { }
+
+                        // ── Game art from the internet (9.0.0, plan phase 4) ──
+                        // Off: only the addresses StreamTweak 10.5.0 gives — StreamLight never
+                        // sends a game's name to Steam itself (§9.1, PRIVACY.md). GameArt.online.
+                        Item {
+                            width: parent.width
+                            height: settingsScreen._rowHeightTall
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: settingsScreen._px(16)
+                                anchors.right: gameArtSwitch.left
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: settingsScreen._px(3)
+
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("Game art from the internet")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    NewBadge { since: "9.0.0"; anchors.verticalCenter: parent.verticalCenter }
+                                }
+                                Label {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: qsTr("Logos and wallpapers looked up on Steam by the game's name, when the host does not give them")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxSmall
+                                    color: settingsScreen._textDim
+                                }
+                            }
+
+                            OnOffSelector {
+                                id: gameArtSwitch
+                                anchors.right: parent.right
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: GameArt.online
+                                onToggled: function(v) { GameArt.online = v }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    text: qsTr("Controls")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
+
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceControlsCol.implicitHeight + settingsScreen._px(8)
+
+                    Column {
+                        id: ifaceControlsCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
                         // ── Button icon set ───────────────────────────────────
                         // This row and the next only change how the interface draws the buttons it
@@ -3897,14 +3949,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Button icon set")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Auto follows the connected pad. Force a vendor for generic controllers.")
+                                    text: qsTr("Auto follows the connected pad · force a vendor for generic controllers")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3944,14 +3996,14 @@ FocusScope {
                                 Label {
                                     text: qsTr("Button prompts")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Controller keeps prompts and navigation on the pad. Best for Steam Controller.")
+                                    text: qsTr("Controller keeps prompts and navigation on the pad · best for Steam Controller")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -3984,6 +4036,173 @@ FocusScope {
                         }
                         RowSeparator { }
 
+                        // ── Navigation sounds (7.0.0, 14/10/2026) ─────────────
+                        // Move, confirm and back, from the controller, the keyboard and (7.0.3)
+                        // mouse clicks, never a hover. 7.0.3: the volume on the same row, 0–100,
+                        // left of the switch. Saved and applied at once (UiSound).
+                        Item {
+                            width: parent.width
+                            height: settingsScreen._rowHeightTall
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: settingsScreen._px(3)
+
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("Navigation sounds")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    NewBadge { since: "7.0.3"; anchors.verticalCenter: parent.verticalCenter }
+                                }
+                                Label {
+                                    text: qsTr("Move, confirm and back, with a controller, the keyboard or the mouse")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxSmall
+                                    color: settingsScreen._textDim
+                                }
+                            }
+
+                            FocusFrame { anchors.fill: navSoundsVolume; anchors.margins: -6; target: navSoundsVolume }
+
+                            // The pad and the keyboard step it by 5 and hear the step itself, as a
+                            // Move at the new volume; a drag with the mouse plays Confirm on release.
+                            ThemedSlider {
+                                id: navSoundsVolume
+                                anchors.right: navSoundsVolumeLabel.left
+                                anchors.rightMargin: settingsScreen._px(12)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: settingsScreen._px(160)
+                                enabled: UiSound.enabled
+                                from: 0
+                                to: 100
+                                stepSize: 5
+                                snapMode: Slider.SnapAlways
+                                value: UiSound.volume
+                                onMoved: UiSound.volume = Math.round(value)
+                                onPressedChanged: if (!pressed) UiSound.play(UiSound.Confirm)
+                            }
+
+                            Label {
+                                id: navSoundsVolumeLabel
+                                anchors.right: navSoundsSwitch.left
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: settingsScreen._px(44)
+                                horizontalAlignment: Text.AlignRight
+                                text: UiSound.volume + "%"
+                                font.family: Theme.family
+                                font.pixelSize: Theme.pxSmall
+                                font.bold: true
+                                color: UiSound.enabled ? Theme.inkText : Theme.text3
+                            }
+
+                            OnOffSelector {
+                                id: navSoundsSwitch
+                                anchors.right: parent.right
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: UiSound.enabled
+                                onToggled: function(v) { UiSound.enabled = v }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    text: qsTr("Windows and Steam")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
+
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceStartCol.implicitHeight + settingsScreen._px(8)
+
+                    Column {
+                        id: ifaceStartCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
+
+                        // ── Start at sign-in (8.2.0, 28/10/2026) ──────────────
+                        // A scheduled task starts StreamLight when the user signs in to
+                        // Windows, and the opening animation stops on StreamLight / Windows
+                        // desktop (StartupSplash, backend/signinlaunch.h). The switch shows
+                        // Task Scheduler's truth, read back after every change.
+                        Item {
+                            width: parent.width
+                            height: settingsScreen._rowHeightTall
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: settingsScreen._px(16)
+                                anchors.right: signInSwitch.left
+                                anchors.rightMargin: settingsScreen._px(12)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: settingsScreen._px(3)
+
+                                Row {
+                                    spacing: settingsScreen._px(8)
+                                    Label {
+                                        text: qsTr("Start at sign-in")
+                                        font.family: Theme.family
+                                        font.pixelSize: Theme.pxBody
+                                        font.bold: true
+                                        color: settingsScreen._text
+                                    }
+                                    NewBadge { since: "8.2.0"; anchors.verticalCenter: parent.verticalCenter }
+                                }
+                                Label {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: SignInLaunch.lastError !== ""
+                                          ? qsTr("Could not change it: %1").arg(SignInLaunch.lastError)
+                                          : qsTr("Opens with a choice: StreamLight or the Windows desktop")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxSmall
+                                    color: SignInLaunch.lastError !== "" ? Theme.danger : settingsScreen._textDim
+                                }
+                            }
+
+                            OnOffSelector {
+                                id: signInSwitch
+                                anchors.right: parent.right
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: SignInLaunch.enabled
+                                onToggled: function(v) {
+                                    if (!SignInLaunch.setEnabled(v)) {
+                                        // Nothing changed, so the binding has nothing to re-assert:
+                                        // move it once by hand, then hand it back to the truth.
+                                        signInSwitch.checked = v
+                                        signInSwitch.checked = Qt.binding(function() { return SignInLaunch.enabled })
+                                    }
+                                }
+                            }
+                        }
+                        RowSeparator { visible: steamArtworkRow.visible }
+
                         // ── Steam artwork (7.0.0, issue #38) ──────────────────
                         // Puts StreamLight's pictures on its non-Steam shortcut, for the library and
                         // Big Picture. Beside the prompts because both are about running under Steam.
@@ -4012,7 +4231,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Steam artwork")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -4023,7 +4242,7 @@ FocusScope {
                                     elide: Text.ElideRight
                                     text: steamArtworkRow.result.length > 0 ? steamArtworkRow.result : SteamArtwork.summary
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: steamArtworkRow.result.length > 0 ? Theme.inkText : settingsScreen._textDim
                                 }
                             }
@@ -4046,7 +4265,38 @@ FocusScope {
                                 }
                             }
                         }
-                        RowSeparator { visible: steamArtworkRow.visible }
+                    }
+                }
+
+                Label {
+                    text: qsTr("Clock")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
+
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceClockCol.implicitHeight + settingsScreen._px(8)
+
+                    Column {
+                        id: ifaceClockCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
                         // ── Clock format ──────────────────────────────────────
                         // With the rows about what the app puts on screen, after the styling ones
@@ -4061,7 +4311,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Clock format")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -4111,7 +4361,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Date format")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -4147,44 +4397,38 @@ FocusScope {
                                 }
                             }
                         }
-                        RowSeparator { }
+                    }
+                }
 
-                        // ── Hide host IP addresses ────────────────────────────
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
+                Label {
+                    text: qsTr("Warnings")
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                }
 
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: ifaceWarnCol.implicitHeight + settingsScreen._px(8)
 
-                                Label {
-                                    text: qsTr("Hide host IP addresses")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
-                                    font.bold: true
-                                    color: settingsScreen._text
-                                }
-                                Label {
-                                    text: qsTr("Masks host IPs across the app for privacy (e.g. screenshots)")
-                                    font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            OnOffSelector {
-                                id: hideIpsSwitch
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: StreamingPreferences.hideHostIps
-                                onToggled: function(v) { StreamingPreferences.hideHostIps = v; StreamingPreferences.save() }
-                            }
-                        }
-                        RowSeparator { }
+                    Column {
+                        id: ifaceWarnCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
                         // ── Show connection quality warnings ──────────────────
                         Item {
@@ -4194,7 +4438,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Show connection quality warnings")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -4221,7 +4465,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Show configuration warnings")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -4240,6 +4484,7 @@ FocusScope {
                         }
                     }
                 }
+
             }
 
             // ──────────────────────────────────────────────────────────────────
@@ -4277,21 +4522,25 @@ FocusScope {
                 // ── THIS TV section ───────────────────────────────────────
                 Label {
                     text: qsTr("This TV")
+                    // S39 (G5 D6): in sentence case, as Video's (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: settingsScreen._px(148)
 
                     // The service is starting, or cannot be reached.
@@ -4311,12 +4560,12 @@ FocusScope {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             text: TvLink.serviceState === TvLink.NotInstalled
-                                  ? qsTr("The StreamLight service is not installed. Install StreamLight again to use the TV.")
+                                  ? qsTr("The StreamLight service is missing · install StreamLight again")
                                   : TvLink.serviceState === TvLink.CannotStart
-                                    ? qsTr("The StreamLight service could not be started.")
+                                    ? qsTr("The StreamLight service could not start")
                                     : qsTr("Starting the StreamLight service…")
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                            font.pixelSize: Theme.pxBody
                             color: tvTab._noService ? Theme.danger : settingsScreen._textDim
                         }
                     }
@@ -4330,15 +4579,15 @@ FocusScope {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: qsTr("No TV set up")
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                            font.pixelSize: Theme.pxTitle
                             font.bold: true
                             color: settingsScreen._text
                         }
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: qsTr("The TV follows this PC: on with it, off with it. LG webOS TVs only.")
+                            text: qsTr("The TV follows this PC: on with it, off with it · LG webOS TVs only")
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                            font.pixelSize: Theme.pxBody
                             color: settingsScreen._textDim
                         }
                         AboutLinkButton {
@@ -4374,7 +4623,7 @@ FocusScope {
                                 text: !TvLink.tvOn ? qsTr("off")
                                       : TvLink.showing > 0 ? "HDMI " + TvLink.showing : qsTr("on")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                                font.pixelSize: Theme.pxTitle
                                 font.bold: true
                                 color: TvLink.tvOn ? Theme.inkText : Theme.text3
                             }
@@ -4393,7 +4642,7 @@ FocusScope {
                                 Label {
                                     text: TvLink.name
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                                    font.pixelSize: Theme.pxTitle
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -4416,7 +4665,7 @@ FocusScope {
                                           : TvLink.showing > 0 ? qsTr("On · showing HDMI %1").arg(TvLink.showing)
                                           : qsTr("On · showing something else")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: TvLink.certChanged ? Theme.warning : settingsScreen._textDim
                                 }
                             }
@@ -4425,7 +4674,7 @@ FocusScope {
                                 elide: Text.ElideRight
                                 text: qsTr("LG webOS TVs only") + (TvLink.ip.length > 0 ? " · " + TvLink.ip : "")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.pixelSize: Theme.pxSmall
                                 color: settingsScreen._textMut
                             }
                         }
@@ -4470,22 +4719,26 @@ FocusScope {
                 Label {
                     visible: tvTab._ready && TvLink.paired
                     text: qsTr("Follows this PC")
+                    // S39 (G5 D6): in sentence case, as Video's (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 Rectangle {
                     visible: tvTab._ready && TvLink.paired
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: tvRulesCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -4513,7 +4766,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Input")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -4522,7 +4775,7 @@ FocusScope {
                                     elide: Text.ElideRight
                                     text: qsTr("Where this PC is plugged in; found when pairing")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -4554,7 +4807,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Turn the TV on")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -4563,7 +4816,7 @@ FocusScope {
                                     elide: Text.ElideRight
                                     text: qsTr("When this PC starts, at the sign-in screen too")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -4594,16 +4847,16 @@ FocusScope {
                                 Label {
                                     text: qsTr("Turn the TV off")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     elide: Text.ElideRight
-                                    text: qsTr("When this PC shuts down. A restart or sleep leaves it on")
+                                    text: qsTr("When this PC shuts down · a restart or sleep leaves it on")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -4637,7 +4890,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Only when it shows this PC")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -4646,7 +4899,7 @@ FocusScope {
                                     elide: Text.ElideRight
                                     text: qsTr("Leaves the TV alone if it is on another input or app")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -4689,12 +4942,13 @@ FocusScope {
                 readonly property color _oText2:  "#a2b2ba"
                 readonly property color _oText3:  "#758790"
                 readonly property color _oOnline: "#4ade80"
-                readonly property color _oFrame:  "#40ffffff"
                 readonly property color _oLine:   "#14ffffff"
-                // The accent as the dark theme has it, and what reads on it. Read through the
-                // property first: a binding that only calls a function registers no dependency.
+                readonly property color _oFrame:  "#40ffffff"
+                // The accent as the dark theme has it (9.0.0: only the panel's focus and gauge).
                 readonly property color _oAccent: Theme.darkAccent
-                readonly property color _oOnAccent: _oAccent.a >= 0 ? Theme.onColor(_oAccent) : "black"
+                // A text size of the card or the bar, never under 12 px at 1080p — the overlay's
+                // own floor (overlaymanager.cpp, sansFont/monoFont, S52).
+                function _opx(v) { return Math.round(Math.max(12, v)) }
 
                 // Read through properties rather than calling the invokables straight from a
                 // binding: a binding that only calls a function registers no dependency, so the
@@ -4722,8 +4976,10 @@ FocusScope {
                     StreamingPreferences.overlayPosition === StreamingPreferences.OVP_TOP_RIGHT
 
                 // Layout = Bar (8.3.0, issue #47): one line at the top centre instead of the card.
-                readonly property bool _isBar:
-                    StreamingPreferences.overlayLayout === StreamingPreferences.OVL_BAR
+                // S40: the capture scripts draw the other shape without saving it (devOverlayLayout).
+                property int _devLayout: -1
+                readonly property bool _isBar: _devLayout >= 0 ? _devLayout === 1
+                    : StreamingPreferences.overlayLayout === StreamingPreferences.OVL_BAR
 
                 // What the bar shows for one item — label, value, unit — with illustrative numbers
                 // in step with the card's rows below; buildOverlayBar in ffmpeg.cpp is the
@@ -4802,7 +5058,7 @@ FocusScope {
                     { bit: StreamingPreferences.OI_VIDEO,
                       name: qsTr("Video stream"),
                       desc: qsTr("Resolution, frame rate and codec"),
-                      rows: [["Video", "1920×1080 · 60"], ["Codec", "HEVC"]] },
+                      rows: [["Video", "1920×1080 · 60 FPS"], ["Codec", "HEVC"]] },
                     { bit: StreamingPreferences.OI_BITRATE,
                       name: qsTr("Bitrate"),
                       desc: qsTr("How much video is actually arriving"),
@@ -4812,15 +5068,15 @@ FocusScope {
                     // bandwidth says. It lives with the style settings instead.
                     { bit: StreamingPreferences.OI_FRAMERATES,
                       name: qsTr("Frame rate breakdown"),
-                      desc: qsTr("Frames arriving, decoded and drawn, as three separate figures — the bar shows the drawn one"),
-                      rows: [["Received", "60.0 fps"], ["Decoded", "60.0 fps"], ["Rendered", "60.0 fps"]] },
+                      desc: qsTr("Frames arriving, decoded and drawn, as three separate figures · the bar shows the drawn one"),
+                      rows: [["Received", "60.0 FPS"], ["Decoded", "60.0 FPS"], ["Rendered", "60.0 FPS"]] },
                     { bit: StreamingPreferences.OI_HOST_LATENCY,
                       name: qsTr("Host processing latency"),
                       desc: qsTr("How long the host takes to capture and encode each frame"),
                       rows: [["Processing", "2.1 ms · max 4.8"]] },
                     { bit: StreamingPreferences.OI_NET_DROPS,
                       name: qsTr("Network frame drops"),
-                      desc: qsTr("Frames the connection lost on the way here; with PyroWave, also those shown with lost packets — red from 1%"),
+                      desc: qsTr("Frames the connection lost on the way here; with PyroWave, also those shown with lost packets · red from 1%"),
                       rows: [["Frame loss", "0.10 %"]] },
                     { bit: StreamingPreferences.OI_JITTER_DROPS,
                       name: qsTr("Pacing frame drops"),
@@ -4828,11 +5084,11 @@ FocusScope {
                       rows: [["Pacing drops", "0.02 %"]] },
                     { bit: StreamingPreferences.OI_LATENCY,
                       name: qsTr("Network latency"),
-                      desc: qsTr("Round trip to the host, and how much it wanders — red over 60 ms"),
+                      desc: qsTr("Round trip to the host, and how much it wanders · red over 60 ms"),
                       rows: [["Latency", "11 ms ±2"]] },
                     { bit: StreamingPreferences.OI_DECODE_TIME,
                       name: qsTr("Decoding time"),
-                      desc: qsTr("How long this device takes to decode a frame — red past one frame"),
+                      desc: qsTr("How long this device takes to decode a frame · red past one frame"),
                       rows: [["Decode", "3.21 ms"], ["Decoder wait", "0.10 ms"]] },
                     { bit: StreamingPreferences.OI_QUEUE_DELAY,
                       name: qsTr("Frame queue delay"),
@@ -4844,7 +5100,7 @@ FocusScope {
                       rows: [["Render", "1.10 ms"]] },
                     { bit: StreamingPreferences.OI_CADENCE,
                       name: qsTr("Presentation cadence"),
-                      desc: qsTr("How long each frame is held on screen and how long presenting it blocks — the measurement behind Fractional V-Sync. Card only"),
+                      desc: qsTr("How long each frame is held on screen and how long presenting it blocks · the measurement behind Fractional V-Sync · card only"),
                       rows: [["Cadence", "2:2 · 2.00 v/f"], ["Present wait", "0.31 ms · max 0.90"]] },
                     { bit: StreamingPreferences.OI_VRR,
                       name: qsTr("VRR pacing"),
@@ -4852,7 +5108,7 @@ FocusScope {
                       rows: [["VRR", "99.62 % of 99.50"]] },
                     { bit: StreamingPreferences.OI_HOST_METRICS,
                       name: qsTr("Host metrics"),
-                      desc: qsTr("GPU, encoder, temperature, VRAM, CPU and outbound network — needs StreamTweak on the host"),
+                      desc: qsTr("GPU, encoder, temperature, VRAM, CPU and outbound network · needs StreamTweak on the host"),
                       rows: [["GPU", "47 %"], ["Encoder", "12 %"], ["GPU temp", "62 °C"], ["VRAM", "4.0 / 8.0 GB"],
                              ["CPU", "18 %"], ["Net TX", "41 Mbps"]] }
                 ]
@@ -4869,7 +5125,7 @@ FocusScope {
                         return [["Bandwidth", "41.2 · peak 58.4 Mbps"]]
                     }
                     if (pyro && d.bit === StreamingPreferences.OI_VIDEO)
-                        return [["Video", "1920×1080 · 60"], ["Codec", "PyroWave"]]
+                        return [["Video", "1920×1080 · 60 FPS"], ["Codec", "PyroWave"]]
                     if (pyro && d.bit === StreamingPreferences.OI_NET_DROPS)
                         return [["Frame loss", "0.10 %"], ["Partial frames", "0.00 %"], ["Rejected", "0.00 %"]]
                     if (pyro && d.bit === StreamingPreferences.OI_JITTER_DROPS)
@@ -4923,24 +5179,14 @@ FocusScope {
                 // What the status line under the box is saying, driven by whatever has focus.
                 property string focusedDesc: ""
 
-                // ── Section: OVERLAY ──────────────────────────────────────────
-                Label {
-                    text: qsTr("Overlay")
-                    font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                    font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
-                    color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
-                }
+                // S40 (08/12/2026): no title on the first card — «Overlay» only repeated the tab.
 
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: overlayCol.implicitHeight + settingsScreen._px(8)
 
                     Column {
@@ -4967,16 +5213,16 @@ FocusScope {
                                 Label {
                                     text: qsTr("Performance overlay")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: qsTr("Real-time stats while streaming. The hotkey shows and hides it — set the keyboard and controller combos in Settings → Shortcuts.")
+                                    text: qsTr("Real-time stats while streaming · its shortcut shows and hides it")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5013,16 +5259,16 @@ FocusScope {
                                 Label {
                                     text: qsTr("Preset")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: qsTr("A starting point for the switches below. Change any of them and this reads Custom.")
+                                    text: qsTr("A starting point for the lines below · change one and it reads Custom")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5057,7 +5303,7 @@ FocusScope {
                                         anchors.centerIn: parent
                                         text: qsTr("Custom")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                        font.pixelSize: Theme.pxSmall
                                         font.bold: true
                                         color: Theme.inkText
                                     }
@@ -5101,7 +5347,7 @@ FocusScope {
                                     Label {
                                         text: qsTr("Layout")
                                         font.family: Theme.family
-                                        font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                        font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
@@ -5112,7 +5358,7 @@ FocusScope {
                                     wrapMode: Text.WordWrap
                                     text: qsTr("A box in a corner, or one line at the top centre")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5159,7 +5405,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Position")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -5170,9 +5416,9 @@ FocusScope {
                                     // corner — they open at the bottom centre, clear of both.
                                     text: overlayTab._isBar
                                           ? qsTr("The bar sits at the top centre")
-                                          : qsTr("The card's corner. Stream settings open at the bottom centre")
+                                          : qsTr("The card's corner · stream settings open at the bottom centre")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5218,7 +5464,7 @@ FocusScope {
                             Label {
                                 text: qsTr("Size")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                font.pixelSize: Theme.pxBody
                                 font.bold: true
                                 color: settingsScreen._text
                                 anchors.left: parent.left
@@ -5279,7 +5525,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Transparency")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -5290,7 +5536,7 @@ FocusScope {
                                           ? qsTr("How much of the game shows through the bar")
                                           : qsTr("How much of the game shows through the box behind the text")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5342,7 +5588,7 @@ FocusScope {
                                 Label {
                                     text: qsTr("Bitrate peak")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: settingsScreen._text
                                 }
@@ -5353,7 +5599,7 @@ FocusScope {
                                           ? qsTr("Adds the highest of the last few seconds to the bitrate")
                                           : qsTr("Adds the highest of the last few seconds to the bitrate line")
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                 }
                             }
@@ -5379,14 +5625,16 @@ FocusScope {
 
                 // ── LINES ─────────────────────────────────────────────────────
                 Label {
-                    text: qsTr("Lines")
+                    // S40: in sentence case; «Figures» with the bar, where the entries are figures.
+                    text: overlayTab._isBar ? qsTr("Figures") : qsTr("Lines")
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    font.letterSpacing: 1.4
-                    font.capitalization: Font.AllUppercase
                     color: settingsScreen._textMut
-                    leftPadding: settingsScreen._px(14)
+                    leftPadding: settingsScreen._px(18)
+                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
+                    topPadding: settingsScreen._px(12)
+                    z: 1
                 }
 
                 // What the row under the cursor is — where the per-item descriptions went when
@@ -5401,7 +5649,7 @@ FocusScope {
                           : overlayTab._isBar ? qsTr("Select a figure to switch it on or off")
                                               : qsTr("Select a line to switch it on or off")
                     font.family: Theme.family
-                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                    font.pixelSize: Theme.pxSmall
                     color: settingsScreen._textDim
                 }
 
@@ -5432,9 +5680,8 @@ FocusScope {
                     width: Math.min(parent.width, 1920 + _inset * 2)
                     x: (parent.width - width) / 2
                     radius: 8
-                    color: "transparent"
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // A wash, no grey line (25/11/2026, the audit of plan phase 3).
+                    color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.05)
 
                     readonly property int _inset: 13
                     readonly property real _scale: Math.min(1, (width - _inset * 2) / 1920)
@@ -5473,7 +5720,10 @@ FocusScope {
                             y: 24
                             width: cardCol.width + 36 * u
                             height: cardCol.implicitHeight + 36 * u
-                            radius: 14 * u
+                            // As the overlay draws it (drawBox): rounder since 9.0.0, the light edge
+                            // back since 26/11/2026.
+                            // A panel's corners (G8 D5, S52).
+                            radius: 16 * u
                             color: overlayTab._boxColor
                             border.color: overlayTab._oFrame
                             border.width: Math.max(1, 1.25 * u)
@@ -5492,17 +5742,15 @@ FocusScope {
                                         text: "Performance"
                                         color: overlayTab._oText2
                                         font.family: overlayTab._sans
-                                        font.pixelSize: 11 * statsCard.u
+                                        font.pixelSize: overlayTab._opx(13 * statsCard.u)
                                         font.weight: Font.DemiBold
-                                        font.letterSpacing: 1.4 * statsCard.u
-                                        font.capitalization: Font.AllUppercase
                                     }
                                     Rectangle {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         height: 24 * statsCard.u
                                         width: chipRow.implicitWidth + 18 * statsCard.u
-                                        radius: height / 2
+                                        radius: 8 * statsCard.u
                                         color: "transparent"
                                         border.color: "#30ffffff"
                                         border.width: Math.max(1, statsCard.u)
@@ -5516,12 +5764,12 @@ FocusScope {
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
                                             Text {
-                                                text: "HOST"
+                                                // The stream writes the host's name here.
+                                                text: "Host"
                                                 color: overlayTab._oText
                                                 font.family: overlayTab._sans
-                                                font.pixelSize: 11.5 * statsCard.u
-                                                font.weight: Font.DemiBold
-                                                font.letterSpacing: 1 * statsCard.u
+                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
+                                                font.weight: Font.Medium
                                             }
                                         }
                                     }
@@ -5547,10 +5795,8 @@ FocusScope {
                                                       ? "Host · StreamTweak" : secCol._sec.title
                                                 color: overlayTab._oText3
                                                 font.family: overlayTab._sans
-                                                font.pixelSize: 11 * statsCard.u
-                                                font.weight: Font.DemiBold
-                                                font.letterSpacing: 1.4 * statsCard.u
-                                                font.capitalization: Font.AllUppercase
+                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
+                                                font.weight: Font.Medium
                                             }
                                         }
 
@@ -5607,7 +5853,7 @@ FocusScope {
 
                                                     Behavior on opacity {
                                                         enabled: !Theme.reduceAnimations
-                                                        NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                                                        NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                                                     }
                                                 }
 
@@ -5627,13 +5873,13 @@ FocusScope {
                                                         model: overlayTab.rowsFor(lineRow._di)
                                                         delegate: Item {
                                                             width: rowsCol.width
-                                                            height: 25 * statsCard.u
+                                                            height: 26 * statsCard.u
                                                             Text {
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 text: modelData[0]
                                                                 color: overlayTab._oText2
                                                                 font.family: overlayTab._sans
-                                                                font.pixelSize: 15 * statsCard.u
+                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
                                                             }
                                                             Text {
                                                                 anchors.right: parent.right
@@ -5641,7 +5887,7 @@ FocusScope {
                                                                 text: modelData[1]
                                                                 color: overlayTab._oText
                                                                 font.family: overlayTab._mono
-                                                                font.pixelSize: 15 * statsCard.u
+                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
                                                                 font.weight: Font.Medium
                                                             }
                                                         }
@@ -5667,7 +5913,7 @@ FocusScope {
                             readonly property real u: overlayTab._sizeFactor
                             width: barRow.implicitWidth + 32 * u
                             height: 44 * u
-                            radius: height / 2
+                            radius: 16 * u
                             color: overlayTab._boxColor
                             border.color: overlayTab._oFrame
                             border.width: Math.max(1, 1.25 * u)
@@ -5781,7 +6027,7 @@ FocusScope {
 
                                                 Behavior on opacity {
                                                     enabled: !Theme.reduceAnimations
-                                                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                                                    NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                                                 }
                                             }
 
@@ -5808,17 +6054,15 @@ FocusScope {
                                                             text: modelData[0]
                                                             color: overlayTab._oText3
                                                             font.family: overlayTab._sans
-                                                            font.pixelSize: 11 * barPreview.u
-                                                            font.weight: Font.DemiBold
-                                                            font.letterSpacing: 1.4 * barPreview.u
-                                                            font.capitalization: Font.AllUppercase
+                                                            font.pixelSize: overlayTab._opx(13 * barPreview.u)
+                                                            font.weight: Font.Medium
                                                         }
                                                         Text {
                                                             id: barVal
                                                             text: modelData[1]
                                                             color: overlayTab._oText
                                                             font.family: overlayTab._mono
-                                                            font.pixelSize: 17 * barPreview.u
+                                                            font.pixelSize: overlayTab._opx(16 * barPreview.u)
                                                             font.weight: Font.Medium
                                                         }
                                                         Text {
@@ -5827,7 +6071,7 @@ FocusScope {
                                                             text: modelData[2]
                                                             color: overlayTab._oText2
                                                             font.family: overlayTab._sans
-                                                            font.pixelSize: 12.5 * barPreview.u
+                                                            font.pixelSize: overlayTab._opx(13 * barPreview.u)
                                                         }
                                                     }
                                                 }
@@ -5872,7 +6116,7 @@ FocusScope {
                                   value: StreamingPreferences.width + "×" + StreamingPreferences.height,
                                   hint: "", locked: false, gauge: -1 },
                                 { label: "Frame rate",
-                                  value: StreamingPreferences.fps + " fps",
+                                  value: StreamingPreferences.fps + " FPS",
                                   hint: "", locked: false, gauge: -1 },
                                 { label: "Bitrate",
                                   value: Math.round(StreamingPreferences.bitrateKbps / 1000) + " Mbps",
@@ -5884,20 +6128,20 @@ FocusScope {
                                   hint: "", locked: false, gauge: -1 },
                                 { label: "Frame pacing",
                                   value: panelCard._pacing,
-                                  hint: !StreamingPreferences.enableVsync ? "Locked: V-Sync off"
+                                  hint: !StreamingPreferences.enableVsync ? "Locked · V-Sync off"
                                       : settingsScreen._vrrActive ? "Locked by VRR" : "",
                                   locked: !StreamingPreferences.enableVsync || settingsScreen._vrrActive, gauge: -1 },
                                 // 8.4.0: the panel's sixth tile, last on the right (ROW_PADMOUSE).
                                 { label: "Mouse control",
                                   value: StreamingPreferences.gamepadMouse ? "On" : "Off",
-                                  hint: "hold Start", locked: false, gauge: -1 }
+                                  hint: "Hold Start", locked: false, gauge: -1 }
                             ]
 
                             x: (overlayScreen.width - width) / 2
                             y: overlayScreen.height - height - 36
                             width: tilesRow.implicitWidth + 44
                             height: panelCol.implicitHeight + 44
-                            radius: 16
+                            radius: 24
                             color: "#f00f1519"
                             border.color: overlayTab._oFrame
                             border.width: 1.25
@@ -5919,7 +6163,7 @@ FocusScope {
                                             text: "Stream settings"
                                             color: overlayTab._oText
                                             font.family: overlayTab._sans
-                                            font.pixelSize: 21
+                                            font.pixelSize: 20
                                             font.weight: Font.DemiBold
                                         }
                                         Text {
@@ -5930,41 +6174,34 @@ FocusScope {
                                             font.pixelSize: 13
                                         }
                                     }
-                                    // Where Save writes: grey is Global; a game override is amber
-                                    // and a host profile cyan, but only a live session knows which.
+                                    // Where Save writes, in words only (S52); only a live session
+                                    // knows a game or a host profile, so the preview says Global.
                                     Rectangle {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         height: 26
-                                        width: targetRow.implicitWidth + 22
-                                        radius: height / 2
+                                        width: targetText.implicitWidth + 22
+                                        radius: 8
                                         color: "#12f3f7f8"
                                         border.color: "#42f3f7f8"
                                         border.width: 1
-                                        Row {
-                                            id: targetRow
+                                        Text {
+                                            id: targetText
                                             anchors.centerIn: parent
-                                            spacing: 6
-                                            Rectangle {
-                                                width: 7; height: 7; radius: 3.5
-                                                color: "#9AA0A6"
-                                                anchors.verticalCenter: parent.verticalCenter
-                                            }
-                                            Text {
-                                                text: "Global"
-                                                color: overlayTab._oText
-                                                font.family: overlayTab._sans
-                                                // ⚠️ An int: a decimal literal here fails the whole page.
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                            }
+                                            text: "Global"
+                                            color: overlayTab._oText
+                                            font.family: overlayTab._sans
+                                            // ⚠️ An int: a decimal literal here fails the whole page.
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
                                         }
                                     }
                                 }
 
                                 Row {
                                     id: tilesRow
-                                    spacing: 10
+                                    // 16: room for the focus line standing off the tile (S52).
+                                    spacing: 16
 
                                     Repeater {
                                         model: panelCard._rows
@@ -5976,21 +6213,30 @@ FocusScope {
                                             width: 176
                                             height: 112
                                             radius: 12
-                                            color: _sel ? Qt.rgba(overlayTab._oAccent.r, overlayTab._oAccent.g, overlayTab._oAccent.b, 0.12)
-                                                        : "#0af3f7f8"
-                                            border.color: _sel ? overlayTab._oAccent : overlayTab._oLine
-                                            border.width: _sel ? 2 : 1
+                                            color: "#0af3f7f8"
+                                            border.color: overlayTab._oLine
+                                            border.width: 1
+
+                                            // The cursor: the app's focus, a flat line standing off the
+                                            // tile (FocusGlow: 2 thick, 3 away), nothing else in the accent.
+                                            Rectangle {
+                                                visible: tile._sel
+                                                anchors.fill: parent
+                                                anchors.margins: -5
+                                                radius: tile.radius + 5
+                                                color: "transparent"
+                                                border.color: overlayTab._oAccent
+                                                border.width: 2
+                                            }
 
                                             Text {
                                                 x: 14
-                                                y: 13
+                                                y: 12
                                                 text: modelData.label
                                                 color: tile._sel ? overlayTab._oText : overlayTab._oText3
                                                 font.family: overlayTab._sans
-                                                font.pixelSize: 11
-                                                font.weight: Font.DemiBold
-                                                font.letterSpacing: 1.4
-                                                font.capitalization: Font.AllUppercase
+                                                font.pixelSize: 13
+                                                font.weight: Font.Medium
                                             }
                                             Rectangle {
                                                 x: 12
@@ -5998,16 +6244,14 @@ FocusScope {
                                                 height: 34
                                                 width: Math.min(parent.width - 24, tileValue.implicitWidth + 22)
                                                 radius: 8
-                                                color: tile._sel ? overlayTab._oAccent
-                                                     : modelData.locked ? "#0af3f7f8" : "#12f3f7f8"
+                                                color: modelData.locked ? "#0af3f7f8" : "#12f3f7f8"
                                                 Text {
                                                     id: tileValue
                                                     anchors.centerIn: parent
                                                     text: modelData.value
-                                                    color: tile._sel ? overlayTab._oOnAccent
-                                                         : modelData.locked ? overlayTab._oText3 : overlayTab._oText
+                                                    color: modelData.locked ? overlayTab._oText3 : overlayTab._oText
                                                     font.family: overlayTab._mono
-                                                    font.pixelSize: 17
+                                                    font.pixelSize: 16
                                                     font.weight: Font.Medium
                                                 }
                                             }
@@ -6052,10 +6296,10 @@ FocusScope {
                                                 visible: text !== ""
                                                 x: 14
                                                 y: modelData.gauge >= 0 ? 76 : parent.height - 30
-                                                text: tile._sel ? "▲▼  " + (modelData.hint !== "" ? modelData.hint : "change") : modelData.hint
+                                                text: tile._sel ? "▲▼  " + (modelData.hint !== "" ? modelData.hint : "Change") : modelData.hint
                                                 color: overlayTab._oText3
                                                 font.family: overlayTab._sans
-                                                font.pixelSize: 12
+                                                font.pixelSize: 13
                                             }
                                         }
                                     }
@@ -6086,9 +6330,10 @@ FocusScope {
                                         spacing: 20
                                         Repeater {
                                             model: [
+                                                // The app's order, B last (G1 D8.1, S52).
                                                 { key: "A", label: "Apply" },
-                                                { key: "B", label: "Cancel" },
-                                                { key: "Y", label: "Save" }
+                                                { key: "Y", label: "Save" },
+                                                { key: "B", label: "Cancel" }
                                             ]
                                             delegate: Row {
                                                 spacing: 7
@@ -6100,9 +6345,9 @@ FocusScope {
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: modelData.label
-                                                    color: index === 0 ? overlayTab._oText : overlayTab._oText2
+                                                    color: overlayTab._oText
                                                     font.family: overlayTab._sans
-                                                    font.pixelSize: 14
+                                                    font.pixelSize: 16
                                                     font.weight: Font.Medium
                                                 }
                                             }
@@ -6132,10 +6377,10 @@ FocusScope {
                 // action buttons aligned to the right edge.
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     id: aboutSlCard
                     implicitHeight: settingsScreen._px(76)
 
@@ -6149,17 +6394,18 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "StreamLight"
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontH2)
+                            font.pixelSize: Theme.pxH2
                             font.bold: true
                             color: settingsScreen._text
                         }
+                        // The version running here. ⚠️ Until 9.0.0 this label showed the latest
+                        // release on GitHub, so a 9.0.0 build read "StreamLight v8.8.4" (review
+                        // 26/11/2026): the release now goes in the byline, with its name.
                         Label {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: settingsScreen.streamLightLatest.length > 0
-                                  ? settingsScreen.streamLightLatest
-                                  : qsTr("checking…")
+                            text: SystemProperties.versionString
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                            font.pixelSize: Theme.pxSmall
                             color: Theme.inkText
                         }
                         // The byline gives way to the reason while an update has failed: the
@@ -6178,9 +6424,13 @@ FocusScope {
                             elide: Text.ElideRight
                             text: AppUpdate.state === AppUpdate.Failed
                                   ? AppUpdate.failureReason
-                                  : qsTr("by FoggyBytes")
+                                  : settingsScreen.streamLightLatest.length === 0
+                                    ? qsTr("by FoggyBytes")
+                                    : AppUpdate.updateAvailable
+                                      ? qsTr("by FoggyBytes · %1 available").arg(settingsScreen.streamLightLatest)
+                                      : qsTr("by FoggyBytes · latest release %1").arg(settingsScreen.streamLightLatest)
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                            font.pixelSize: Theme.pxSmall
                             color: AppUpdate.state === AppUpdate.Failed
                                    ? Theme.danger : settingsScreen._textDim
                         }
@@ -6265,10 +6515,10 @@ FocusScope {
                 Rectangle {
                     id: aboutFilesCard
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: aboutFilesCol.implicitHeight + settingsScreen._px(32)
 
                     property string logsResult: ""
@@ -6301,9 +6551,9 @@ FocusScope {
                                 anchors.left: parent.left
                                 text: qsTr("Logs & crash dumps")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                                font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._text
+                                color: settingsScreen._textMut
                             }
                             Label {
                                 id: logsSummary
@@ -6311,7 +6561,7 @@ FocusScope {
                                 anchors.baseline: logsTitle.baseline
                                 text: LogsAndCache.logSummary
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.pixelSize: Theme.pxSmall
                                 color: settingsScreen._textDim
                             }
                         }
@@ -6390,7 +6640,7 @@ FocusScope {
                             text: aboutFilesCard.logsResult
                             wrapMode: Text.Wrap
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                            font.pixelSize: Theme.pxSmall
                             color: Theme.inkText
                         }
 
@@ -6405,9 +6655,9 @@ FocusScope {
                                 anchors.left: parent.left
                                 text: qsTr("Cover cache")
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                                font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._text
+                                color: settingsScreen._textMut
                             }
                             Label {
                                 id: coversSummary
@@ -6415,7 +6665,7 @@ FocusScope {
                                 anchors.baseline: coversTitle.baseline
                                 text: LogsAndCache.coverSummary
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.pixelSize: Theme.pxSmall
                                 color: settingsScreen._textDim
                             }
                         }
@@ -6448,7 +6698,7 @@ FocusScope {
                             text: aboutFilesCard.coversResult
                             wrapMode: Text.Wrap
                             font.family: Theme.family
-                            font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                            font.pixelSize: Theme.pxSmall
                             color: Theme.inkText
                         }
                     }
@@ -6464,10 +6714,10 @@ FocusScope {
                     readonly property var entries: SystemProperties.changelogForCurrentMajor()
                     visible: entries.length > 0
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: whatsNewCol.implicitHeight + settingsScreen._px(32)
 
                     Column {
@@ -6487,9 +6737,9 @@ FocusScope {
                                     return qsTr("What's new in %1").arg(v[0] + "." + (v.length > 1 ? v[1] : "0"))
                                 }
                                 font.family: Theme.family
-                                font.pixelSize: settingsScreen._fpx(Theme.fontTitle)
+                                font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._text
+                                color: settingsScreen._textMut
                             }
                             NewBadge { since: "7.0.0"; anchors.verticalCenter: parent.verticalCenter }
                         }
@@ -6508,7 +6758,7 @@ FocusScope {
                                           + (entryCol.entry.name.length > 0 ? "  ·  " + entryCol.entry.name : "")
                                           + "  ·  " + entryCol.entry.date
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.pixelSize: Theme.pxBody
                                     font.bold: true
                                     color: Theme.inkText
                                     wrapMode: Text.WordWrap
@@ -6518,7 +6768,7 @@ FocusScope {
                                     visible: text.length > 0
                                     text: entryCol.entry.intro
                                     font.family: Theme.family
-                                    font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                    font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
                                     wrapMode: Text.WordWrap
                                 }
@@ -6533,7 +6783,7 @@ FocusScope {
                                             text: sectionCol.section.title
                                             topPadding: settingsScreen._px(4)
                                             font.family: Theme.family
-                                            font.pixelSize: settingsScreen._fpx(Theme.fontCaption)
+                                            font.pixelSize: Theme.pxCaption
                                             font.bold: true
                                             font.letterSpacing: settingsScreen._u * 1.2
                                             color: settingsScreen._textMut
@@ -6552,7 +6802,7 @@ FocusScope {
                                                       + _esc(modelData.text) + "</font>"
                                                 function _esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
                                                 font.family: Theme.family
-                                                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                                font.pixelSize: Theme.pxSmall
                                                 color: settingsScreen._text
                                                 wrapMode: Text.WordWrap
                                                 onLinkActivated: function(link) { Qt.openUrlExternally(link) }
@@ -6620,66 +6870,38 @@ FocusScope {
                         text: parent.text
                         color: Theme.text
                         font.family: Theme.family
-                        font.pixelSize: settingsScreen._fpx(Theme.fontCaption)
+                        font.pixelSize: Theme.pxCaption
                         font.bold: true
                     }
                 }
 
                 // Styled to match the standalone "Custom" pill button (PillButton):
                 // same container, geometry and colours.
-                component MiniButton: Button {
-                    id: miniBtn
+                // S36 (08/12/2026, variant A): Rebind and Reset are the app's one button (DialogButton,
+                // G8 D1) — they were a hand-made copy of the old PillButton. Same API as before.
+                component MiniButton: DialogButton {
                     property string label: ""
                     signal triggered()
-                    activeFocusOnTab: true
-                    implicitHeight: settingsScreen._px(36)
-                    onClicked: triggered()
-                    Keys.onReturnPressed: triggered()
-                    Keys.onEnterPressed:  triggered()
-                    Keys.onSpacePressed:  triggered()
-
-                    HoverState { id: miniHov }
-
-                    background: Rectangle {
-                        radius: settingsScreen._px(8)
-                        // Glass (05/11/2026): hover brightens the wash and stays neutral — the
-                        // accent stays with the focus.
-                        color: miniHov.keyFocused ? settingsScreen._btnBgFocus
-                             : miniHov.active     ? settingsScreen._btnBgHover
-                             :                      settingsScreen._btnBg
-                        border.color: miniHov.keyFocused ? Theme.accentFill : Theme.lineHigh
-                        border.width: miniHov.keyFocused ? settingsScreen._btnFocusBd : 1
-
-                        Behavior on border.color {
-                            enabled: !Theme.reduceAnimations
-                            ColorAnimation { duration: 120; easing.type: Easing.OutQuad }
-                        }
-                    }
-                    contentItem: Label {
-                        text: parent.label
-                        color: Theme.text2
-                        font.family: Theme.family
-                        font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-                        leftPadding: settingsScreen._px(16)
-                        rightPadding: settingsScreen._px(16)
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
+                    text: label
+                    onActivated: triggered()
                 }
 
                 // ── GAMEPAD ───────────────────────────────────────────────────
                 Label {
                     text: qsTr("Controller")
-                    font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall); font.bold: true
-                    font.letterSpacing: 1.4; font.capitalization: Font.AllUppercase
-                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(14)
+                    // S36 (G5 D6): in sentence case, as Video's (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
+                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(18)
+                    topPadding: settingsScreen._px(12); z: 1     // 9.0.0: inside its card's glass
                 }
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: padCol.implicitHeight + settingsScreen._px(8)
                     Column {
                         id: padCol
@@ -6695,9 +6917,9 @@ FocusScope {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.leftMargin: settingsScreen._px(16); anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Hold the listed buttons together. A combo must use at least 3 buttons, one of them Start / Select / LB / RB, so it can't fire during normal play.")
+                                text: qsTr("At least 3 buttons, one of Start, Select, LB, RB")
                                 wrapMode: Text.WordWrap
-                                font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                                 color: settingsScreen._textDim
                             }
                             RowSeparator {
@@ -6719,7 +6941,7 @@ FocusScope {
                                     width: parent.width * 0.40
                                     text: rd.name
                                     elide: Text.ElideRight
-                                    font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.family: Theme.family; font.pixelSize: Theme.pxBody
                                     color: settingsScreen._text
                                 }
                                 Row {
@@ -6764,16 +6986,19 @@ FocusScope {
                 // ── KEYBOARD ──────────────────────────────────────────────────
                 Label {
                     text: qsTr("Keyboard")
-                    font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall); font.bold: true
-                    font.letterSpacing: 1.4; font.capitalization: Font.AllUppercase
-                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(14)
+                    // S36 (G5 D6): in sentence case, as Video's (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
+                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(18)
+                    topPadding: settingsScreen._px(12); z: 1     // 9.0.0: inside its card's glass
                 }
                 Rectangle {
                     width: parent.width
-                    color: settingsScreen._bg2
+                    color: "transparent"
                     radius: settingsScreen._px(8)
-                    border.color: settingsScreen._border
-                    border.width: 1
+                    // 9.0.0: the card is glass, its section title inside it (SettingsCardGlass).
+                    SettingsCardGlass {}
                     implicitHeight: kbCol.implicitHeight + settingsScreen._px(8)
                     Column {
                         id: kbCol
@@ -6789,9 +7014,9 @@ FocusScope {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.leftMargin: settingsScreen._px(16); anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Use at least two of Ctrl / Alt / Shift plus one key. Heavier combos are less likely to clash with software running on the host.")
+                                text: qsTr("At least two of Ctrl, Alt, Shift and one key")
                                 wrapMode: Text.WordWrap
-                                font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                                font.family: Theme.family; font.pixelSize: Theme.pxSmall
                                 color: settingsScreen._textDim
                             }
                             RowSeparator {
@@ -6810,7 +7035,7 @@ FocusScope {
                                     width: parent.width * 0.42
                                     text: rd.name
                                     elide: Text.ElideRight
-                                    font.family: Theme.family; font.pixelSize: settingsScreen._fpx(Theme.fontBody)
+                                    font.family: Theme.family; font.pixelSize: Theme.pxBody
                                     color: settingsScreen._text
                                 }
                                 Row {
@@ -6825,9 +7050,7 @@ FocusScope {
                                     MiniButton {
                                         label: qsTr("Rebind")
                                         onTriggered: {
-                                            kbCaptureDialog.action = rd.action
-                                            kbCaptureDialog.actionName = rd.name
-                                            kbCaptureDialog.open()
+                                            kbCaptureDialog.openFor(rd.action, rd.name)
                                         }
                                     }
                                     MiniButton {
@@ -6846,6 +7069,7 @@ FocusScope {
             }
         }
     }
+    EdgeFade { view: contentFlick }
 
     // Shown after the user enables "Auto-start Tailscale". A restart is required
     // because Tailscale is launched once at StreamLight startup; toggling the
@@ -6853,9 +7077,12 @@ FocusScope {
     // No → preference is still saved, takes effect at the next manual launch.
     NavigableMessageDialog {
         id: tailscaleRestartDialog
-        headerText: qsTr("RESTART REQUIRED")
-        text: qsTr("StreamLight needs to restart to start Tailscale in the background. Restart now?")
+        appShell: settingsScreen.appShell
+        headerText: qsTr("Restart StreamLight")
+        text: qsTr("Tailscale starts in the background with StreamLight")
         standardButtons: Dialog.Yes | Dialog.No
+        acceptText: qsTr("Restart")
+        rejectText: qsTr("Later")
         onAccepted: SystemProperties.restartApplication()
     }
 
@@ -6866,9 +7093,12 @@ FocusScope {
     // No → the choice is still saved, and applies whenever the app is next started.
     NavigableMessageDialog {
         id: uiModeRestartDialog
-        headerText: qsTr("RESTART REQUIRED")
-        text: qsTr("GUI mode changes when StreamLight starts. Restart now?")
+        appShell: settingsScreen.appShell
+        headerText: qsTr("Restart StreamLight")
+        text: qsTr("The window mode changes when StreamLight starts")
         standardButtons: Dialog.Yes | Dialog.No
+        acceptText: qsTr("Restart")
+        rejectText: qsTr("Later")
         onAccepted: SystemProperties.restartApplication()
     }
 
@@ -6882,26 +7112,35 @@ FocusScope {
     // makes sense on a wired network. Hosts that cannot encode it fall back to H.264.
     NavigableMessageDialog {
         id: pyroWaveNoticeDialog
-        headerText: qsTr("PYROWAVE")
-        text: qsTr("PyroWave is for a wired network with bandwidth to spare: it needs hundreds of Mbps for a clean picture, so raise the bitrate. It needs a Vibeshine or Vibepollo host that supports it; other hosts stream H.264.")
+        // S33 (G7): the title says the one thing to know, the line under it the two facts; the bar is
+        // the popup's (G1 D6.2).
+        headerText: qsTr("PyroWave needs a wired network")
+        text: qsTr("Hundreds of Mbps for a clean picture: raise the bitrate · only Vibeshine and Vibepollo hosts stream it, the others use H.264")
         standardButtons: Dialog.Ok
+        appShell: settingsScreen.appShell
     }
 
     // About → Logs & crash dumps / Cover cache (6.5.0): a confirmation before deleting, by
     // Marcello's choice. The result is written under the button that asked.
     NavigableMessageDialog {
         id: clearLogsDialog
-        headerText: qsTr("CLEAR LOGS")
-        text: qsTr("Delete the logs and crash dumps in this folder? The current log is kept.")
+        headerText: qsTr("Clear logs")
+        text: qsTr("The logs and crash dumps in this folder go · the current log stays")
         standardButtons: Dialog.Yes | Dialog.No
+        acceptText: qsTr("Clear")
+        rejectText: qsTr("Cancel")
+        appShell: settingsScreen.appShell
         onAccepted: aboutFilesCard.logsResult = LogsAndCache.clearLogs()
     }
 
     NavigableMessageDialog {
         id: clearCoversDialog
-        headerText: qsTr("CLEAR COVER CACHE")
-        text: qsTr("Delete the downloaded covers? They download again when shown.")
+        headerText: qsTr("Clear cover cache")
+        text: qsTr("The downloaded covers and game pictures go · they download again when shown")
         standardButtons: Dialog.Yes | Dialog.No
+        acceptText: qsTr("Clear")
+        rejectText: qsTr("Cancel")
+        appShell: settingsScreen.appShell
         onAccepted: aboutFilesCard.coversResult = LogsAndCache.clearCoverCache()
     }
 
@@ -6915,21 +7154,25 @@ FocusScope {
 
     NavigableMessageDialog {
         id: tailscaleStopNoticeDialog
-        headerText: qsTr("TAILSCALE")
-        text: qsTr("Tailscale will keep running until you close it manually or reboot. StreamLight will no longer start it automatically on future launches.")
+        appShell: settingsScreen.appShell
+        headerText: qsTr("Tailscale keeps running")
+        text: qsTr("Until you close it or restart this device · StreamLight no longer starts it")
         standardButtons: Dialog.Ok
+        acceptText: qsTr("Close")
     }
 
     // Capture dialogs for the Shortcuts tab. Persist via ShortcutManager, which
     // emits shortcutsChanged so the rows refresh immediately.
     ShortcutCaptureDialog {
         id: kbCaptureDialog
+        appShell: settingsScreen.appShell
         onCaptured: function(action, modifiers, sdlKey, sdlScan, label) {
             ShortcutManager.setKeyboardBinding(action, modifiers, sdlKey, sdlScan, label)
         }
     }
     GamepadCaptureDialog {
         id: padCaptureDialog
+        appShell: settingsScreen.appShell
         onCaptured: function(action, mask) {
             ShortcutManager.setGamepadBinding(action, mask)
         }
@@ -6981,54 +7224,40 @@ FocusScope {
         Keys.onSpacePressed:  _activate()
 
         HoverState { id: hov }
+        PressBounce { id: press; down: btn.down }
 
         // Kept as a name because three bindings below read it. The rule itself now lives in
         // HoverState, next to the hover half it has to stay the opposite of.
         readonly property bool _keyFocused: hov.keyFocused
 
-        background: Rectangle {
-            implicitWidth:  170
-            implicitHeight: settingsScreen._px(36)
-            // 8, not 6: MiniButton and SegmentedSelector both use 8, and this was the only
-            // rounding in the screen that differed.
-            radius: settingsScreen._px(8)
-            // ⚠️ Flat, with no state of its own — same as MiniButton. It used to lighten on
-            // hover and tint on focus, and both were grey-family values that ignored the
-            // accent; the outline is what carries state here, as it does on every other button
-            // in the app. Following the accent comes for free: _btnBg is a binding on
-            // Theme.accent, so picking a new accent moves this live.
-            // ⚠️ 05/11/2026: glass, with a state of its own again — the wash brightens under the
-            // pointer and is tinted by the accent with the focus, as on every button in the app
-            // (variant A of docs/mockups/pulsanti). The accent is still the focus alone, the
-            // pointer stays neutral, and the two cannot collide, because in pointer mode the
-            // app draws no focus at all (`_keyFocused`).
-            color: btn._keyFocused ? settingsScreen._btnBgFocus
-                 : hov.active      ? settingsScreen._btnBgHover
-                 :                   settingsScreen._btnBg
-            border.color: btn._keyFocused ? Theme.accentFill : Theme.lineHigh
-            // ⚠️ The same width as SegmentedSelector, which is the control this has to look
-            // like: it draws its focus the same way — its own border, on its own outline. Three
-            // until 05/11/2026, two since every focused button is glass under a 2 px border.
-            //
-            // ⚠️ And NOT a FocusFrame. That was tried: it is a separate ring three pixels
-            // OUTSIDE the target, which is how the switches and the pickers show focus, and
-            // putting it here made this button the odd one out in the other direction. Two
-            // idioms exist in this file on purpose; the one to copy is whichever the control
-            // beside you uses.
-            border.width: btn._keyFocused ? settingsScreen._btnFocusBd : 1
-
-            // Colour only: the width never moves under the pointer, so nothing shifts.
-            Behavior on border.color {
-                enabled: !Theme.reduceAnimations
-                ColorAnimation { duration: 120; easing.type: Easing.OutQuad }
+        // S41 (08/12/2026, Marcello): the app's one button (G8 D1) — drawn as DialogButton is, 40
+        // high, Medium; this component keeps only its row navigation and the link it may open.
+        // About, the TV tab and Steam artwork use it.
+        background: Item {
+            implicitWidth: Math.max(Math.round(120 * Theme.k), btn.contentItem.implicitWidth + Math.round(48 * Theme.k))
+            implicitHeight: Math.round(40 * Theme.k)
+            readonly property real radius: Math.round(8 * Theme.k)
+            opacity: btn.enabled ? 1.0 : 0.4
+            ReliefFill {
+                anchors.fill: parent
+                radius: parent.radius
+                u: Theme.uiScale
+                hot: btn.enabled && btn._keyFocused
+                hue: Theme.accentFill
+                hovered: hov.active
             }
+            Behavior on scale {
+                enabled: !Theme.reduceAnimations
+                NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
+            }
+            scale: press.scale
         }
         contentItem: Label {
             text: btn.label
-            color: settingsScreen._text
+            color: btn.enabled ? Theme.text : Theme.offline
             font.family: Theme.family
-            font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
-            font.bold: true
+            font.pixelSize: Theme.pxBody
+            font.weight: Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
@@ -7041,9 +7270,9 @@ FocusScope {
         width: parent ? parent.width : 0
         implicitHeight: pathLabel.implicitHeight + settingsScreen._px(14)
         radius: settingsScreen._px(6)
-        color: Theme.cardHigh
-        border.color: settingsScreen._border
-        border.width: 1
+        // A wash, no grey line (25/11/2026, the audit of plan phase 3; it was Theme.cardHigh under
+        // Theme.line).
+        color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
         Label {
             id: pathLabel
             anchors.left: parent.left
@@ -7054,7 +7283,7 @@ FocusScope {
             text: parent.path
             elide: Text.ElideMiddle
             font.family: Theme.monoFamily
-            font.pixelSize: settingsScreen._fpx(Theme.fontCaption)
+            font.pixelSize: Theme.pxCaption
             color: settingsScreen._textDim
         }
     }
@@ -7075,19 +7304,17 @@ FocusScope {
 
         HoverState { id: choiceHov }
 
-        background: Rectangle {
+        // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+        background: Item {
             implicitHeight: settingsScreen._px(48)
-            radius: settingsScreen._px(8)
-            // Glass (05/11/2026): selected = tinted by the accent, focus = the 2 px accent border.
-            color: choiceHov.keyFocused ? settingsScreen._btnBgFocus
-                 : choiceBtn.selected   ? settingsScreen._btnBgSel
-                 : choiceHov.active     ? settingsScreen._btnBg
-                 :                        "transparent"
-            border.color: choiceHov.keyFocused ? Theme.accentFill
-                        : choiceBtn.selected   ? settingsScreen._btnLineSel
-                        : choiceHov.active     ? Theme.lineHigh
-                        :                        Theme.line
-            border.width: choiceHov.keyFocused ? settingsScreen._btnFocusBd : 1
+            ReliefFill {
+                anchors.fill: parent
+                radius: settingsScreen._px(8)
+                hot: choiceHov.keyFocused
+                hovered: choiceHov.active
+                selected: choiceBtn.selected
+                visible: choiceHov.keyFocused || choiceBtn.selected || choiceHov.active
+            }
         }
         contentItem: Column {
             spacing: settingsScreen._px(2)
@@ -7098,7 +7325,7 @@ FocusScope {
                 elide: Text.ElideRight
                 color: settingsScreen._text
                 font.family: Theme.family
-                font.pixelSize: settingsScreen._fpx(Theme.fontSmall)
+                font.pixelSize: Theme.pxSmall
                 font.bold: choiceBtn.selected
             }
             Label {
@@ -7107,7 +7334,7 @@ FocusScope {
                 elide: Text.ElideMiddle
                 color: settingsScreen._textDim
                 font.family: Theme.monoFamily
-                font.pixelSize: settingsScreen._fpx(Theme.fontCaption)
+                font.pixelSize: Theme.pxCaption
             }
         }
     }

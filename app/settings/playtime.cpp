@@ -38,6 +38,12 @@
 // The host page's tab the user last chose (6.3.0).
 #define SER_LASTTAB     "lastTab"
 
+// The host page's order per section (9.0.0): the mode, and the Custom order as readable names.
+#define SER_SORTGAMES   "sortGames"
+#define SER_SORTAPPS    "sortApps"
+#define SER_ORDERGAMES  "orderGames"
+#define SER_ORDERAPPS   "orderApps"
+
 // The Power popup's last confirmed choice (8.5.1): the host's mode, then this device's.
 #define SER_POWERHOST   "powerHost"
 #define SER_POWERCLIENT "powerClient"
@@ -104,6 +110,11 @@ QString PlaytimeManager::formatDuration(qint64 seconds)
 
     const qint64 hours   = seconds / 3600;
     const qint64 minutes = (seconds % 3600) / 60;
+
+    // A few seconds read "< 1 m", never "0 m" (review 26/11/2026: "0 m total" on a game
+    // started once and closed at once looked like a game never played).
+    if (seconds > 0 && seconds < 60)
+        return QStringLiteral("< 1 m");
 
     // Under an hour there is no point printing "0 h": the minutes are the whole answer.
     if (hours == 0)
@@ -257,47 +268,121 @@ void PlaytimeManager::reset(const QString& hostUuid, const QString& appName)
     settings.endGroup();
 }
 
-QSet<QString> PlaytimeManager::pinnedOn(const QString& hostUuid) const
+void PlaytimeManager::migratePins(const QString& hostUuid)
 {
-    QSet<QString> out;
     if (hostUuid.isEmpty())
-        return out;
-
-    QSettings settings;
-    settings.beginGroup(hostGroup(hostUuid));
-    const QStringList names = settings.value(QStringLiteral(SER_PINNED)).toStringList();
-    settings.endGroup();
-
-    for (const QString& name : names) {
-        if (!name.isEmpty())
-            out.insert(normalise(name));
-    }
-    return out;
-}
-
-void PlaytimeManager::setPinned(const QString& hostUuid, const QString& appName, bool pinned)
-{
-    if (hostUuid.isEmpty() || appName.isEmpty())
         return;
 
     QSettings settings;
     settings.beginGroup(hostGroup(hostUuid));
-    QStringList names = settings.value(QStringLiteral(SER_PINNED)).toStringList();
-
-    // Drop every spelling of this game first, so pinning twice cannot store it twice and
-    // unpinning removes it whatever capitalisation it was pinned under.
-    const QString key = normalise(appName);
-    for (int i = names.size() - 1; i >= 0; i--) {
-        if (normalise(names.at(i)) == key)
-            names.removeAt(i);
+    if (!settings.contains(QStringLiteral(SER_PINNED))) {
+        settings.endGroup();
+        return;
     }
-    if (pinned)
-        names.append(appName);
 
+    // In the order PINNED showed them in 8.8.4: alphabetical (appSortOrder gave every pin the
+    // same rank, then the name decided).
+    QStringList pins = settings.value(QStringLiteral(SER_PINNED)).toStringList();
+    pins.removeAll(QString());
+    std::sort(pins.begin(), pins.end(), [](const QString& a, const QString& b) {
+        return a.toLower() < b.toLower();
+    });
+
+    // In front of any Custom order already there, each name once.
+    QStringList order = pins;
+    QSet<QString> seen;
+    for (const QString& p : std::as_const(pins))
+        seen.insert(normalise(p));
+    for (const QString& n : settings.value(QStringLiteral(SER_ORDERGAMES)).toStringList()) {
+        if (!n.isEmpty() && !seen.contains(normalise(n))) {
+            order.append(n);
+            seen.insert(normalise(n));
+        }
+    }
+    if (!order.isEmpty())
+        settings.setValue(QStringLiteral(SER_ORDERGAMES), order);
+
+    // Someone who pinned games wanted them first: GAMES opens on Custom, unless a mode was
+    // already chosen there.
+    if (!pins.isEmpty() && !settings.contains(QStringLiteral(SER_SORTGAMES)))
+        settings.setValue(QStringLiteral(SER_SORTGAMES), int(SortCustom));
+
+    settings.remove(QStringLiteral(SER_PINNED));
+    settings.endGroup();
+}
+
+int PlaytimeManager::sortModeOn(const QString& hostUuid, const QString& section) const
+{
+    if (hostUuid.isEmpty())
+        return -1;
+    QSettings settings;
+    const QString key = hostGroup(hostUuid) + QLatin1Char('/')
+                        + QLatin1String(section == QLatin1String("apps") ? SER_SORTAPPS : SER_SORTGAMES);
+    bool ok = false;
+    const int mode = settings.value(key).toInt(&ok);
+    return ok && mode >= SortAZ && mode <= SortLastLaunched ? mode : -1;
+}
+
+void PlaytimeManager::setSortMode(const QString& hostUuid, const QString& section, int mode)
+{
+    if (hostUuid.isEmpty() || mode < SortAZ || mode > SortLastLaunched)
+        return;
+    QSettings settings;
+    settings.setValue(hostGroup(hostUuid) + QLatin1Char('/')
+                      + QLatin1String(section == QLatin1String("apps") ? SER_SORTAPPS : SER_SORTGAMES), mode);
+}
+
+QStringList PlaytimeManager::customOrderOn(const QString& hostUuid, const QString& section) const
+{
+    if (hostUuid.isEmpty())
+        return QStringList();
+    QSettings settings;
+    return settings.value(hostGroup(hostUuid) + QLatin1Char('/')
+                          + QLatin1String(section == QLatin1String("apps") ? SER_ORDERAPPS : SER_ORDERGAMES))
+        .toStringList();
+}
+
+void PlaytimeManager::setCustomOrder(const QString& hostUuid, const QString& section, const QStringList& names)
+{
+    if (hostUuid.isEmpty())
+        return;
+    QSettings settings;
+    const QString key = hostGroup(hostUuid) + QLatin1Char('/')
+                        + QLatin1String(section == QLatin1String("apps") ? SER_ORDERAPPS : SER_ORDERGAMES);
     if (names.isEmpty())
-        settings.remove(QStringLiteral(SER_PINNED));
+        settings.remove(key);
     else
-        settings.setValue(QStringLiteral(SER_PINNED), names);
+        settings.setValue(key, names);
+}
+
+QVariantMap PlaytimeManager::pageOrderSnapshot(const QString& hostUuid) const
+{
+    QVariantMap out;
+    if (hostUuid.isEmpty())
+        return out;
+    QSettings settings;
+    settings.beginGroup(hostGroup(hostUuid));
+    for (const char* key : { SER_SORTGAMES, SER_SORTAPPS, SER_ORDERGAMES, SER_ORDERAPPS, SER_ASAPPS, SER_ASGAMES }) {
+        if (settings.contains(QLatin1String(key)))
+            out.insert(QLatin1String(key), settings.value(QLatin1String(key)));
+    }
+    settings.endGroup();
+    // Marks the map as a snapshot even when the host had nothing stored.
+    out.insert(QStringLiteral("_taken"), true);
+    return out;
+}
+
+void PlaytimeManager::restorePageOrder(const QString& hostUuid, const QVariantMap& snapshot)
+{
+    if (hostUuid.isEmpty() || !snapshot.value(QStringLiteral("_taken")).toBool())
+        return;
+    QSettings settings;
+    settings.beginGroup(hostGroup(hostUuid));
+    for (const char* key : { SER_SORTGAMES, SER_SORTAPPS, SER_ORDERGAMES, SER_ORDERAPPS, SER_ASAPPS, SER_ASGAMES }) {
+        const QString k = QLatin1String(key);
+        if (snapshot.contains(k)) settings.setValue(k, snapshot.value(k));
+        else                      settings.remove(k);
+    }
     settings.endGroup();
 }
 

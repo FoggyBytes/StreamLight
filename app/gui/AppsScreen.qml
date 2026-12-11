@@ -1,7 +1,7 @@
-import QtQuick 2.12
-import QtQuick.Controls 2.2
-import QtQuick.Controls.Material 2.2
-import QtQuick.Window 2.2
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtQuick.Effects
 
 import AppModel 1.0
 import Theme 1.0
@@ -10,28 +10,42 @@ import StreamingPreferences 1.0
 import SdlGamepadKeyNavigation 1.0
 import WindowMove 1.0
 import InputHints 1.0
+import GameArt 1.0
 
 /*
- * The host page — the showcase.
+ * ── The host page (9.0.0, plan phase 5: «Mensola» and «Muro») ────────────────────────────────
  *
- * Same grammar as Home: one thing in the spotlight and everything else in a strip, two
- * navigation zones, and the action row saying what A will do. There the spotlight is the
- * host, here it is the game — so moving between the two screens does not mean learning a
- * second way of reading.
+ * docs/mockups/vetro/HostMensolaMockup.qml and HostGrigliaMockup.qml (variant C, «Muro»); the
+ * pad's grammar is the plan's §9.2, NOT the mockups' (they still show Y = Customize, View =
+ * Search, LB/RB = order).
  *
- * What the grid of covers could never show, because there was nowhere to put it: which
- * store a game comes from in words rather than a 16px badge, whether it is running right
- * now, whether it carries settings of its own, and the right verb on the button — Resume
- * for a session already up, Play for one that isn't.
+ * The page stands on the focused game's wallpaper (GameBackdrop: wallpaper → blurred cover →
+ * the host's picture → Nebbia). Two views, switched with the left stick (V) or Settings →
+ * Interface → Library layout:
  *
- * 8.1.0 (PR #46, @Noklef): the grid of covers is back as a second layout, chosen by the user
- * (left-stick click, V, the status-bar prompt or Settings → Interface). The list above stays
- * the default for the reasons just given; the grid is for who would rather browse by cover.
- * Both share the model, the delegate and the session actions, so launch, resume and quit
- * take the same path in either; in the grid the spotlight's buttons move to the status bar.
+ *   • SHELF (Mensola, the default): the focused game's logo — or its name — facts, chips and
+ *     buttons at the top left; below, GAMES and APPS as two rows of covers straight on the
+ *     wallpaper. LB/RB walk the ring Search · GAMES · APPS (jumping between the rows); Start
+ *     cycles the focused row's order (A-Z · Custom · Last launched, per section and per host);
+ *     the right stick (M) PICKS UP the entry: ↑↓ carry it to the other row, ←→ move it along
+ *     the row (Custom only), A puts it down, B puts everything back.
+ *   • GRID (Muro): covers only, edge to edge, GAMES and APPS as tabs as in 8.8.4 (LB/RB), the
+ *     order on Start; the right stick moves the entry to the other tab at once and the page
+ *     follows it (8.8.4's moveFocused). Name under the focused cover, Play in the status bar.
  *
- * Root is FocusScope (not Item) — required for activeFocus propagation from the Loader
- * above us down into the two zones. Plain Items do not propagate.
+ * Both: A plays / resumes / opens, View (G) per-game settings, X stops the game in progress,
+ * Y Settings, LT/RT the profile, B back (closing the search first).
+ *
+ * ⚠️ What 8.8.4 did and this keeps, unchanged in substance (read the 8.8.4 file in git for the
+ * long stories): launches built on the page, never in a delegate (a delegate's context dies
+ * with it — the 12/08 hang); a new launch through the lock check (#35); quit-and-launch with
+ * the next entry found again by id (6.3.1); the host's 410 notices (5.9.0); the cursor put back
+ * on what was played, by name; computerLost deferred while a launch screen is up.
+ *
+ * ⚠️ Three models, one per list: GAMES, APPS and the search ("all" + the typed words). A move
+ * between the rows changes the store; the other model re-reads it with reload().
+ *
+ * Root is a FocusScope — required for activeFocus to reach the rows from the Loader above.
  */
 FocusScope {
     id: appsRoot
@@ -42,31 +56,19 @@ FocusScope {
     property var    appShell: null
     property bool   showHiddenGames
     property var    hostComputerModel: null
-    // The host by uuid, and its row read back from it (6.3.1). The row is what every call into
-    // ComputerModel takes, and it moves whenever the host list does — a rename, a host found
-    // or removed — which can happen at any point of an evening spent on this page. A row
-    // pushed in once would go on naming whichever host took its place: profiles cycled on,
-    // link state and store badges read from, a different machine.
+    // The host by uuid, its row read back from it (6.3.1) — rows move with the host list.
     property string hostUuid: ""
     readonly property int computerIndex: (hostComputerModel && hostComputerModel.layoutRevision >= 0
                                           && hostUuid !== "")
                                          ? hostComputerModel.indexOfUuid(hostUuid) : -1
     property string hostName:    ""
-    property string hostAddress: ""
     property string hostGpu:     ""
     property bool   isTailscaleClone: false
-    // NIC speed (e.g. "2.5 Gbps") fetched from StreamTweak via the bridge.
     property string hostNicSpeed: ""
-    // Active per-host streaming profile (empty when no profile is active).
     property string hostProfileName: ""
-    // Slot and count travel with the name because the shoulders need them: -1 is Global, a
-    // real position in the cycle and not the absence of one, and a host with no profiles at
-    // all has nothing to move between.
     property int    hostProfileSlot: -1
     property int    hostProfileCount: 0
     readonly property bool _hasProfiles: hostProfileCount >= 1
-    // Active profile's override map (empty when none). The header shows the
-    // EFFECTIVE config = global StreamingPreferences with this override applied.
     property var hostOverride: ({})
 
     readonly property int  _effW:       (hostOverride && hostOverride.width   !== undefined) ? hostOverride.width   : StreamingPreferences.width
@@ -79,9 +81,8 @@ FocusScope {
 
     function _codecLabel(c) { return c === 1 ? "H.264" : c === 2 ? "HEVC" : c === 4 ? "AV1" : c === 5 ? "PyroWave" : qsTr("Auto codec") }
     function _audioLabel(a) { return a === 1 ? "5.1" : a === 2 ? "7.1" : qsTr("Stereo") }
-
     function _resLabel() {
-        var w = appsRoot._effW, h = appsRoot._effH
+        var w = _effW, h = _effH
         if (w === 3840 && h === 2160) return "4K"
         if (w === 2560 && h === 1440) return "1440p"
         if (w === 1920 && h === 1080) return "1080p"
@@ -90,79 +91,147 @@ FocusScope {
     }
 
     // ── Scale ────────────────────────────────────────────────────────────────
-    // Same reference and the same reasoning as HostStage — see the note there. Both screens
-    // must use the same divisor or a host and its games would be drawn at two different
-    // sizes, which is the one thing a shared grammar cannot survive.
-    // Times the user's Interface scale (7.0.0), like Theme.uiScale for the dialogs.
-    readonly property real _u: Math.max(0.62, Math.min(1.60, width / 1330, Theme.heightFit)) * Theme.scaleFactor
+    // The mockups' 1920 × 1080 units, so their measures are used as they are: one unit is one
+    // pixel at 1080p, more or less with the window, times the user's Interface scale (§9.6
+    // rule 8: nothing fixed — the rows run the window's width, the Grid's columns follow it).
+    // ⚠️ Proportional, no ceiling (28/11/2026): this page is a COMPOSITION in the units of the 1920 x
+    // 1080 mockup — a block hung from the top, rows stood on the bottom — and it only holds if all
+    // of it grows with the window. The «one ruler» of 26/11 (Theme.uiScale, capped at 1.6) shrank it
+    // on a 4K window and left empty bands between the parts (Marcello's captures of 28/11).
+    readonly property real _k: Theme.k      // the one scale of the grammar (G5 D1)
+    function _m(n) { return Math.round(n * _k) }
 
-    // The grey text of this page: the theme's text2/text3 on the floor and its waves. In Light
-    // on the lifted cover (Host page background = Game cover) both are one darker grey, #26323a:
-    // the cover's darkest spots there bring text2 down to ~3.1:1, and this holds 4.6:1 at worst
-    // while still reading lighter than the titles (see CoverAmbient.lifted).
-    readonly property bool  _coverGrey: Theme.light && coverDrawing
-    readonly property color _text2: _coverGrey ? "#26323a" : Theme.text2
-    readonly property color _text3: _coverGrey ? "#26323a" : Theme.text3
-    function _px(n) { return Math.round(n * _u) }
-
-    // The active view changes; both views share the same AppModel and delegate.
-    readonly property bool gridLayout: Theme.libraryGrid
-    readonly property var appGrid: gridLayout ? coverGrid : appList
-    readonly property string layoutActionLabel: gridLayout ? qsTr("List layout") : qsTr("Grid layout")
-
-    // Both views must be complete before initialization scrolls or focuses either one.
-    Component.onCompleted: appList.initializeLibrary()
-
-    function toggleLibraryLayout() {
-        var selectedId = appGrid && appGrid.currentItem ? appGrid.currentItem._appId : -1
-        var selectedIndex = appGrid ? appGrid.currentIndex : 0
-        Theme.libraryGrid = !gridLayout
-        var view = appGrid
-        var index = selectedId >= 0 ? view.appModel.indexOfAppId(selectedId) : selectedIndex
-        view.currentIndex = view.count > 0 ? Math.max(0, Math.min(index, view.count - 1)) : -1
-        appsRoot._playtimeEpoch++
-        // Geometry and the new current delegate must settle before scrolling and focusing.
-        Qt.callLater(function() {
-            if (view !== appsRoot.appGrid) return
-            if (view.currentIndex >= 0) view.positionViewAtIndex(view.currentIndex, GridView.Contain)
-            appsRoot.focusLibrary()
-        })
+    // ═════════════════════════════════════════════════════════════════════════
+    // The three models
+    // ═════════════════════════════════════════════════════════════════════════
+    // Built for the host, not for its row (6.3.1): row 0 until the host is known, then again
+    // for the real one — AppShell sets hostUuid after loading the page.
+    function _createModel(cat) {
+        var row = hostUuid !== "" && hostComputerModel ? hostComputerModel.indexOfUuid(hostUuid) : 0
+        var m = Qt.createQmlObject('import AppModel 1.0; AppModel {}', appsRoot, '')
+        m.initialize(ComputerManager, Math.max(0, row), showHiddenGames)
+        m.category = cat
+        return m
     }
+    property AppModel gamesModel: _createModel("games")
+    property AppModel appsModel: _createModel("apps")
+    property AppModel searchModel: _createModel("all")
+    onGamesModelChanged: Qt.callLater(_open)
 
-    // ── The two columns ──────────────────────────────────────────────────────
-    /*
-     * The library on the left, the spotlight on the right, both running the full height
-     * under the configuration line.
-     *
-     * The page used to stack them: a spotlight band across the top and the list beneath
-     * it. That spent the width twice over — the band ended after its two buttons, and
-     * every row of the list was as wide as the screen to hold one name — while the list
-     * itself got four and a half titles out of a library with dozens. Side by side, the
-     * same screen shows seven and the cover finally has the size its artwork was made for.
-     */
-    readonly property int _sideMargin: _px(44)
-    readonly property int _colGap: _px(40)
-    readonly property int _libraryWidth:
-        Math.round((width - _sideMargin * 2 - _colGap) * 0.52)
+    property var storeMap: ({})
 
-    // ── Focus ────────────────────────────────────────────────────────────────
-    /*
-     * One zone: the library. Nothing else on this page can be reached with the pad.
-     *
-     * The hero's buttons used to be a second zone above the list, and Up only left the list
-     * from row 0 — so from the twentieth game the buttons were twenty presses away. The fix
-     * is not a shorter path to them: it is that there is nothing to reach. Every action on
-     * this page already has a face button of its own (A plays, Select opens the per-game
-     * settings, X stops the session), so the buttons exist for the mouse and are drawn with
-     * their glyph on them. Zones belong where they earn their keep — on Home the host has
-     * four actions and only Shutdown has a button of its own, so there the second zone is
-     * the only way to reach the other three and it stays.
-     */
+    // ═════════════════════════════════════════════════════════════════════════
+    // Where the focus is
+    // ═════════════════════════════════════════════════════════════════════════
+    readonly property bool gridLayout: Theme.libraryGrid
+    // The row with the focus (Shelf) or the tab (Grid).
+    property string section: "games"
+    property bool searching: false
+    // The list the focus is in: everything acts on its current entry.
+    readonly property Item appGrid: searching ? (gridLayout ? wall : resultsRow)
+                                  : gridLayout ? wall : (section === "apps" ? appsRow : gamesRow)
+    function _modelOf(s) { return s === "apps" ? appsModel : gamesModel }
+
     function focusLibrary() { if (appGrid) appGrid.forceActiveFocus() }
 
-    // The host went away while a launch screen was up. Deferred rather than dropped: see
-    // computerLost().
-    property bool goHomeWhenIdle : false
+    // ── The entry in focus ───────────────────────────────────────────────────
+    readonly property Item _cur: appGrid ? appGrid.currentItem : null
+    readonly property string focusedAppName: _cur ? _cur._appName : ""
+    readonly property string focusedBoxArt:  _cur ? _cur._boxArt : ""
+    readonly property int    focusedAppId:   _cur ? _cur._appId : -1
+    readonly property bool   focusedOverridden: _cur ? _cur._overridden === true : false
+    readonly property bool   focusedIsApp:   _cur ? _cur._isApp === true : false
+    readonly property string focusedControl: _cur ? _cur._control : ""
+    readonly property bool   focusedMovable: _cur ? _cur._movable === true : false
+    property bool focusedAppIsRunning: _cur ? _cur._running === true : false
+    readonly property string focusedStore: focusedAppName.length > 0 ? (storeMap[focusedAppName] || "") : ""
+    // Nothing on APPS carries hours (5.9.0): the running-game copy has the game's own title.
+    readonly property string focusedPlaytime: _cur && !focusedIsApp ? _cur._playtime : ""
+    readonly property string focusedAgo: _cur && !focusedIsApp ? _cur._ago : ""
+    readonly property string focusedVerb:
+        focusedAppIsRunning ? qsTr("Resume") : focusedIsApp ? qsTr("Open") : qsTr("Play")
+    // A game, not Desktop or a host control: the only entries a wallpaper and a logo exist for.
+    readonly property bool _focusedIsGame: focusedAppName !== "" && !focusedIsApp && focusedControl === ""
+
+    readonly property var _sortNames: [qsTr("A-Z"), qsTr("Custom"), qsTr("Last launched")]
+    function _sortName(m) { return m ? _sortNames[Math.max(0, Math.min(2, m.sortMode))] : "" }
+
+    // ── Opening ──────────────────────────────────────────────────────────────
+    /*
+     * GAMES, or the row last chosen on this host (AppModel.savedTab — "all" from 6.x reads as
+     * GAMES); APPS when this client still holds a Remote Monitor (the server then lists only
+     * Resume and Disconnect Monitor) or when GAMES has nothing.
+     */
+    function _openingSection() {
+        if (appsModel.remoteMonitorActive) return "apps"
+        var saved = gamesModel.savedTab()
+        var s = saved === "apps" ? "apps" : "games"
+        if (_modelOf(s).rowCount() === 0 && _modelOf(s === "apps" ? "games" : "apps").rowCount() > 0)
+            s = s === "apps" ? "games" : "apps"
+        return s
+    }
+    property bool _opened: false
+    function _open() {
+        if (!gamesModel || !appsModel) return
+        section = _openingSection()
+        gamesRow.currentIndex = gamesRow.count > 0 ? 0 : -1
+        appsRow.currentIndex = appsRow.count > 0 ? 0 : -1
+        wall.currentIndex = wall.count > 0 ? 0 : -1
+        // The two rows share one order (03/12/2026): a host stored with two takes GAMES' for APPS.
+        if (appsModel.sortMode !== gamesModel.sortMode) appsModel.sortMode = gamesModel.sortMode
+        focusLibrary()
+        _opened = true
+        _initFromHost()
+
+        // A direct-launch entry (Moonlight's, kept): on either row.
+        if (!showHiddenGames && !_directLaunchDone) {
+            for (var s = 0; s < 2; ++s) {
+                var sec = s === 0 ? "games" : "apps"
+                var i = _modelOf(sec).getDirectLaunchAppIndex()
+                if (i >= 0) {
+                    _directLaunchDone = true
+                    section = sec
+                    appGrid.currentIndex = i
+                    Qt.callLater(function() { appsRoot.launchFocused(false) })
+                    break
+                }
+            }
+        }
+    }
+    property bool _directLaunchDone: false
+
+    // The rows fill when the host's list arrives — after the page opened, on a fresh host.
+    Connections {
+        target: appsRoot.gamesModel
+        function onCountsChanged() {
+            if (appsRoot.searching || appsRoot.carrying) return
+            var m = appsRoot.appsModel
+            if (m.remoteMonitorActive && appsRoot.section !== "apps") appsRoot.setSection("apps", false)
+            if (appsRoot.appGrid && appsRoot.appGrid.count > 0 && appsRoot.appGrid.currentIndex < 0)
+                appsRoot.appGrid.currentIndex = 0
+        }
+        function onComputerLost() { appsRoot.computerLost() }
+    }
+    Connections {
+        target: appsRoot.appsModel
+        function onCountsChanged() {
+            if (appsRoot.searching || appsRoot.carrying) return
+            if (appsRoot.appsModel.remoteMonitorActive && appsRoot.section !== "apps")
+                appsRoot.setSection("apps", false)
+        }
+    }
+
+    // ── The host went away ───────────────────────────────────────────────────
+    // ⚠️ Never while a launch screen is up: going Home unloads this page, which owns the launch
+    // screen's QML context (the 12/08 hang). Deferred to when the stack is back to one.
+    property bool goHomeWhenIdle: false
+    function computerLost() {
+        if (stackView.depth > 1) {
+            goHomeWhenIdle = true
+            return
+        }
+        if (appShell) appShell.showHome()
+    }
 
     Connections {
         target: stackView
@@ -172,62 +241,306 @@ FocusScope {
                 if (appsRoot.appShell) appsRoot.appShell.showHome()
                 return
             }
-
-            /*
-             * Back from a session, onto a page that never went away.
-             *
-             * ⚠️ This is the one moment the play time on screen is certainly stale: the record
-             * was written as the stream tore down, and this page kept its model the whole
-             * time. Without this the row would still show the total from before the session
-             * that just ended — and the game would still be sitting where it was
-             * alphabetically, while Continue named it.
-             */
-            if (stackView.depth === 1 && appGrid && appGrid.appModel) {
-                appGrid.appModel.refreshPlaytime()
-                appGrid.updateContinue()
-                // Makes the spotlight's figures re-read — see focusedPlaytimeRec.
-                appsRoot._playtimeEpoch++
-
-                // Put the cursor back on what was just played, wherever the re-sort moved it.
+            // Back from a session, onto a page that never went away: the play time on screen
+            // is stale and, under Last launched, so is the order. Then the cursor goes back on
+            // what was just played, by name (the row may have moved).
+            if (stackView.depth === 1) {
+                appsRoot.gamesModel.refreshPlaytime()
+                appsRoot.appsModel.refreshPlaytime()
                 if (appsRoot._resumeCursorTo.length > 0) {
-                    var i = appGrid.appModel.indexOfAppNamed(appsRoot._resumeCursorTo)
-                    if (i >= 0) {
-                        appGrid.currentIndex = i
-                        appGrid.positionViewAtIndex(i, ListView.Contain)
-                    }
+                    appsRoot._selectNamed(appsRoot._resumeCursorTo)
                     appsRoot._resumeCursorTo = ""
                 }
-                appGrid.forceActiveFocus()
+                appsRoot.focusLibrary()
             }
         }
     }
 
-    /**
-     * Builds the launch screen and pushes it.
-     *
-     * ⚠️ Lives here, on the page, and NOT in the list delegate where the values come from.
-     * A QML object keeps the context it was created in, and a delegate's context dies with the
-     * delegate — so a segue created down there is left holding an invalid context the moment
-     * this page goes away, even though the object itself survives on the stack. Every function
-     * on it then throws "attempted to evaluate a function in an invalid context", including
-     * the ones that end the launch: displayLaunchError sets no message and sessionFinished
-     * never pops. Seen on 12/08 — the host went offline mid-launch, computerLost() sent us
-     * Home, appsLoader unloaded this page, and the 503 that came back six seconds later
-     * arrived at a dead object, leaving the launch screen up forever with no error and no way
-     * out. The delegate passes plain values; the object belongs to the page.
-     */
-    /*
-     * What was launched, so the cursor can be put back on it when the stream ends.
-     *
-     * ⚠️ A NAME and not an index. The row moves the moment the session finishes — the game
-     * that just closed is sorted to the top, under Last played — so an index kept across the
-     * stream points at whatever slid into that place instead. That is exactly the fault this
-     * fixes: come back from a game halfway down the library and the cursor was left sitting
-     * on a stranger.
-     *
-     * It works for Desktop and Steam Big Picture too, which never move: neither counts as a
-     * last played game, so nothing re-sorts and the name simply finds the row where it was.
-     */
+    function _selectIn(view, appId) {
+        if (!view || !view.appModel) return false
+        var i = view.appModel.indexOfAppId(appId)
+        if (i < 0) return false
+        view.currentIndex = i
+        view.positionViewAtIndex(i, view === wall ? GridView.Contain : ListView.Contain)
+        return true
+    }
+    // An entry on whichever row or tab has it, the current one first.
+    function _selectAnywhere(appId) {
+        if (searching && _selectIn(appGrid, appId)) return true
+        if (searching) exitSearch(false)
+        var order = section === "apps" ? ["apps", "games"] : ["games", "apps"]
+        for (var k = 0; k < 2; ++k) {
+            var m = _modelOf(order[k])
+            var i = m.indexOfAppId(appId)
+            if (i >= 0) {
+                section = order[k]
+                appGrid.currentIndex = i
+                appGrid.positionViewAtIndex(i, gridLayout ? GridView.Contain : ListView.Contain)
+                return true
+            }
+        }
+        return false
+    }
+    function _selectNamed(name) {
+        var order = section === "apps" ? ["apps", "games"] : ["games", "apps"]
+        for (var k = 0; k < 2; ++k) {
+            var i = _modelOf(order[k]).indexOfAppNamed(name)
+            if (i >= 0) {
+                if (searching) exitSearch(false)
+                section = order[k]
+                appGrid.currentIndex = i
+                appGrid.positionViewAtIndex(i, gridLayout ? GridView.Contain : ListView.Contain)
+                return true
+            }
+        }
+        return false
+    }
+
+    function setSection(s, byUser) {
+        if (carrying) return
+        if (!gridLayout && _modelOf(s).rowCount() === 0) return   // an empty row is not a stop
+        section = s
+        if (byUser) gamesModel.saveTab(s)
+        if (appGrid.currentIndex < 0 && appGrid.count > 0) appGrid.currentIndex = 0
+        focusLibrary()
+    }
+
+    // ── LB/RB: the ring Search · GAMES · APPS (§9.2) ─────────────────────────
+    function switchRing(dir) {
+        if (carrying) return
+        var ring = ["search", "games", "apps"]
+        var cur = searching ? "search" : section
+        var next = ring[(ring.indexOf(cur) + (dir < 0 ? -1 : 1) + 3) % 3]
+        // On the Shelf an empty row is skipped: the ring goes on to the next stop.
+        if (!gridLayout && next !== "search" && _modelOf(next).rowCount() === 0)
+            next = ring[(ring.indexOf(next) + (dir < 0 ? -1 : 1) + 3) % 3]
+        if (next === "search") { enterSearch(false); return }
+        if (searching) exitSearch(false)
+        setSection(next, true)
+    }
+
+    // ── Start: the order of the row / tab with the focus ─────────────────────
+    function cycleSort() {
+        if (carrying || searching || !appGrid || !appGrid.appModel) return
+        var m = appGrid.appModel
+        var id = focusedAppId
+        // One order for GAMES and APPS together (03/12/2026, Marcello).
+        var mode = (m.sortMode + 1) % 3
+        gamesModel.sortMode = mode
+        appsModel.sortMode = mode
+        if (id >= 0) _selectIn(appGrid, id)
+        else if (appGrid.count > 0) { appGrid.currentIndex = 0; _toStart(appGrid) }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Moving an entry (RS / M)
+    // ═════════════════════════════════════════════════════════════════════════
+    // Shelf: picked up and carried; Grid: moved to the other tab at once (8.8.4).
+    property bool carrying: false
+    property var  _carrySnapshot: null
+    property int  _carryId: -1
+    property string _carryFrom: ""
+
+    // RS / M moves an entry only where the order is the user's (03/12/2026, Marcello): in Custom. In
+    // A-Z and Last launched the button does nothing and the bar does not offer it.
+    readonly property bool _canMove: !searching && focusedMovable && !!appGrid && !!appGrid.appModel
+                                     && appGrid.appModel.sortMode === 1
+
+    function moveFocused() {
+        if (!_canMove || appGrid.currentIndex < 0) return
+        if (gridLayout) {
+            var id = focusedAppId
+            var m = appGrid.appModel
+            var toApps = m.moveToOtherTab(appGrid.currentIndex)
+            _modelOf(toApps ? "apps" : "games").reload()
+            section = toApps ? "apps" : "games"
+            gamesModel.saveTab(section)
+            _selectIn(wall, id)
+            focusLibrary()
+            return
+        }
+        if (carrying) { drop(); return }
+        _carrySnapshot = gamesModel.orderSnapshot()
+        _carryId = focusedAppId
+        _carryFrom = section
+        carrying = true
+    }
+    function drop() {
+        carrying = false
+        _carrySnapshot = null
+        searchModel.reload()
+    }
+    function cancelCarry() {
+        if (!carrying) return
+        var id = _carryId
+        gamesModel.restoreOrder(_carrySnapshot)
+        appsModel.reload()
+        carrying = false
+        _carrySnapshot = null
+        section = _carryFrom
+        if (!_selectIn(appGrid, id)) _selectAnywhere(id)
+        focusLibrary()
+    }
+    // ←→ along the row: only in Custom, where the order is the user's.
+    function carryAlong(d) {
+        var v = appGrid
+        if (!v.appModel || v.appModel.sortMode !== 1) return
+        if (v.appModel.moveInOrder(v.currentIndex, d)) _selectIn(v, _carryId)
+    }
+    // ↑↓ to the other row, at the same place in it when that row is in Custom.
+    function carryAcross(d) {
+        var to = d > 0 ? "apps" : "games"
+        if (to === section) return
+        var v = appGrid
+        var pos = v.currentIndex
+        var toApps = v.appModel.moveToOtherTab(pos)
+        var target = _modelOf(toApps ? "apps" : "games")
+        target.reload()
+        target.placeAt(_carryId, pos)
+        section = toApps ? "apps" : "games"
+        _selectIn(appGrid, _carryId)
+        focusLibrary()
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Search (8.4.0)
+    // ═════════════════════════════════════════════════════════════════════════
+    // The first stop of the ring; '/' or Ctrl+F. It searches what ALL showed in 8.8.4: games and
+    // apps, never the 2.0 host controls. One row of RESULTS on the Shelf, a grid on the Grid.
+    readonly property bool searchKeyboardOpen: searchKeyboard.visible
+    readonly property bool searchTyping: searching && searchField.activeFocus
+    readonly property bool searchHasText: searchField.text.length > 0
+    property string _sectionBeforeSearch: "games"
+
+    // For the capture tool only (S23): the search without the on-screen keyboard, and its results —
+    // never a key that could launch the game in focus.
+    function devSearch(unused) { enterSearch(false); focusSearch() }
+    // For the capture tool only (S26): the focused game's page, as View does — no key, nothing launched.
+    function devOpenGame(unused) { openCustomizeForFocused() }
+    // For the capture tool only (S25): the host's answer with made-up words, «done» or «confirm».
+    // Marked _devOnly, so accepting it launches nothing.
+    function devHostNoticePreview(kind) {
+        hostNoticeDialog._devOnly = true
+        if (kind === "confirm")
+            showHostNotice("Another client is streaming. Launch Remote Monitor again within 60 seconds to take over.", true, 0, "Remote Monitor")
+        else
+            showHostNotice("Remote Input disconnected.", false, 0, "Remote Input")
+    }
+    // For the capture tool only (S24): the quit question with made-up names, «stop» or «swap». It is
+    // marked _devOnly, so accepting it quits nothing.
+    function devQuitPreview(kind) {
+        quitAppDialog._devOnly = true
+        quitAppDialog.model = null
+        quitAppDialog.appName = "Forza Horizon 6"
+        quitAppDialog.boxArt = ""
+        quitAppDialog.segueToStream = kind === "swap"
+        quitAppDialog.nextAppName = kind === "swap" ? "Phantom Blade Zero" : ""
+        quitAppDialog.nextBoxArt = ""
+        quitAppDialog.nextAppId = 0
+        quitAppDialog.open()
+    }
+    function devSearchResults(unused) { showResults() }
+    function devSearchKeyboard(unused) { enterSearch(false); focusSearch(); searchKeyboard.open() }
+
+    function enterSearch(withKeyboard) {
+        if (carrying) return
+        if (!searching) {
+            _sectionBeforeSearch = section
+            searchModel.reload()
+            searching = true
+            var v = appGrid
+            v.currentIndex = v.count > 0 ? 0 : -1
+            _toStart(v)
+        }
+        if (withKeyboard) openKeyboard()
+        else {
+            closeKeyboard()
+            searchField.forceActiveFocus()
+        }
+    }
+    /// Leaves search; keepSelection puts the cursor on the entry found, where it lives.
+    function exitSearch(keepSelection) {
+        if (!searching) return
+        var id = keepSelection && _cur ? _cur._appId : -1
+        closeKeyboard()
+        searchField.text = ""
+        searchDebounce.stop()
+        searchModel.setFilterText("")
+        searching = false
+        section = _sectionBeforeSearch
+        if (id >= 0) _selectAnywhere(id)
+        focusLibrary()
+    }
+    function _applyQuery() {
+        if (!searching) return
+        if (!searchModel.setFilterText(searchField.text)) return
+        appGrid.currentIndex = appGrid.count > 0 ? 0 : -1
+        _toStart(appGrid)
+    }
+    // ⚠️ positionViewAtBeginning() on a horizontal row puts its first entry at x = 0, outside the
+    // 72-unit margin every other row keeps (review 26/11/2026: RESULTS started on the window's edge
+    // and ran off the right). The row is also laid out a moment later, when the search model has
+    // its count: so the margin is set again once the layout is done.
+    function _toStart(v) {
+        v.positionViewAtBeginning()
+        if (v === resultsRow || v === gamesRow || v === appsRow)
+            Qt.callLater(function() { v.contentX = -v.leftMargin })
+    }
+    function openKeyboard() {
+        searchField.forceActiveFocus()
+        searchKeyboard.open()
+    }
+    function closeKeyboard() { searchKeyboard.close() }
+    function focusSearch() {
+        closeKeyboard()
+        searchField.forceActiveFocus()
+    }
+    function showResults() {
+        searchDebounce.stop()
+        _applyQuery()
+        closeKeyboard()
+        if (appGrid.count === 0) {
+            searchField.forceActiveFocus()
+            return
+        }
+        if (appGrid.currentIndex < 0) appGrid.currentIndex = 0
+        focusLibrary()
+    }
+    function searchBackspace() {
+        var p = searchField.cursorPosition
+        if (p > 0) searchField.remove(p - 1, p)
+    }
+    /// B / Escape / the B prompt, through AppShell._goBack(): a move is put back first, then the
+    /// keyboard closes, the typed text clears, the search closes. False = leave the page.
+    function backOut() {
+        if (carrying) {
+            cancelCarry()
+            return true
+        }
+        if (searchKeyboardOpen) {
+            closeKeyboard()
+            return true
+        }
+        if (searchTyping && searchField.text.length > 0) {
+            searchField.clear()
+            return true
+        }
+        if (searching) {
+            exitSearch(true)
+            return true
+        }
+        return false
+    }
+    Timer {
+        id: searchDebounce
+        interval: 150
+        onTriggered: appsRoot._applyQuery()
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Launch, resume, stop
+    // ═════════════════════════════════════════════════════════════════════════
+    // What was launched, by name, so the cursor can go back on it (see onDepthChanged).
     property string _resumeCursorTo: ""
 
     function launchSegue(name, art, session, resume, appId) {
@@ -246,16 +559,10 @@ FocusScope {
             "boxArt":           art,
             "session":          session,
             "isResume":         resume,
-            // Built here for the same reason as onSessionEndedFn below: it outlives the
-            // delegate. A host that answers 410 is handed back to this page, the only place
-            // that can launch the same entry again.
+            "hostBadge":        appsRoot._hostLinkBadge(),
             "onLaunchNoticeFn": function(text, confirm) {
                 appsRoot.showHostNotice(text, confirm, appId, name)
             },
-            // ⚠️ Built here and not passed in. A closure carries the context it was written
-            // in, so one written in the delegate would die with the delegate exactly like the
-            // segue used to — and this is the callback that records the session ending, which
-            // is what arms the "put the host's link back?" prompt.
             "onSessionEndedFn": function() {
                 if (appsRoot.appShell)
                     appsRoot.appShell.noteStreamEnded(appsRoot.computerIndex, appsRoot.hostName)
@@ -265,433 +572,88 @@ FocusScope {
         stackView.push(segue)
     }
 
-    /*
-     * A new launch (nothing running on the host): HomeScreen asks first whether the host is
-     * locked and puts the PIN pad in front of the launch if so (7.0.0, #35) — see
-     * HomeScreen.launchWhenUnlocked(). The launch may therefore run seconds from now, after a
-     * Desktop session has come and gone, so the row is found again by id at that moment.
-     *
-     * ⚠️ Built here and not in the delegate, for the reason written in launchSegue(): a closure
-     * carries the context it was written in, and the delegate can be recreated while the pad
-     * is up — the host reporting the Desktop as running re-sorts the list.
-     */
-    function launchNew(name, art, appId) {
+    // A new launch goes through the lock check (7.0.0, #35); the row is found again by id when
+    // it runs, which can be seconds from now.
+    function launchNew(model, name, art, appId) {
         var run = function () {
-            var m = appGrid.appModel
-            var i = m ? m.indexOfAppId(appId) : -1
+            var i = model ? model.indexOfAppId(appId) : -1
             if (i < 0) {
                 console.warn("[launch] " + name + " is no longer on this host")
                 return
             }
-            appsRoot.launchSegue(name, art, m.createSessionForApp(i), false, appId)
+            appsRoot.launchSegue(name, art, model.createSessionForApp(i), false, appId)
         }
         if (appShell) appShell.launchWhenUnlocked(computerIndex, hostName, run, "apps")
         else          run()
     }
-
-    // Leaving the page while an unlock settles: the launch it was for must not follow.
     Component.onDestruction: if (appShell) appShell.dropLaunchWhenUnlocked("apps")
 
-    // ── Pad glyphs ───────────────────────────────────────────────────────────
-    // Resolved exactly as the status bar does, by SDL button POSITION — Nintendo swaps A/B
-    // and X/Y relative to Xbox, so the Switch glyph for the south button is the one labeled
-    // "B". Real artwork rather than a printed letter because Select is not a letter: it is
-    // View on Xbox, Create on PlayStation and − on Switch, and a badge saying "Select" would
-    // be wrong on two pads out of three.
-    // (Resolved by ActionHint now — vendor, size and the keyboard alternative in one place.)
-
-    // ── The game in the spotlight ────────────────────────────────────────────
-    readonly property string focusedAppName:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._appName : ""
-    readonly property string focusedBoxArt:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._boxArt : ""
-    readonly property bool focusedOverridden:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._overridden === true : false
-    readonly property string focusedStore:
-        (appGrid && appGrid.storeMap && focusedAppName.length > 0)
-            ? (appGrid.storeMap[focusedAppName] || "") : ""
-
-    // ── Play time for the game in the spotlight (5.7.0) ──────────────────────
-    /*
-     * Read through the model rather than off the row, unlike everything above it: the row
-     * carries the formatted total for its subtitle, but not the session count, and adding a
-     * second role for a figure only one place shows would put it in every delegate.
-     *
-     * ⚠️ Depends on `_playtimeEpoch` so it re-reads after a session. A Q_INVOKABLE has no
-     * NOTIFY behind it, so a binding on the call alone would never re-evaluate and the
-     * spotlight would go on showing the totals from before the stream that just ended — the
-     * same trap the Continue caption fell into.
-     */
-    property int _playtimeEpoch: 0
-    readonly property var focusedPlaytimeRec: {
-        var e = _playtimeEpoch    // dependency, deliberately
-        if (!appGrid || !appGrid.appModel || appGrid.currentIndex < 0) return ({})
-        return appGrid.appModel.playtimeFor(appGrid.currentIndex)
-    }
-    // Nothing on the APPS tab carries hours or sessions (5.9.0). Most of it is never tracked
-    // anyway, but the running-game copy a 2.0 server sends has the game's own title, and its
-    // figures would otherwise turn up against an entry that is not the game.
-    readonly property string focusedPlaytime:
-        (!focusedIsApp && focusedPlaytimeRec && focusedPlaytimeRec.total !== undefined)
-            ? focusedPlaytimeRec.total : ""
-    readonly property int focusedSessions:
-        (!focusedIsApp && focusedPlaytimeRec && focusedPlaytimeRec.sessions !== undefined)
-            ? focusedPlaytimeRec.sessions : 0
-
-    // Bound to delegate._running (a property — reactive) so the status-bar prompts and the
-    // hero's verb update when the host-side session ends.
-    property bool focusedAppIsRunning:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._running === true : false
-
-    readonly property bool focusedIsApp:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._isApp === true : false
-
-    // ── Pinned (6.0.0) ───────────────────────────────────────────────────────
-    // Read by the status bar, which draws "Pin" / "Unpin" for the selected row. Only games can
-    // be pinned: on the APPS tab the prompt is not drawn and the key does nothing.
-    readonly property bool focusedPinnable:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._isApp !== true : false
-    readonly property bool focusedPinned:
-        (appGrid && appGrid.currentItem) ? appGrid.currentItem._pinned === true : false
-
-    // Nothing on the APPS tab is a game, and "Play Desktop" or "Play Remote Monitor" reads
-    // wrong: the honest verb for all of them is Open (5.9.0 — it used to be Desktop alone).
-    readonly property string focusedVerb:
-        focusedAppIsRunning ? qsTr("Resume")
-      : focusedIsApp ? qsTr("Open")
-      : qsTr("Play")
-
-    // ── GAMES / APPS (5.9.0) ─────────────────────────────────────────────────
-    /*
-     * The host's list split in two: the games, and everything that is not one — Desktop,
-     * Steam Big Picture, and the host controls Vibeshine and Vibepollo 2.0 add (Remote Input,
-     * Remote Monitor, Resume, Terminate, Disconnect). LT/RT on the pad, PgUp/PgDn on the
-     * keyboard; the triggers only cycle hosts on Home, so here they are free.
-     *
-     * 6.1.0 (issue #22): ALL in front of the two — the games plus Desktop, Virtual Display and
-     * Steam Big Picture (isAllCategory() in nvapp.h). The 2.0 host controls stay on APPS only.
-     *
-     * Opens on ALL, or on APPS when ALL would be empty or when this client still holds a
-     * Remote Monitor, because the server then lists only Resume and Disconnect Monitor.
-     *
-     * 6.3.0: or on the tab the user last chose on this host, kept across Home and across a
-     * restart (AppModel.savedTab). Only a choice made by hand is saved — the fallbacks below
-     * move the page, never the memory — and a saved tab counts as chosen by the user, so the
-     * same two exceptions still apply to it.
-     */
-    readonly property var _tabs: ["all", "games", "apps"]
-    property string libraryTab: "all"
-    property bool _tabChosenByUser: false
-
-    function _countFor(m, tab) {
-        return tab === "all" ? m.allCount : tab === "games" ? m.gamesCount : m.appsCount
-    }
-
-    function _defaultTabFor(m) {
-        return (m.remoteMonitorActive || m.allCount === 0) ? "apps" : "all"
-    }
-
-    // The tab the page opens on. An empty list is one not fetched yet, so the saved tab is
-    // taken on trust and onCountsChanged corrects it if it turns out empty.
-    //
-    // ⚠️ Sets _tabChosenByUser both ways. The page is built for row 0 and only then told its
-    // real host (hostUuid, from AppShell's onLoaded), so this runs once for host 0 first: setting
-    // the flag only to true would carry host 0's saved choice onto a host that has none.
-    function _openingTabFor(m) {
-        var saved = m.savedTab()
-        _tabChosenByUser = _tabs.indexOf(saved) >= 0
-        if (!_tabChosenByUser) return _defaultTabFor(m)
-        if (m.remoteMonitorActive) return "apps"
-        var listed = m.allCount + m.appsCount > 0
-        return (!listed || _countFor(m, saved) > 0) ? saved : _defaultTabFor(m)
-    }
-
-    function setLibraryTab(tab, byUser) {
-        if (!appGrid || !appGrid.appModel) return
-        // Search is a stop on the ring, not a tab: it is never saved, and it keeps state of its
-        // own that a plain switch would leave behind (see enterSearch / exitSearch).
-        if (tab === "search") {
-            if (!searching) enterSearch(false)
+    /// A on the focused entry: Resume, Open, Play — asking first to quit another game.
+    function launchFocused(quitExistingApp) {
+        if (carrying) { drop(); return }
+        if (!_cur || !appGrid.appModel) return
+        if (Window.window && (Window.window._streamJustEnded === true || Window.window._streamLaunching === true))
             return
-        }
-        if (searching) {
-            exitSearch(tab, false, byUser)
-            return
-        }
-        if (byUser) {
-            _tabChosenByUser = true
-            appGrid.appModel.saveTab(tab)
-        }
-        if (tab === libraryTab && appGrid.appModel.category === tab) return
-        libraryTab = tab
-        appGrid.appModel.category = tab
-        appGrid.currentIndex = 0
-        appGrid.positionViewAtBeginning()
-        appGrid.updateContinue()
-        appsRoot._playtimeEpoch++
-    }
-
-    // LB/RB, one step left or right. The ring wraps, like the tabs of Settings (SectionTabBar).
-    // It is _ring, not _tabs: search is one of its stops.
-    function switchLibraryTab(dir) {
-        var n = _ring.length
-        var i = (_ring.indexOf(libraryTab) + (dir < 0 ? -1 : 1) + n) % n
-        setLibraryTab(_ring[i], true)
-    }
-
-    // ── Search (8.4.0) ───────────────────────────────────────────────────────
-    /*
-     * Text search over the library, in both layouts. A stop at the front of the tab ring —
-     * [LB] 🔍 ALL GAMES APPS [RB] — so LB from ALL, the tab the page opens on, is search, and
-     * no button had to change meaning to make room for it. On the keyboard: '/' or Ctrl+F.
-     *
-     * It searches what ALL shows, never the 2.0 host controls: ALL's rule, and the running-game
-     * copy a 2.0 server sends carries the game's own title, which would turn up twice.
-     *
-     * The filter lives in the model (AppModel.setFilterText), so every row index the page
-     * hands back to it still means the same row. The counts ignore it — see onCountsChanged.
-     *
-     * ⚠️ _tabs stays the three real tabs. The saved tab, the opening tab, the direct-launch scan
-     * and _selectAppIdAnyTab all walk it, and none of them may ever land on search.
-     */
-    readonly property var _ring: ["search", "all", "games", "apps"]
-    readonly property bool searching: libraryTab === "search"
-    // The on-screen keyboard is up (controller typing). Only ever while searching.
-    readonly property bool searchKeyboardOpen: searchKeyboard.visible
-    // Typing in the field: the status bar names the field's keys, not the selected entry's,
-    // which would type letters here (G, S, V, P).
-    readonly property bool searchTyping: searching && searchField.activeFocus
-    readonly property bool searchHasText: searchField.text.length > 0
-    // Where B leaves search to.
-    property string _tabBeforeSearch: "all"
-
-    function enterSearch(withKeyboard) {
-        if (!appGrid || !appGrid.appModel) return
-        if (!searching) {
-            _tabBeforeSearch = libraryTab
-            libraryTab = "search"
-            appGrid.appModel.category = "all"
-            appGrid.currentIndex = appGrid.count > 0 ? 0 : -1
-            appGrid.positionViewAtBeginning()
-            appGrid.updateContinue()
-            appsRoot._playtimeEpoch++
-        }
-        if (withKeyboard) openKeyboard()
-        else {
-            closeKeyboard()
-            searchField.forceActiveFocus()
-        }
-    }
-
-    /// Leaves search for a tab. keepSelection: the cursor stays on the entry it was on, where
-    /// that tab has it — B after finding a game lands on it. byUser: the tab is remembered,
-    /// as a choice made with LB/RB is.
-    function exitSearch(toTab, keepSelection, byUser) {
-        if (!searching) return
         var m = appGrid.appModel
-        var appId = keepSelection && appGrid.currentItem ? appGrid.currentItem._appId : -1
-        closeKeyboard()
-        // Emptying the field restarts the debounce (onTextChanged), so it stops after.
-        searchField.text = ""
-        searchDebounce.stop()
-        m.setFilterText("")
-        if (byUser) {
-            _tabChosenByUser = true
-            m.saveTab(toTab)
-        }
-        libraryTab = toTab
-        m.category = toTab
-        var i = appId >= 0 ? m.indexOfAppId(appId) : -1
-        appGrid.currentIndex = i >= 0 ? i : (appGrid.count > 0 ? 0 : -1)
-        if (i >= 0) appGrid.positionViewAtIndex(i, ListView.Contain)
-        else appGrid.positionViewAtBeginning()
-        appGrid.updateContinue()
-        appsRoot._playtimeEpoch++
-        focusLibrary()
-    }
-
-    /// The field's text, applied. A no-op unless the words changed (AppModel.setFilterText);
-    /// when they did the rows were rebuilt, so the cursor goes back to the first result.
-    function _applyQuery() {
-        if (!searching || !appGrid || !appGrid.appModel) return
-        if (!appGrid.appModel.setFilterText(searchField.text)) return
-        appGrid.currentIndex = appGrid.count > 0 ? 0 : -1
-        appGrid.positionViewAtBeginning()
-        appGrid.updateContinue()
-        appsRoot._playtimeEpoch++
-    }
-
-    /*
-     * The on-screen keyboard is the app's own (VirtualKeyboard.qml, 8.0.0), searchKeyboard
-     * below, as on every other field a pad types into. It is modal: while it is up the focus
-     * and every pad button are its own — A types, X deletes, Y adds a space, LB/RB move the
-     * text cursor, LT shift, RT symbols, Start is Done (the results), B closes it back to the
-     * field. The pad's A in the field opens it (offer(), in the field's keys); so does the ⌨
-     * button, for the mouse.
-     */
-    function openKeyboard() {
-        searchField.forceActiveFocus()
-        searchKeyboard.open()
-    }
-    function closeKeyboard() { searchKeyboard.close() }
-
-    /// Back into the search from the results. The field, with the pad too: A there opens the
-    /// keyboard, so walking up through the search bar never covers the results with it.
-    function focusSearch() {
-        closeKeyboard()
-        searchField.forceActiveFocus()
-    }
-
-    /// From the search to the results — Down or Enter in the field, Start or Done on the
-    /// keyboard. With nothing to show, the field keeps the focus.
-    function showResults() {
-        // Every Results action, including the clickable prompt, uses the latest text.
-        searchDebounce.stop()
-        _applyQuery()
-        closeKeyboard()
-        if (appGrid.count === 0) {
-            searchField.forceActiveFocus()
+        var index = appGrid.currentIndex
+        var appId = _cur._appId, name = _cur._appName, art = _cur._boxArt, control = _cur._control
+        var runningId = m.getRunningAppId()
+        // A host control runs beside the game: it never asks to quit first.
+        if (runningId !== 0 && runningId !== appId && control === "") {
+            if (quitExistingApp) {
+                quitAppDialog.model = m
+                quitAppDialog.appName = m.getRunningAppName()
+                quitAppDialog.boxArt = m.getRunningAppBoxArt()
+                quitAppDialog.segueToStream = true
+                quitAppDialog.nextAppName = name
+                quitAppDialog.nextBoxArt = art
+                quitAppDialog.nextAppId = appId
+                quitAppDialog.open()
+            }
             return
         }
-        if (appGrid.currentIndex < 0) appGrid.currentIndex = 0
+        if (runningId === 0 && control === "") {
+            launchNew(m, name, art, appId)
+            return
+        }
+        launchSegue(name, art, m.createSessionForApp(index), runningId === appId, appId)
+    }
+
+    function stopFocusedApp() {
+        if (!focusedAppIsRunning || !appGrid.appModel) return
+        var m = appGrid.appModel
+        quitAppDialog.model = m
+        quitAppDialog.appName = m.getRunningAppName()
+        quitAppDialog.boxArt = m.getRunningAppBoxArt()
+        quitAppDialog.segueToStream = false
+        quitAppDialog.open()
+    }
+
+    // View / G: the game's page (9.0.0, plan phase 6) — a page of AppShell, no longer a popup.
+    function openCustomizeForFocused() {
+        if (!_cur || !appGrid.appModel || appGrid.currentIndex < 0 || !appShell) return
+        appShell.openGamePage(appGrid.appModel, _cur._appId, _cur._appName, focusedBoxArt, hostProfileName, focusedStore)
+    }
+    // Back from it: a Reset stats can change the order (Last launched) — put right now, by id.
+    function gamePageClosed() {
+        var id = focusedAppId
+        gamesModel.refreshPlaytime()
+        appsModel.refreshPlaytime()
+        if (id >= 0) _selectIn(appGrid, id)
         focusLibrary()
     }
 
-    // X in the field: delete, as on the keyboard.
-    function searchBackspace() {
-        var p = searchField.cursorPosition
-        if (p > 0) searchField.remove(p - 1, p)
-    }
-
-    /// B, Escape and the B prompt, through AppShell._goBack(): the keyboard closes first (back
-    /// to the field, as its own B does), then the text being typed is cleared, then the search
-    /// closes, back to the tab it was opened from. False when there is nothing to undo here and
-    /// B should leave the page.
-    function backOut() {
-        if (searchKeyboardOpen) {
-            closeKeyboard()
-            return true
-        }
-        // Escape in the field does this itself; this is the clickable B prompt's way there.
-        if (searchTyping && searchField.text.length > 0) {
-            searchField.clear()
-            return true
-        }
-        if (searching) {
-            exitSearch(_tabBeforeSearch, true, false)
-            return true
-        }
-        return false
-    }
-
-    // Typing waits for a pause rather than filtering on every key: each change of words is a
-    // model reset, and a fast typist would otherwise rebuild the library once per letter.
-    Timer {
-        id: searchDebounce
-        interval: 150
-        onTriggered: appsRoot._applyQuery()
-    }
-
-    // ── GAMES / APPS by hand (6.1.0) ─────────────────────────────────────────
-    /*
-     * The right stick click (M on the keyboard) moves the selected entry to the other of
-     * GAMES and APPS; the model stores it per host (AppModel.moveToOtherTab). Not on ALL,
-     * where both halves are shown together and "the other tab" means nothing, and never for
-     * a host control — those are not applications and stay on APPS.
-     */
-    // GAMES and APPS only: search shows ALL's rows, where "the other tab" means nothing either.
-    readonly property bool focusedMovable:
-        (libraryTab === "games" || libraryTab === "apps") && appGrid && appGrid.currentItem
-        ? appGrid.currentItem._movable === true : false
-    // Read by the status bar, beside the right-stick prompt.
-    readonly property string focusedMoveLabel:
-        !focusedMovable ? "" : focusedIsApp ? qsTr("Move to GAMES") : qsTr("Move to APPS")
-
-    /*
-     * The page follows the entry to the tab it was moved to, and the cursor stays on it.
-     *
-     * ⚠️ _tabChosenByUser is set BEFORE the move. The move changes the counts, and
-     * onCountsChanged runs inside moveToOtherTab(): on a page whose tab was never chosen by
-     * hand it would pick the default tab — ALL — before this function got to say where to go.
-     */
-    function moveFocused() {
-        if (!focusedMovable) return
-        var appId = appGrid.currentItem._appId
-        _tabChosenByUser = true
-        var toApps = appGrid.appModel.moveToOtherTab(appGrid.currentIndex)
-        setLibraryTab(toApps ? "apps" : "games", true)
-
-        var i = appGrid.appModel.indexOfAppId(appId)
-        if (i >= 0) {
-            appGrid.currentIndex = i
-            appGrid.positionViewAtIndex(i, ListView.Contain)
-        }
-        appGrid.updateContinue()
-        appsRoot._playtimeEpoch++
-    }
-
-    // ⚠️ The opening tab, never the bare default: this runs from the list's onCompleted, after
-    // createModel() has already opened on the saved tab, and until 6.3.0 it put ALL back on top
-    // of it. On the first host (index 0) nothing re-created the model afterwards, so ALL stuck.
-    function _pickOpeningTab() {
-        if (!appGrid || !appGrid.appModel) return
-        setLibraryTab(_openingTabFor(appGrid.appModel), false)
-    }
-
-    /// Selects the entry with this id on whichever tab has it, the current one first. False
-    /// when no tab does.
-    function _selectAppIdAnyTab(appId) {
-        // Among the results if it is there. If not, the search gives way to the tabs: it is
-        // not one of them, and a host's confirmation must still find its entry.
-        if (searching) {
-            var r = appGrid.appModel.indexOfAppId(appId)
-            if (r >= 0) {
-                appGrid.currentIndex = r
-                return true
-            }
-            exitSearch(_tabBeforeSearch, false, false)
-        }
-        var order = [libraryTab].concat(_tabs.filter(function(t) { return t !== libraryTab }))
-        for (var k = 0; k < order.length; ++k) {
-            setLibraryTab(order[k], false)
-            var i = appGrid.appModel.indexOfAppId(appId)
-            if (i >= 0) {
-                appGrid.currentIndex = i
-                return true
-            }
-        }
-        setLibraryTab(order[0], false)
-        return false
-    }
-
-    // The list can change under an open page — a poll brings the app list, a Remote Monitor is
-    // kept after its stream. A choice the user made stands, except for the two cases where the
-    // tab they are on would be empty or would hide the controls that are now the whole list.
-    Connections {
-        target: (appGrid && appGrid.appModel) ? appGrid.appModel : null
-        function onCountsChanged() {
-            var m = appGrid.appModel
-            // A search stays put. It is the user's own doing, and the fallbacks below would end
-            // it; a Remote Monitor kept mid-search just leaves it with fewer results.
-            if (appsRoot.searching) return
-            if (!appsRoot._tabChosenByUser) {
-                appsRoot._pickOpeningTab()
-            } else if (m.remoteMonitorActive && appsRoot.libraryTab !== "apps") {
-                appsRoot.setLibraryTab("apps", false)
-            } else if (appsRoot.libraryTab !== "apps"
-                       && appsRoot._countFor(m, appsRoot.libraryTab) === 0 && m.appsCount > 0) {
-                appsRoot.setLibraryTab("apps", false)
-            }
-        }
+    function toggleLibraryLayout() {
+        if (carrying) return
+        var id = focusedAppId
+        Theme.libraryGrid = !gridLayout
+        Qt.callLater(function() {
+            if (id >= 0) appsRoot._selectIn(appsRoot.appGrid, id)
+            appsRoot.focusLibrary()
+        })
     }
 
     // ── Host notices (5.9.0) ─────────────────────────────────────────────────
-    /*
-     * A launch the host answered with 410. Either a host action that finished (Terminate,
-     * Disconnect Monitor, Disconnect Input) — shown as what it is, not as an error — or a
-     * request to confirm by launching the same entry again within 60 seconds, which this page
-     * turns into a question and answers itself on Yes.
-     */
     function showHostNotice(text, confirm, appId, name) {
         hostNoticeDialog.text = text
         hostNoticeDialog.confirm = confirm
@@ -700,149 +662,11 @@ FocusScope {
         hostNoticeDialog.open()
     }
 
-    // No `focusedActionLabel` exported any more: the status bar no longer prints A on this
-    // page, because the verb is written on the button that carries the A glyph. The bar
-    // keeps only Y and B, which have no button to sit on — the same division as Home.
-
-    // Y → Settings; X (Menu) → stop the running app; Select → per-game settings.
-    //
-    // All three live on the root rather than on the list, because they are the page's
-    // shortcuts and not the list's: they have to work wherever the focus happens to be, and
-    // an unhandled key travels up the focus chain to get here. Select is mapped to Key_F13
-    // (Key_Select would be treated as an activation key and launch the app).
-    Keys.onHangupPressed: { if (appShell) appShell.openSettings() }
-    Keys.onMenuPressed: function(event) {
-        if (focusedAppIsRunning) {
-            stopFocusedApp()
-        }
-        event.accepted = true
-    }
-    // ⚠️ Page-level, not global Shortcuts: the focused item sees the key first, so typing in
-    // a dialog on top of this page cannot trigger any of them.
-    Keys.onPressed: function(event) {
-        if (event.key === Qt.Key_F13) {
-            openCustomizeForFocused()
-            event.accepted = true
-        }
-        // Keyboard equivalents of the prompts drawn on this page's buttons.
-        else if (event.key === Qt.Key_G) {
-            openCustomizeForFocused()
-            event.accepted = true
-        } else if (event.key === Qt.Key_S) {
-            if (appShell) appShell.openSettings()
-            event.accepted = true
-        } else if (event.key === Qt.Key_X && focusedAppIsRunning) {
-            stopFocusedApp()
-            event.accepted = true
-        } else if (event.key === Qt.Key_F20 || event.key === Qt.Key_V) {
-            if (!event.isAutoRepeat) toggleLibraryLayout()
-            event.accepted = true
-        }
-        /*
-         * ⚠️ The shoulders and the triggers are handled here and not in AppShell even though
-         * the shell owns them on Home (LB/RB the profile, LT/RT the host). Its handler returns
-         * early on any page but Home, and a key travels up the focus chain, so this page sees
-         * them first. Since 6.1.0 the pairs mean something else here than on Home — LB/RB the
-         * tabs, LT/RT the profile — by decision: each is drawn beside what it moves.
-         */
-        // ALL / GAMES / APPS: LB/RB on the pad (Key_F16/F17), PgUp/PgDn on the keyboard —
-        // 6.1.0, it was LT/RT. The shoulders are drawn at the two ends of the tabs.
-        else if (event.key === Qt.Key_F16 || event.key === Qt.Key_PageUp) {
-            switchLibraryTab(-1)
-            event.accepted = true
-        } else if (event.key === Qt.Key_F17 || event.key === Qt.Key_PageDown) {
-            switchLibraryTab(1)
-            event.accepted = true
-        }
-        // Pin / Unpin (6.0.0): Start on the pad (Key_F18), P on the keyboard.
-        else if (event.key === Qt.Key_F18 || event.key === Qt.Key_P) {
-            togglePinFocused()
-            event.accepted = true
-        }
-        // Move to GAMES / APPS (6.1.0): right stick click (Key_F19), M on the keyboard.
-        else if (event.key === Qt.Key_F19 || event.key === Qt.Key_M) {
-            moveFocused()
-            event.accepted = true
-        }
-        // The profile: LT/RT on the pad (Key_F14/F15) since 6.1.0 — the shoulders went to the
-        // tabs — and still Q/E on the keyboard.
-        else if (event.key === Qt.Key_F14 || event.key === Qt.Key_Q) {
-            cycleProfile(-1)
-            event.accepted = true
-        } else if (event.key === Qt.Key_F15 || event.key === Qt.Key_E) {
-            cycleProfile(1)
-            event.accepted = true
-        }
-        // Search (8.4.0): '/', as in browsers and launchers, and the platform's Find (Ctrl+F).
-        // Any modifiers on '/': on several layouts it needs Shift. Typing either into the
-        // search field never gets here — the field takes printable keys first.
-        else if (event.key === Qt.Key_Slash || event.matches(StandardKey.Find)) {
-            enterSearch(false)
-            event.accepted = true
-        }
-    }
-
-    function resumeFocusedApp() {
-        if (appGrid && appGrid.currentItem && appGrid.currentItem.launchOrResumeSelectedApp) {
-            appGrid.currentItem.launchOrResumeSelectedApp(true)
-        }
-    }
-    /*
-     * Pins or unpins the selected game and keeps the selection on it.
-     *
-     * ⚠️ By app id, after the call. Pinning moves the game — up under PINNED, or back down into
-     * ALL GAMES — and the model reorders with a reset, so the index the list held now points at
-     * whatever slid into that place. Same fault, same cure, as _resumeCursorTo.
-     */
-    function togglePinFocused() {
-        if (!appGrid || !appGrid.appModel || !appGrid.currentItem) return
-        if (appGrid.currentItem._isApp === true) return
-
-        var appId = appGrid.currentItem._appId
-        appGrid.appModel.togglePinned(appGrid.currentIndex)
-
-        var i = appGrid.appModel.indexOfAppId(appId)
-        if (i >= 0) {
-            appGrid.currentIndex = i
-            appGrid.positionViewAtIndex(i, ListView.Contain)
-        }
-        appGrid.updateContinue()
-    }
-
-    function stopFocusedApp() {
-        if (appGrid && appGrid.currentItem && appGrid.currentItem.doQuitGame) {
-            appGrid.currentItem.doQuitGame()
-        }
-    }
-    function openCustomize(idx, name) {
-        if (idx === undefined || idx < 0) return
-        appSettingsDialog.appModel = appGrid.appModel
-        appSettingsDialog.appIndex = idx
-        appSettingsDialog.appName = name ? name : ""
-        // The header's cover (6.0.0). The focused app's, because that is the only one this is
-        // ever called for — see the single caller below. If a second caller ever opens the
-        // panel for another index, it has to pass that app's box art instead.
-        appSettingsDialog.cover = appsRoot.focusedBoxArt
-        // So the per-game "inherit" option shows the active profile's name.
-        appSettingsDialog.activeProfileName = appsRoot.hostProfileName
-        appSettingsDialog.open()
-    }
-    function openCustomizeForFocused() {
-        if (appGrid && appGrid.currentItem) {
-            openCustomize(appGrid.currentIndex, appGrid.currentItem._appName)
-        }
-    }
-
-    // The store's mark, for the spotlight's meta line. Lives on the root rather than on the
-    // list because the spotlight is what draws it now: it used to belong to the badge on the
-    // cover tiles, which went away when the library became a list of titles, and the function
-    // sat here unused ever since. Empty string for a store we have no artwork for — and for
-    // Desktop and Steam Big Picture, which have no store at all.
-    // (The store → SVG map lived here and is now in GameFacts, which is the only thing that
-    //  draws one. Two screens show the badge; one table answers for both.)
-
+    // ═════════════════════════════════════════════════════════════════════════
+    // Profile, link, store badges
+    // ═════════════════════════════════════════════════════════════════════════
     function _formatNicSpeed(raw) {
-        if (raw === "" || raw === null) return qsTr("N/A")
+        if (raw === "" || raw === null) return ""
         var mbps = parseInt(raw)
         if (isNaN(mbps)) return raw
         if (mbps >= 1000) {
@@ -851,74 +675,43 @@ FocusScope {
         }
         return mbps + " Mbps"
     }
-
-    // Loader sets host properties AFTER Component.onCompleted → init here.
     onHostComputerModelChanged: _initFromHost()
     onComputerIndexChanged:    _initFromHost()
 
-    // Host link matching (4.6.0) — same three facts the host stage uses. This is the last
-    // screen before Launch, so it's where the upcoming change is most worth stating.
     property int  _localMbps: 0
     property int  _hostMbps: 0
     property bool _hostAllowsLink: false
-
-    // The host declines SETSPEED while it counts a session as running, and it keeps counting
-    // one for its whole inactivity grace after a client disconnects — so this covers the half
-    // minute after the previous session as well as a live one. Announcing a change through it
-    // is announcing one that will not happen. False by default, so a host that never answers
-    // behaves as it did before.
-    //
-    // ⚠️ A snapshot taken on entering the page, like _hostAllowsLink beside it — this screen
-    // asks NETINFO once, where the host list polls it every two seconds. So a visit that
-    // begins inside the grace window keeps the chip hidden even once the window has passed.
-    // Left as is: the flow this exists for is finish a session, come back, launch again, which
-    // happens well inside the window, and the worst the staleness costs is a missing chip
-    // rather than a promise that goes unkept.
+    // How this device reaches the host (NETINFO "via", StreamTweak 10.5.0), for the link badge.
+    property string _hostVia: ""
+    // The link badge of the header, for the launch curtain (10/12/2026): the same words and icon.
+    function _hostLinkBadge() {
+        if (hostNicSpeed.length === 0) return null
+        return { text: _hostVia === "wifi" ? qsTr("Wi-Fi") : hostNicSpeed,
+                 glyph: _hostVia === "wifi" ? ""
+                      : _hostVia === "tailscale" || _hostVia === "other" ? "" : "" }
+    }
+    // The host declines SETSPEED while a session counts as running (and its grace after one).
     property bool _hostSessionActive: false
-
-    // ⚠️ The EFFECTIVE setting: a per-host profile can turn link matching off, and reading the
-    // global toggle straight made the header announce a change that would then not happen.
     readonly property bool _effMatchLink:
         (hostOverride && hostOverride.matchlink !== undefined)
-            ? hostOverride.matchlink === true
-            : StreamingPreferences.matchHostLinkSpeed
-
+            ? hostOverride.matchlink === true : StreamingPreferences.matchHostLinkSpeed
     readonly property bool _willSwitchLink:
-        _effMatchLink
-        && _hostAllowsLink
-        && !_hostSessionActive
-        && _localMbps > 0
-        && _hostMbps > _localMbps
+        _effMatchLink && _hostAllowsLink && !_hostSessionActive && _localMbps > 0 && _hostMbps > _localMbps
+    function _fmtMbps(m) { return m >= 1000 ? (m / 1000) + " Gbps" : m + " Mbps" }
 
-    function _fmtMbps(m) {
-        return m >= 1000 ? (m / 1000) + " Gbps" : m + " Mbps"
-    }
-
-    /*
-     * Re-read everything the active profile decides.
-     *
-     * ⚠️ `hostOverride` is assigned, not bound — it comes from a Q_INVOKABLE, so nothing
-     * invalidates it on its own. Every one of the badges on the configuration line hangs off
-     * it through `_eff*`, so reassigning it here is what makes them follow the profile the
-     * moment it changes; leaving it stale would show the previous profile's settings under
-     * the new profile's name, which is worse than not offering the shortcut at all.
-     */
+    // hostOverride is assigned from an invokable: re-read on every profile change.
     function _refreshProfile() {
         if (!hostComputerModel || computerIndex < 0) return
         hostProfileSlot = hostComputerModel.hostActiveProfile(computerIndex)
-        hostProfileName = hostProfileSlot >= 0
-                          ? hostComputerModel.hostActiveProfileName(computerIndex) : ""
+        hostProfileName = hostProfileSlot >= 0 ? hostComputerModel.hostActiveProfileName(computerIndex) : ""
         hostOverride    = hostComputerModel.hostActiveOverride(computerIndex)
     }
-
-    // LT/RT and Q/E. The cycle includes Global at -1, so one profile is still two positions
-    // to move between — hence `< 1` and not `< 2`.
     function cycleProfile(dir) {
         if (!hostComputerModel || computerIndex < 0 || hostProfileCount < 1) return
         hostComputerModel.cycleHostProfile(computerIndex, dir)
         _refreshProfile()
     }
-
+    property string _hostPicture: ""
     function _initFromHost() {
         if (!hostComputerModel || computerIndex < 0) return
         hostComputerModel.requestStreamTweakStatus(computerIndex)
@@ -927,12 +720,13 @@ FocusScope {
         hostComputerModel.requestHostNetInfo(computerIndex)
         hostProfileCount = hostComputerModel.hostProfileCount(computerIndex)
         _refreshProfile()
-        if (appGrid) {
-            appGrid.storeMap = hostComputerModel.getCachedAppStores(computerIndex)
-            hostComputerModel.requestAppStores(computerIndex)
-        }
+        storeMap = hostComputerModel.getCachedAppStores(computerIndex)
+        hostComputerModel.requestAppStores(computerIndex)
+        _hostPicture = hostComputerModel.hostStageImage(computerIndex)
     }
-
+    // The host's picture is per theme (§89.21).
+    readonly property bool _light: Theme.light
+    on_LightChanged: _initFromHost()
     Connections {
         target: hostComputerModel
         function onStreamTweakStatusReceived(idx, status) {
@@ -945,691 +739,378 @@ FocusScope {
         function onHostNetInfoReceived(idx, info) {
             if (idx === appsRoot.computerIndex) {
                 appsRoot._hostAllowsLink = info.allowsLinkControl === true
-                // Guarded, unlike the line above: an empty reply is the host mid-change and
-                // says nothing about whether a session is running, so it must not read as no.
+                if (info.via !== undefined) appsRoot._hostVia = info.via
                 if (info.sessionActive !== undefined)
                     appsRoot._hostSessionActive = info.sessionActive === true
             }
         }
         function onAppStoresReceived(idx, stores) {
-            if (idx === appsRoot.computerIndex && appGrid) {
-                appGrid.storeMap = stores
-            }
+            if (idx === appsRoot.computerIndex) appsRoot.storeMap = stores
         }
     }
 
-    // The spotlight follows the selection with a short rise and fade (7.0.0) instead of
-    // swapping in place.
-    onFocusedBoxArtChanged: {
-        if (Theme.reduceAnimations) return
-        heroShift.y = appsRoot._px(10)
-        heroStack.opacity = 0.35
-        heroIn.restart()
-    }
-    ParallelAnimation {
-        id: heroIn
-        NumberAnimation { target: heroShift; property: "y"; to: 0; duration: 180; easing.type: Easing.OutCubic }
-        NumberAnimation { target: heroStack; property: "opacity"; to: 1; duration: 150; easing.type: Easing.OutCubic }
+    // ── Wallpapers and logos (phase 4) ───────────────────────────────────────
+    // Only what is on screen: the focused game and its two neighbours (plan §4.3).
+    onFocusedAppNameChanged: Qt.callLater(_askArt)
+    function _askArt() {
+        if (!hostComputerModel || !appGrid) return
+        var i = appGrid.currentIndex
+        for (var d = -1; d <= 1; ++d) {
+            var it = appGrid.itemAtIndex ? appGrid.itemAtIndex(i + d) : null
+            if (it && !it._isApp && it._control === "" && it._appName !== "")
+                hostComputerModel.requestGameArt(hostUuid, it._appName)
+        }
     }
 
-    /*
-     * The page's background is the user's choice (13/10/2026): by default none of its own — it
-     * stands on the app's floor and its waves, as Home does (7.0.0, 09/10/2026), drawn by
-     * AppShell — or, with Settings → Interface → Host page background = Game cover, the focused
-     * game's cover blurred behind everything, as in 6.5.1 (CoverAmbient, lifted in Light).
-     * AppShell reads coverDrawing to stop the waves under it and give the status bar its foot.
-     */
-    CoverAmbient {
-        id: ambient
-        z: -2
-        visible: Theme.hostPageCovers
-        source: Theme.hostPageCovers ? appsRoot.focusedBoxArt : ""
-        overscan: appsRoot._px(60)
-        lifted: Theme.light
-        // More of the picture in Light, where the lift already keeps it pale (see lifted).
-        artOpacity: Theme.light ? 0.8 : 0.5
+    // ═════════════════════════════════════════════════════════════════════════
+    // Keys
+    // ═════════════════════════════════════════════════════════════════════════
+    // Page-level, not global Shortcuts: a dialog on top has the focus and sees its keys first.
+    // Select is Key_F13, Start Key_F18, the sticks' clicks Key_F19 (RS) and Key_F20 (LS), the
+    // shoulders Key_F16/F17, the triggers Key_F14/F15 (sdlgamepadkeynavigation.cpp).
+    Keys.onHangupPressed: { if (appShell) appShell.openSettings() }
+    Keys.onMenuPressed: function(event) {
+        if (focusedAppIsRunning) stopFocusedApp()
+        event.accepted = true
     }
-    // ⚠️ Read by AppShell (waves off, status bar foot). False when the option is off, and when
-    // the cover cannot draw — no artwork, or Reduce animations — so the waves come back then.
-    readonly property bool  coverDrawing: Theme.hostPageCovers && ambient.drawing
-    readonly property color coverFoot: ambient.footColor
+    Keys.onPressed: function(event) {
+        var k = event.key
+        if (k === Qt.Key_F13 || k === Qt.Key_G) {
+            if (!carrying) openCustomizeForFocused()
+        } else if (k === Qt.Key_Y || k === Qt.Key_S) {
+            if (appShell) appShell.openSettings()
+        } else if (k === Qt.Key_X) {
+            if (focusedAppIsRunning) stopFocusedApp()
+        } else if (k === Qt.Key_F20 || k === Qt.Key_V) {
+            if (!event.isAutoRepeat) toggleLibraryLayout()
+        } else if (k === Qt.Key_F16 || k === Qt.Key_PageUp) {
+            switchRing(-1)
+        } else if (k === Qt.Key_F17 || k === Qt.Key_PageDown) {
+            switchRing(1)
+        } else if (k === Qt.Key_F18 || k === Qt.Key_P) {
+            cycleSort()
+        } else if (k === Qt.Key_F19 || k === Qt.Key_M) {
+            if (!event.isAutoRepeat) moveFocused()
+        } else if (k === Qt.Key_F14 || k === Qt.Key_Q) {
+            if (!carrying) cycleProfile(-1)
+        } else if (k === Qt.Key_F15 || k === Qt.Key_E) {
+            if (!carrying) cycleProfile(1)
+        } else if (k === Qt.Key_Slash || event.matches(StandardKey.Find)) {
+            enterSearch(false)
+        } else {
+            return
+        }
+        event.accepted = true
+    }
 
     // ═════════════════════════════════════════════════════════════════════════
-    // Header
+    // The status bar's prompts (AppShell._hintsApps) — kinds come back as barAction()
     // ═════════════════════════════════════════════════════════════════════════
-    // No "back" button here on purpose: the status bar's B prompt is already clickable and
-    // is how every other screen is left, so a second control would be a duplicate that only
-    // exists on this page.
-    Item {
-        id: appsHeader
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: appsRoot._px(24)
-        anchors.leftMargin: appsRoot._px(44)
-        anchors.rightMargin: appsRoot._px(44)
-        height: appsRoot._px(40)
+    readonly property var barHints: {
+        if (searchKeyboardOpen) return []
+        if (searchTyping) {
+            var typing = InputHints.padActive
+                ? [ { btn: "A",     key: "Enter", act: qsTr("Keyboard"), kind: "apps:oskOpen" },
+                    { btn: "START", key: "",      act: qsTr("Results"),  kind: "apps:oskDone" },
+                    { btn: "Y",     key: "",      act: qsTr("Settings"), kind: "settings" } ]
+                : [ { btn: "A",     key: "Enter", act: qsTr("Results"),  kind: "apps:oskDone" } ]
+            return typing.concat([ { btn: "B", key: "Esc",
+                                     act: searchHasText ? qsTr("Clear") : qsTr("Close search"), kind: "back" } ])
+        }
+        if (carrying) {
+            // Carrying happens only in Custom (03/12/2026), so ◀ ▶ always moves.
+            var c = []
+            c.push({ btn: "", key: "", act: "◀ ▶  " + qsTr("Move"), kind: "none" })
+            c.push({ btn: "", key: "", act: "▲ ▼  " + (section === "games" ? qsTr("To APPS") : qsTr("To GAMES")), kind: "none" })
+            c.push({ btn: "A", key: "Enter", act: qsTr("Put down"), kind: "apps:drop" })
+            c.push({ btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "back" })
+            return c
+        }
+        var h = []
+        // Play, Per-game settings and Stop live here, in both layouts (S22, 03/12/2026: the Shelf's
+        // buttons under the title are gone).
+        if (focusedAppName.length > 0) {
+            h.push({ btn: "A", key: "Enter", act: focusedVerb, kind: "apps:launch" })
+            h.push({ btn: "SELECT", key: "G", act: qsTr("Per-game settings"), kind: "apps:customize" })
+            if (focusedAppIsRunning) h.push({ btn: "X", key: "X", act: qsTr("Stop"), kind: "apps:stop" })
+        }
+        h.push({ btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" })
+        h.push({ btn: "B", key: "Esc", act: searching ? qsTr("Close search") : qsTr("Back"), kind: "back" })
+        if (!searching && appGrid && appGrid.appModel)
+            h.push({ btn: "START", key: "P", act: qsTr("Order: %1").arg(_sortName(appGrid.appModel)), kind: "apps:sort" })
+        if (_canMove)
+            h.push({ btn: "RS", key: "M",
+                     act: gridLayout ? (focusedIsApp ? qsTr("Move to GAMES") : qsTr("Move to APPS")) : qsTr("Move"),
+                     kind: "apps:move" })
+        h.push({ btn: "LS", key: "V", act: gridLayout ? qsTr("Shelf") : qsTr("Grid"), kind: "apps:layout" })
+        return h
+    }
+    function barAction(kind) {
+        switch (kind) {
+        case "launch":    launchFocused(true); break
+        case "customize": openCustomizeForFocused(); break
+        case "stop":      stopFocusedApp(); break
+        case "sort":      cycleSort(); break
+        case "move":      moveFocused(); break
+        case "drop":      drop(); break
+        case "layout":    toggleLibraryLayout(); break
+        case "oskOpen":   openKeyboard(); break
+        case "oskDone":   showResults(); break
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Background
+    // ═════════════════════════════════════════════════════════════════════════
+    // ⚠️ Drawn by AppShell (appsBackdrop), not here: the page stops under the title strip and
+    // above the status bar, and the wallpaper must run under both, as Home's picture does. The
+    // page says what to show; AppShell's GameBackdrop is also the glass's backdrop.
+    readonly property string backdropGame: _focusedIsGame ? focusedAppName : ""
+    readonly property string backdropCover: _focusedIsGame ? focusedBoxArt : ""
+    readonly property string backdropHostPicture: _hostPicture
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Header: the host, its profile and link; the ring in a pill
+    // ═════════════════════════════════════════════════════════════════════════
+    // Where the header ended when the host's block hung from the ring's top (until 10/12/2026): what
+    // is under the header is still placed from here, so centring the block moves nothing below it.
+    readonly property real _headerBottom: _m(36) + hostBlock.height
+    Column {
+        id: hostBlock
+        x: appsRoot._m(64)
+        // Centred on the ring's line, which is the clock's (Marcello, 10/12/2026: «allineato e
+        // centrato» with them, as Home's wordmark is): hung from the ring's top, the two lines of
+        // name and chips stood about 10 px below the ring and the clock.
+        y: Math.round(ringPill.y + (ringPill.height - height) / 2)
+        spacing: appsRoot._m(6)
 
         Row {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: appsRoot._px(16)
-
-            Image {
+            spacing: appsRoot._m(14)
+            Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                source: "qrc:/streamlight.ico"
-                width: appsRoot._px(40); height: width
-                sourceSize.width:  40 * Screen.devicePixelRatio
-                sourceSize.height: 40 * Screen.devicePixelRatio
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
+                width: appsRoot._m(12); height: width; radius: width / 2
+                color: Theme.online
             }
-
-            Label {
+            StageText {
                 anchors.verticalCenter: parent.verticalCenter
-                // Plain text: a name from the host, never markup (8.5.0, security review).
                 textFormat: Text.PlainText
                 text: appsRoot.hostName
-                color: Theme.text
-                font.family: Theme.family
-                font.pixelSize: appsRoot._px(Theme.fontH1)
-                font.bold: true
-                font.letterSpacing: -appsRoot._u * 0.45
-                elide: Label.ElideRight
+                font.pixelSize: Theme.pxH1
+                font.weight: Font.DemiBold
             }
-
-            /*
-             * The chips, beside the host name rather than in the far corner.
-             *
-             * They were on the right only because nothing else was, and once the clock arrived
-             * the two ended up sharing one corner without sharing a baseline — chips one line
-             * tall, clock two — which read as a dense block instead of two separate readings.
-             * They describe *this host*, and the host's name is here, so this is where they are
-             * read. It is also how the Home card already arranges them.
-             */
+            // The profile between its triggers, as on Home (8.8.4: beside the host's name).
             Row {
+                visible: appsRoot._hasProfiles
                 anchors.verticalCenter: parent.verticalCenter
-                leftPadding: appsRoot._px(6)
-                spacing: appsRoot._px(8)
-
+                spacing: appsRoot._m(8)
+                ProfileShoulder {
+                onDark: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: appsRoot._m(26)
+                    buttonKey: "LT"; keyLabel: "Q"
+                    onTriggered: appsRoot.cycleProfile(-1)
+                }
+                Chip {
+                    _k: appsRoot._k
+                    selected: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: appsRoot.hostProfileSlot >= 0 && appsRoot.hostProfileName.length > 0
+                           ? appsRoot.hostProfileName : qsTr("Global")
+                }
+                ProfileShoulder {
+                onDark: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: appsRoot._m(26)
+                    buttonKey: "RT"; keyLabel: "E"
+                    onTriggered: appsRoot.cycleProfile(1)
+                }
+            }
+            Chip {
+                _k: appsRoot._k
+                visible: appsRoot.isTailscaleClone
+                anchors.verticalCenter: parent.verticalCenter
+                label: qsTr("Tailscale")
+            }
+            // The link: the same words as Home's dock, in the same order of precedence.
+            Chip {
+                readonly property bool _restoring: appsRoot.appShell && appsRoot.appShell._linkRestoreActive
+                readonly property bool _matching: appsRoot.appShell && appsRoot.appShell._hostLinkChanging
+                _k: appsRoot._k
+                visible: _restoring || _matching || appsRoot._willSwitchLink
+                anchors.verticalCenter: parent.verticalCenter
+                amber: !(_restoring && appsRoot.appShell._linkRestoreDone)
+                label: _restoring ? (appsRoot.appShell._linkRestoreDone ? qsTr("Link back") : qsTr("Restoring"))
+                     : _matching ? qsTr("Matching")
+                     : qsTr("On launch → %1").arg(appsRoot._fmtMbps(appsRoot._localMbps))
+            }
+        }
+        // What the next launch will look like, and the host's link. (No address since 01/12/2026,
+        // Marcello: the dock on Home shows none either, and «Hide host IP addresses» went with it.)
+        // S21 (Marcello, 03/12/2026): the same badges as Home's dock, grouped by subject with their icons
+        // (DockBadge) — they were one line of text broken by dots.
+        Row {
+            spacing: Math.round(6 * Theme.k)
             Repeater {
                 model: {
-                    var c = [{ text: qsTr("Online"), dot: Theme.online }]
-                    /*
-                     * The profile, with its shoulders on either side — the same arrangement
-                     * as the host card on Home, and for the same reason: LT/RT (LB/RB on Home,
-                     * where the shoulders are free) attached to
-                     * the thing they move need no caption, because the badge between them
-                     * says what they change.
-                     *
-                     * ⚠️ Which is why it reads "Global" rather than disappearing when no
-                     * profile is active. With the shoulders on it, an empty slot would leave
-                     * them pointing at nothing; Global is a real position in the cycle. A
-                     * host with no profiles at all shows neither, since naming the only
-                     * possible state tells the user nothing.
-                     */
-                    if (appsRoot._hasProfiles)
-                        c.push({ text: appsRoot.hostProfileSlot >= 0 && appsRoot.hostProfileName.length > 0
-                                       ? appsRoot.hostProfileName : qsTr("Global"),
-                                 dot: Theme.ink, kind: "profile" })
-                    if (appsRoot.isTailscaleClone)
-                        c.push({ text: qsTr("Tailscale"), dot: Theme.text2 })
-                    // ⚠️ Same words as the host card on Home, in the same order of precedence.
-                    // These are the same three states seen from a different screen, and they
-                    // used to have a vocabulary each — "Link changing" here against "Matching"
-                    // there, "Link restored" against "Link back to 2.5 Gbps" — so moving between
-                    // the two screens during one renegotiation read as two different events.
-                    //
-                    // A restore takes precedence over the bare "the adapter is moving", because
-                    // during a restore both are true and only one of them says why.
-                    if (appsRoot.appShell && appsRoot.appShell._linkRestoreActive)
-                        c.push({ text: appsRoot.appShell._linkRestoreDone
-                                       ? qsTr("Link back") : qsTr("Restoring"),
-                                 dot: appsRoot.appShell._linkRestoreDone ? Theme.online : Theme.warning,
-                                 fg:  appsRoot.appShell._linkRestoreDone ? Theme.online : Theme.warning })
-                    else if (appsRoot.appShell && appsRoot.appShell._hostLinkChanging)
-                        c.push({ text: qsTr("Matching"), dot: Theme.warning, fg: Theme.warning })
-                    else if (appsRoot._willSwitchLink)
-                        c.push({ text: qsTr("On launch → %1").arg(appsRoot._fmtMbps(appsRoot._localMbps)),
-                                 dot: Theme.warning, fg: Theme.warning })
-                    return c
+                    var video = [appsRoot._resLabel(), appsRoot._effFps + " FPS"]
+                    if (appsRoot._effHdr) video.push("HDR")
+                    return [
+                        { glyph: "\uE714", text: video.join(" · ") },                                   // Video
+                        { glyph: "\uEC4A", text: (appsRoot._effBitrate / 1000).toFixed(0) + " Mbps" },  // SpeedHigh
+                        { glyph: "\uE81E", text: appsRoot._codecLabel(appsRoot._effCodec) },             // MapLayers
+                        { glyph: "\uE767", text: appsRoot._audioLabel(appsRoot._effAudio) }              // Volume
+                    ]
                 }
-
-                // The shoulders are drawn inside the delegate rather than as a separate block
-                // beside the row: it keeps the profile in its place in the order — after
-                // Online, before Tailscale — with one delegate and no second copy of the chip.
-                // A Row skips invisible children, so on every other chip the two collapse and
-                // the spacing closes by itself.
-                delegate: Row {
-                    spacing: appsRoot._px(8)
-
-                    ProfileShoulder {
-                        visible: modelData.kind === "profile"
-                        anchors.verticalCenter: parent.verticalCenter
-                        buttonKey: "LT"; keyLabel: "Q"
-                        onTriggered: appsRoot.cycleProfile(-1)
-                    }
-
-                    Rectangle {
-                        height: appsRoot._px(26)
-                        width: chipRow.implicitWidth + appsRoot._px(26)
-                        radius: appsRoot._px(6)
-                        // As the status chips on Home (HostStage's chipBox): no fill, a hairline
-                        // (14/10/2026). It stood on a Plate from 09/10, which made these the
-                        // only status chips in the app with a body.
-                        color: "transparent"
-                        border.color: Theme.line
-                        border.width: 1
-
-                        Row {
-                            id: chipRow
-                            anchors.centerIn: parent
-                            spacing: appsRoot._px(7)
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: appsRoot._px(8); height: width
-                                radius: width / 2
-                                color: modelData.dot
-                            }
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.text.toUpperCase()
-                                color: modelData.fg !== undefined ? modelData.fg : appsRoot._text2
-                                font.family: Theme.family
-                                font.pixelSize: appsRoot._px(Theme.fontSmall)
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: appsRoot._u
-                            }
-                        }
-                    }
-
-                    ProfileShoulder {
-                        visible: modelData.kind === "profile"
-                        anchors.verticalCenter: parent.verticalCenter
-                        buttonKey: "RT"; keyLabel: "E"
-                        onTriggered: appsRoot.cycleProfile(1)
-                    }
-                }
+                DockBadge { text: modelData.text; glyph: modelData.glyph }
             }
-        }
-        }
-
-        // (The clock is the shell's — see StatusCluster in AppShell. Anchored here it took
-        //  this header's `_px` margins, so it sat in a different corner from Home's.)
-    }
-
-    // ── The configuration line ────────────────────────────────────────────────
-    /*
-     * Everything that decides what the next launch looks like, on one line, because the
-     * answer to "why does this look wrong" is always somewhere in it.
-     *
-     * Each value now sits in its own outlined box under a group label — Host, then Stream —
-     * instead of being a run of words separated by spaces. Boxes turn the line into
-     * something the eye scans rather than reads: the eye finds "120 FPS" by shape and
-     * position, where a sentence has to be parsed to the end.
-     *
-     * Nothing on this line is green. HDR used to be the one green value out of six, which
-     * made the other five look switched off — green in this interface means "live and
-     * healthy", and none of these is reporting health. The link speed is not green either:
-     * it is a fact about the wire, and the same reasoning applies to it. The one colour left
-     * on this screen is the amber of a link change that has not happened yet.
-     */
-    Row {
-        id: cfgLine
-        anchors.top: appsHeader.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: appsRoot._px(13)
-        anchors.leftMargin: appsRoot._px(44)
-        anchors.rightMargin: appsRoot._px(44)
-        spacing: appsRoot._px(9)
-
-        readonly property int _rowH: appsRoot._px(33)
-
-        Repeater {
-            // "g" = group label · "b" = value badge · "s" = separator.
-            model: {
-                var m = []
-                var showAddr  = !StreamingPreferences.hideHostIps
-                var showSpeed = appsRoot.hostNicSpeed.length > 0
-                                && appsRoot.hostNicSpeed !== qsTr("N/A")
-
-                if (showAddr || showSpeed) {
-                    m.push({ t: "g", text: qsTr("Host") })
-                    if (showAddr)
-                        m.push({ t: "b", text: (appsRoot.hostAddress && appsRoot.hostAddress.length > 0)
-                                               ? appsRoot.hostAddress : qsTr("N/A") })
-                    if (showSpeed)
-                        m.push({ t: "b", text: appsRoot.hostNicSpeed })
-                    m.push({ t: "s", text: "" })
-                }
-
-                m.push({ t: "g", text: qsTr("Stream") })
-                m.push({ t: "b", text: appsRoot._resLabel() })
-                m.push({ t: "b", text: appsRoot._effFps + " FPS" })
-                m.push({ t: "b", text: (appsRoot._effBitrate / 1000).toFixed(0) + " Mbps" })
-                if (appsRoot._effHdr)
-                    m.push({ t: "b", text: "HDR" })
-                m.push({ t: "b", text: appsRoot._codecLabel(appsRoot._effCodec) })
-                m.push({ t: "b", text: appsRoot._audioLabel(appsRoot._effAudio) })
-                return m
+            // A dot between this device's badges and the host's, as on Home (Marcello, 04/12/2026).
+            Text {
+                visible: appsRoot.hostNicSpeed.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: "·"
+                color: Theme.stageText2
+                font.family: Theme.family
+                font.pixelSize: Theme.pxBody
+                font.bold: true
             }
-
-            delegate: Rectangle {
-                id: cfgChip
-                readonly property bool _isSep: modelData.t === "s"
-                readonly property bool _isGrp: modelData.t === "g"
-
-                height: cfgLine._rowH
-                width: _isSep ? appsRoot._px(13)
-                              : cfgText.implicitWidth + appsRoot._px(_isGrp ? 4 : 26)
-                radius: (_isGrp || _isSep) ? 0 : appsRoot._px(7)
-                color: "transparent"
-                // On a Plate like the badges on Home (09/10/2026; the same wash since 14/10);
-                // captions and rules stay flat.
-                Plate { visible: !cfgChip._isGrp && !cfgChip._isSep; anchors.fill: parent; radius: parent.radius }
-
-                // A hairline, centred in its own slot, rather than the delegate itself being
-                // one pixel wide — that way the gap on either side comes from the rule and
-                // not from the Row's spacing doing double duty.
-                Rectangle {
-                    anchors.centerIn: parent
-                    visible: cfgChip._isSep
-                    width: 1
-                    height: appsRoot._px(26)
-                    color: Theme.line
-                }
-
-                Label {
-                    id: cfgText
-                    anchors.centerIn: parent
-                    visible: !cfgChip._isSep
-                    text: cfgChip._isGrp ? String(modelData.text).toUpperCase() : String(modelData.text)
-                    color: cfgChip._isGrp ? appsRoot._text3 : Theme.text
-                    font.family: Theme.family
-                    font.pixelSize: appsRoot._px(Theme.fontSmall)
-                    font.weight: cfgChip._isGrp ? Font.Normal : Font.DemiBold
-                    font.letterSpacing: cfgChip._isGrp ? appsRoot._u * 1.2 : 0
-                }
+            // The host's network card, its icon saying how this device reaches it — as on Home.
+            DockBadge {
+                visible: appsRoot.hostNicSpeed.length > 0
+                text: appsRoot._hostVia === "wifi" ? qsTr("Wi-Fi") : appsRoot.hostNicSpeed
+                glyph: appsRoot._hostVia === "wifi" ? "\uE701"
+                     : appsRoot._hostVia === "tailscale" || appsRoot._hostVia === "other" ? "\uE968" : "\uE839"
             }
         }
     }
 
-    /*
-     * A "hero cover regeneration" workaround used to live here — a forced source reload 150 ms
-     * after the window came back from a stream, because the spotlight cover returned oversized
-     * and stretched. It was removed in 5.1.2, put back inside HeroCover.qml in 5.2.0, and is
-     * now gone for good: the cause was found and fixed at the source (the drop shadow's
-     * automatic padding resizing the effect item), so there is nothing left to repair.
-     *
-     * Nothing about the deformation belongs in this file. Read the block at the top of
-     * HeroCover.qml before touching cover geometry anywhere.
-     */
-
-    // ═════════════════════════════════════════════════════════════════════════
-    // The spotlight
-    // ═════════════════════════════════════════════════════════════════════════
+    // The ring: [LB] search · GAMES · APPS [RB]; on the Grid with the counts, and the order on Start.
+    // Where the ring rests (its centre), for the glide to and from Home.
+    readonly property real ringRestCx: (ringPill._leftEdge + ringPill._rightEdge) / 2
     Item {
-        id: hero
-        anchors.top: cfgLine.bottom
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.topMargin: appsRoot._px(16)
-        anchors.rightMargin: appsRoot._sideMargin
-        anchors.bottomMargin: appsRoot._px(58)
-        width: appsRoot.width - appsRoot._sideMargin * 2
-               - appsRoot._colGap - appsRoot._libraryWidth
-        visible: !appsRoot.gridLayout && appGrid.count > 0
-
-        // Cover, name, meta, figures and actions as one centred stack. The column is what
-        // the library leaves, so everything in it is laid out from the centre outwards.
-        Column {
-            id: heroStack
-            // The spotlight changes game with a small rise and fade (7.0.0) — see heroIn.
-            transform: Translate { id: heroShift }
-            anchors.centerIn: parent
-            width: parent.width
-            spacing: 0
-
-            /*
-             * ── The game ─────────────────────────────────────────────────────────
-             *
-             * ⚠️ GameFacts, the same component the host card on Home uses. The cover, the
-             * title's never-cut behaviour, the meta line and the two figures were all written
-             * out here by hand and again over there, in two different arrangements, for one
-             * idea. Do not put them back: a change made here and not there is how the two
-             * screens came to disagree in the first place.
-             *
-             * No badge above the cover: the library beside it already says this is the
-             * selected game, and a
-             * label repeating that would be the third thing on the screen saying it.
-             */
-            GameFacts {
-                id: heroFacts
-                anchors.horizontalCenter: parent.horizontalCenter
-                u: appsRoot._u
-                width: parent.width
-
-                // What the column has, minus the action row underneath. The 340 ceiling is the
-                // one this spotlight always had — see the note that came with it: the covers
-                // top out at 600x900, and on a 4K panel at 200% a design height of 340 already
-                // asks for exactly 900 physical pixels.
-                availableHeight: hero.height - appsRoot._px(70)
-                maxCoverHeight: appsRoot._px(340)
-
-                title: appsRoot.focusedAppName
-                cover: appsRoot.focusedBoxArt
-                store: appsRoot.focusedStore
-                metaExtra: {
-                    var parts = []
-                    if (appsRoot.focusedAppIsRunning) parts.push(qsTr("running now"))
-                    if (appsRoot.focusedOverridden)   parts.push(qsTr("custom settings"))
-                    return parts.join("  ·  ")
-                }
-                metaColor: appsRoot.focusedAppIsRunning ? Theme.online : appsRoot._text2
-                tone2: appsRoot._text2
-                tone3: appsRoot._text3
-                played: appsRoot.focusedPlaytime
-                sessions: appsRoot.focusedSessions
-            }
-
-            Item { width: 1; height: appsRoot._px(18) }
-
-            Column {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width
-                spacing: 0
-
-                Item { width: 1; height: appsRoot._px(14) }
-
-                // ── Action row ───────────────────────────────────────────────
-                /*
-                 * Drawn, clickable, and deliberately outside the focus chain.
-                 *
-                 * Every one of these already has a face button — A plays, Select opens the
-                 * per-game settings, X stops — so the pad has nothing to walk to and the
-                 * glyph on each button says so. They stay on screen because the mouse has no
-                 * face buttons, and because a legend that names its key is worth more than a
-                 * round icon left to be guessed at.
-                 *
-                 * None of them is filled with the accent: in this interface an accent fill
-                 * means "the focus is here", and painting it on a button the pad can never
-                 * reach would be the interface lying about itself.
-                 */
-                Row {
-                    id: heroActions
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: appsRoot._px(10)
-
-                    readonly property var actions: {
-                        var a = [{ kind: "launch", label: appsRoot.focusedVerb,
-                                   btn: "A", key: "Enter", danger: false }]
-                        a.push({ kind: "customize", label: qsTr("Per-game settings"),
-                                 btn: "SELECT", key: "G", danger: false })
-                        // "Stop", not "Quit game": the entry holding the session is sometimes
-                        // the Desktop, and "quit" is the wrong word for it. It appears
-                        // whenever the thing in the spotlight is the one currently streaming.
-                        if (appsRoot.focusedAppIsRunning)
-                            a.push({ kind: "quit", label: qsTr("Stop"),
-                                     btn: "X", key: "X", danger: true })
-                        return a
-                    }
-
-                    function run(kind) {
-                        switch (kind) {
-                        case "launch":    appsRoot.resumeFocusedApp();        break
-                        case "customize": appsRoot.openCustomizeForFocused(); break
-                        case "quit":      appsRoot.stopFocusedApp();          break
-                        }
-                    }
-
-                    Repeater {
-                        model: heroActions.actions
-
-                        delegate: Rectangle {
-                            id: heroBtn
-
-                            readonly property bool _hovered: heroBtnMouse.containsMouse
-
-                            height: appsRoot._px(34)
-                            width: heroBtnRow.implicitWidth + appsRoot._px(26)
-                            radius: appsRoot._px(9)
-
-                            // On a Plate like the card's buttons on Home (09/10/2026; the same
-                            // wash since 14/10); the pointer brightens the wash (05/11/2026 —
-                            // it was an ink outline, the one hover in the app drawn that way).
-                            color: "transparent"
-                            Plate {
-                                anchors.fill: parent; radius: parent.radius
-                                button: true
-                                hovered: heroBtn._hovered
-                            }
-
-                            Row {
-                                id: heroBtnRow
-                                anchors.centerIn: parent
-                                spacing: appsRoot._px(9)
-
-                                // The last prompts that still drew a fixed controller glyph.
-                                // ActionHint handles vendor, size and the keyboard alternative,
-                                // so these follow the device in hand like everything else.
-                                ActionHint {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    buttonKey: modelData.btn
-                                    keyLabel:  modelData.key
-                                    size: appsRoot._px(19)
-                                }
-
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.label
-                                    color: modelData.danger ? Theme.danger : Theme.text
-                                    font.family: Theme.family
-                                    font.pixelSize: appsRoot._px(Theme.fontBody)
-                                    // The launch verb carries a shade more weight — it is the
-                                    // primary action — without an accent fill, which would
-                                    // read as focus on a button the pad cannot reach.
-                                    font.weight: modelData.kind === "launch" ? Font.DemiBold : Font.Normal
-                                }
-                            }
-
-                            MouseArea {
-                                id: heroBtnMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: heroActions.run(modelData.kind)
-                            }
-                        }
-                    }
-                }
-            }
+        id: ringPill
+        y: appsRoot._m(36)
+        // Centred in the room between the host's block and the clock (03/12/2026, Marcello).
+        readonly property real _leftEdge: hostBlock.x + hostBlock.width
+        readonly property real _rightEdge: appsRoot.appShell ? appsRoot.appShell.statusClusterLeft : parent.width
+        x: Math.round((appsRoot.appShell ? appsRoot.appShell.stripCx(1, appsRoot.ringRestCx)
+                                         : appsRoot.ringRestCx) - width / 2)
+        width: ringRow.implicitWidth + appsRoot._m(48)   // as Home's pill: the glyphs clear the rounded ends (25/11/2026)
+        height: appsRoot._m(64)
+        GlassPanel {
+            anchors.fill: parent
+            // A rounded rectangle, not a pill (26/11/2026, Marcello): the shape of every other control;
+            // its stops' radius plus the 9 around them. No shadow, as the strips of Home and Settings.
+            radius: appsRoot._m(17)
+            onPicture: true
+            shadow: false
         }
-    }
-
-    // ═════════════════════════════════════════════════════════════════════════
-    // The library — the only zone
-    // ═════════════════════════════════════════════════════════════════════════
-    /*
-     * A vertical list of titles, not a wall of covers — by default.
-     *
-     * The cover already has a place — the spotlight above, at a size worth looking at — so
-     * repeating it forty times small was showing the same thing twice and reading neither
-     * well. A list gives every game its name in full, which a 200px cover cannot, and one
-     * axis to move along instead of two: on a pad that is the difference between arriving at
-     * a game and hunting for it. The grid (coverGrid, 8.1.0) is there for who prefers it;
-     * the tabs and their filtering serve both views.
-     */
-    // The tabs over the library (5.9.0; ALL since 6.1.0). Clickable for the mouse. LB/RB sit at
-    // the two ends (6.1.0 — they were LT/RT, named in the status bar), the way the dialogs'
-    // SectionTabBar draws them: the prompt beside the thing it moves needs no caption.
-    Row {
-        id: libraryTabs
-        anchors.top: cfgLine.bottom
-        anchors.left: parent.left
-        anchors.topMargin: appsRoot._px(16)
-        anchors.leftMargin: appsRoot._sideMargin
-        spacing: appsRoot._px(14)
-
-        ProfileShoulder {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -appsRoot._px(5)   // centred on the labels, not the underline
-            size: appsRoot._px(26)
-            buttonKey: "LB"; keyLabel: "PgUp"
-            onTriggered: {
-                appsRoot.switchLibraryTab(-1)
-                if (!appsRoot.searching) appsRoot.focusLibrary()
-            }
-        }
-
         Row {
-        spacing: appsRoot._px(26)
-
-        Repeater {
-            // Search (8.4.0) is the first stop, drawn as a magnifier rather than a word.
-            model: [
-                { tab: "search", label: "" },
-                { tab: "all",   label: qsTr("ALL") },
-                { tab: "games", label: qsTr("GAMES") },
-                { tab: "apps",  label: qsTr("APPS") }
-            ]
-
-            delegate: Item {
-                id: tabItem
-                readonly property bool _on: appsRoot.libraryTab === modelData.tab
-                readonly property bool _isSearch: modelData.tab === "search"
-                implicitWidth: tabRow.implicitWidth
-                implicitHeight: tabRow.implicitHeight + appsRoot._px(10)
-                Accessible.role: Accessible.PageTab
-                Accessible.name: _isSearch ? qsTr("Search") : modelData.label
-
-                Row {
-                    id: tabRow
-                    spacing: appsRoot._px(8)
-
-                    // The label's height, so the underline sits where the others' does.
-                    Item {
-                        visible: tabItem._isSearch
-                        width: appsRoot._px(18)
-                        height: tabLabel.implicitHeight
-                        Image {
-                            anchors.centerIn: parent
-                            width: appsRoot._px(18)
-                            height: width
-                            source: Theme.light ? "qrc:/res/search_dark.svg" : "qrc:/res/search.svg"
-                            sourceSize.width: width * Screen.devicePixelRatio
-                            sourceSize.height: height * Screen.devicePixelRatio
-                            smooth: true
-                            opacity: tabItem._on ? 1.0 : 0.55
-                        }
-                    }
-
-                    Label {
-                        id: tabLabel
-                        visible: !tabItem._isSearch
-                        text: modelData.label
-                        color: tabItem._on ? Theme.text : appsRoot._text3
-                        font.family: Theme.family
-                        font.pixelSize: appsRoot._px(Theme.fontBody)
-                        font.weight: tabItem._on ? Font.DemiBold : Font.Normal
-                        font.letterSpacing: appsRoot._u * 1.6
-                    }
-                    // No count beside the label (6.1.0): ALL leaves out the host controls, so
-                    // the three numbers never added up, and they said little anyway. The
-                    // counts still exist in the model — they choose the tab the page opens on.
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: appsRoot._px(2)
-                    radius: height / 2
-                    // The accent at 55%, like the underline of Settings' tabs (05/11/2026).
-                    color: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.55)
-                    visible: tabItem._on
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        // A click is the mouse: the field, not the on-screen keyboard.
-                        if (tabItem._isSearch) {
-                            appsRoot.enterSearch(false)
-                            return
-                        }
-                        appsRoot.setLibraryTab(modelData.tab, true)
-                        appsRoot.focusLibrary()
-                    }
-                }
+            id: ringRow
+            anchors.centerIn: parent
+            spacing: appsRoot._m(6)
+            ProfileShoulder {
+                onDark: true
+                anchors.verticalCenter: parent.verticalCenter
+                size: appsRoot._m(26)
+                buttonKey: "LB"; keyLabel: "PgUp"
+                onTriggered: appsRoot.switchRing(-1)
             }
-        }
-        }
-
-        ProfileShoulder {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -appsRoot._px(5)
-            size: appsRoot._px(26)
-            buttonKey: "RB"; keyLabel: "PgDn"
-            onTriggered: {
-                appsRoot.switchLibraryTab(1)
-                if (!appsRoot.searching) appsRoot.focusLibrary()
+            // A little more room between the triggers and the stops (26/11/2026, Marcello).
+            Item { width: appsRoot._m(10); height: 1 }
+            RingStop {
+                _k: appsRoot._k
+                anchors.verticalCenter: parent.verticalCenter
+                on: appsRoot.searching
+                icon: "qrc:/res/search.svg"
+                onClicked: appsRoot.enterSearch(false)
+            }
+            RingStop {
+                _k: appsRoot._k
+                anchors.verticalCenter: parent.verticalCenter
+                on: !appsRoot.searching && appsRoot.section === "games"
+                label: appsRoot.gridLayout ? qsTr("GAMES") + "  " + appsRoot.gamesModel.gamesCount : qsTr("GAMES")
+                onClicked: { if (appsRoot.searching) appsRoot.exitSearch(false); appsRoot.setSection("games", true) }
+            }
+            RingStop {
+                _k: appsRoot._k
+                anchors.verticalCenter: parent.verticalCenter
+                on: !appsRoot.searching && appsRoot.section === "apps"
+                label: appsRoot.gridLayout ? qsTr("APPS") + "  " + appsRoot.appsModel.appsCount : qsTr("APPS")
+                onClicked: { if (appsRoot.searching) appsRoot.exitSearch(false); appsRoot.setSection("apps", true) }
+            }
+            Item { width: appsRoot._m(10); height: 1 }
+            ProfileShoulder {
+                onDark: true
+                anchors.verticalCenter: parent.verticalCenter
+                size: appsRoot._m(26)
+                buttonKey: "RB"; keyLabel: "PgDn"
+                onTriggered: appsRoot.switchRing(1)
+            }
+            Rectangle {
+                visible: appsRoot.gridLayout && !appsRoot.searching
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1; height: appsRoot._m(26)
+                color: Qt.rgba(1, 1, 1, 0.19)
+            }
+            ActionHint {
+                visible: appsRoot.gridLayout && !appsRoot.searching
+                anchors.verticalCenter: parent.verticalCenter
+                buttonKey: "START"; keyLabel: "P"; size: appsRoot._m(26); onDark: true
+            }
+            StageText {
+                visible: appsRoot.gridLayout && !appsRoot.searching
+                anchors.verticalCenter: parent.verticalCenter
+                shadow: false
+                rightPadding: appsRoot._m(8)
+                text: appsRoot._sortName(appsRoot._modelOf(appsRoot.section))
+                font.pixelSize: Theme.pxBody
+                font.weight: Font.Medium
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: appsRoot.cycleSort() }
             }
         }
     }
 
-    // ── Search bar (8.4.0) ───────────────────────────────────────────────────
-    // Under the tabs while searching: the library column's width in List, the grid's in Grid.
+    // ── Search field (8.4.0), under the pill while searching ─────────────────
     Item {
         id: searchBar
         visible: appsRoot.searching
-        anchors.top: libraryTabs.bottom
-        anchors.left: parent.left
-        anchors.topMargin: appsRoot._px(12)
-        anchors.leftMargin: appsRoot._sideMargin
-        width: appsRoot.gridLayout ? appsRoot.width - appsRoot._sideMargin * 2 : appsRoot._libraryWidth
-        height: visible ? appsRoot._px(46) : 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: ringPill.bottom
+        anchors.topMargin: appsRoot._m(16)
+        width: appsRoot._m(680)
+        height: appsRoot._m(56)
 
+        GlassPanel {
+            anchors.fill: parent
+            radius: appsRoot._m(14)   // a rounded rectangle, as the ring above it (26/11/2026)
+            onPicture: true
+            shadow: false
+            hot: searchField.activeFocus
+        }
         TextField {
             id: searchField
             anchors.fill: parent
-            leftPadding: appsRoot._px(44)
-            rightPadding: searchTools.width + appsRoot._px(12)
+            leftPadding: appsRoot._m(54)
+            rightPadding: searchTools.width + appsRoot._m(16)
             maximumLength: 40
-            // No placeholderText: the Material style floats it onto the top border once the
-            // field has focus, and this background leaves no gap there. Drawn below instead.
-            color: Theme.text
+            color: Theme.stageText
             selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
-            selectedTextColor: Theme.text
+            selectedTextColor: Theme.stageText
             font.family: Theme.family
-            font.pixelSize: appsRoot._px(Theme.fontBody)
+            font.pixelSize: Theme.pxBody
             selectByMouse: true
             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-            background: Rectangle {
-                color: Theme.ground
-                radius: appsRoot._px(8)
-                border.color: searchField.activeFocus ? Theme.ink : Theme.line
-                border.width: searchField.activeFocus ? 2 : 1
-            }
+            background: Item {}
             Accessible.name: qsTr("Search")
-
             onTextChanged: if (appsRoot.searching) searchDebounce.restart()
-
-            // The keyboard is modal, so none of these arrive while it is up: they are the field's.
             Keys.onPressed: function(event) {
                 switch (event.key) {
-                // X deletes, as on the keyboard. Y is left to main.qml: Settings.
                 case Qt.Key_Menu:
                     appsRoot.searchBackspace()
                     event.accepted = true
                     break
                 case Qt.Key_Return:
                 case Qt.Key_Enter:
-                    // The pad's A opens the on-screen keyboard (offer() takes only a key the pad
-                    // sent); Enter on a keyboard goes to the results.
                     if (searchKeyboard.offer(event)) break
                     // fall through
                 case Qt.Key_Down:
@@ -1637,19 +1118,14 @@ FocusScope {
                     event.accepted = true
                     break
                 case Qt.Key_Escape:
-                    // Accepted either way, or AppShell would take it and go Home. The text
-                    // first, then the search.
                     if (searchField.text.length > 0) searchField.clear()
-                    else appsRoot.exitSearch(appsRoot._tabBeforeSearch, true, false)
+                    else appsRoot.exitSearch(true)
                     event.accepted = true
                     break
-                // Start is Done, as on the on-screen keyboard.
                 case Qt.Key_F18:
                     appsRoot.showResults()
                     event.accepted = true
                     break
-                // Select (per-game settings) and the right stick (move) act on the selected
-                // entry, which is not where the user is looking while they type.
                 case Qt.Key_F13:
                 case Qt.Key_F19:
                     event.accepted = true
@@ -1657,52 +1133,45 @@ FocusScope {
                 }
             }
         }
-
-        Label {
+        StageText {
             anchors.left: parent.left
             anchors.leftMargin: searchField.leftPadding
             anchors.verticalCenter: parent.verticalCenter
             visible: searchField.text.length === 0 && searchField.preeditText.length === 0
+            secondary: true
+            shadow: false
             text: qsTr("Search this library")
-            color: appsRoot._text3
-            font: searchField.font
+            font.pixelSize: Theme.pxBody
         }
-
         Image {
             anchors.left: parent.left
-            anchors.leftMargin: appsRoot._px(14)
+            anchors.leftMargin: appsRoot._m(20)
             anchors.verticalCenter: parent.verticalCenter
-            width: appsRoot._px(18)
-            height: width
-            source: Theme.light ? "qrc:/res/search_dark.svg" : "qrc:/res/search.svg"
+            width: appsRoot._m(22); height: width
+            source: "qrc:/res/search.svg"
             sourceSize.width: width * Screen.devicePixelRatio
             sourceSize.height: height * Screen.devicePixelRatio
-            smooth: true
-            opacity: 0.6
+            opacity: 0.7
         }
-
-        // How many matched, then × to clear and ⌨ for the on-screen keyboard — both for the
-        // mouse; the pad has X on the keyboard and Up from the results.
         Row {
             id: searchTools
             anchors.right: parent.right
-            anchors.rightMargin: appsRoot._px(8)
+            anchors.rightMargin: appsRoot._m(14)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: appsRoot._px(4)
-
-            Label {
+            spacing: appsRoot._m(4)
+            StageText {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: searchField.text.trim().length > 0
-                // Plural by hand: no translation is ever loaded, so qsTr's %n would print
-                // "result(s)" as written.
-                readonly property int _n: appGrid ? appGrid.count : 0
+                // S23 (Marcello, 03/12/2026): the count once — over the row on the Shelf («RESULTS · 1»);
+                // here only on the Grid, which has no row caption.
+                visible: searchField.text.trim().length > 0 && appsRoot.gridLayout
+                shadow: false
+                secondary: true
+                readonly property int _n: wall.count
+                // Plural by hand: no translation is ever loaded.
                 text: _n === 1 ? qsTr("1 result") : qsTr("%1 results").arg(_n)
-                color: appsRoot._text3
-                font.family: Theme.family
-                font.pixelSize: appsRoot._px(Theme.fontSmall)
-                rightPadding: appsRoot._px(6)
+                font.pixelSize: Theme.pxSmall
+                rightPadding: appsRoot._m(6)
             }
-
             Repeater {
                 model: [
                     { glyph: "×", tip: qsTr("Clear"), shown: searchField.text.length > 0 },
@@ -1710,21 +1179,18 @@ FocusScope {
                 ]
                 delegate: Rectangle {
                     visible: modelData.shown
-                    width: appsRoot._px(30)
-                    height: width
-                    radius: appsRoot._px(6)
-                    color: toolMouse.containsMouse
-                           ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent"
+                    width: appsRoot._m(34); height: width
+                    radius: width / 2
+                    color: toolMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.tip
-
-                    Label {
+                    Text {
                         anchors.centerIn: parent
                         text: modelData.glyph
-                        color: appsRoot._text2
+                        color: Theme.stageText
                         // ⌨ is not in DM Sans; JetBrains Mono has both glyphs (measured).
                         font.family: Theme.monoFamily
-                        font.pixelSize: appsRoot._px(Theme.fontBody)
+                        font.pixelSize: Theme.pxBody
                     }
                     MouseArea {
                         id: toolMouse
@@ -1735,903 +1201,978 @@ FocusScope {
                             if (index === 0) {
                                 searchField.clear()
                                 searchField.forceActiveFocus()
-                            }
-                            else appsRoot.openKeyboard()
+                            } else appsRoot.openKeyboard()
                         }
                     }
                 }
             }
         }
     }
-
-    // The library search's on-screen keyboard: the app's own, at the bottom of the window over
-    // the library, which stays where it is. Done (Start) applies what was typed and goes to the
-    // results; B closes it back to the field, the query kept.
     VirtualKeyboard {
         id: searchKeyboard
         target: searchField
         mode: "text"
+        // Its prompts in the status bar, as every other keyboard since S9 (03/12/2026, Marcello: the
+        // search's still drew its own row under the keys).
+        appShell: appsRoot.appShell
         onAccepted: {
             close()
             appsRoot.showResults()
         }
     }
 
-    // The right stick scrolls this view (7.0.0) — see PadScroll.
-    PadScroll { flick: appGrid }
-    ListView {
-        id: appList
-        visible: !appsRoot.gridLayout
-        enabled: visible
-        // Straight under the tabs: the column's caption is the list's own first section
-        // header, which scrolls away with the rows it names. Under the search bar while
-        // searching.
-        anchors.top: appsRoot.searching ? searchBar.bottom : libraryTabs.bottom
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        anchors.topMargin: appsRoot._px(8)
-        anchors.leftMargin: appsRoot._sideMargin
-        anchors.bottomMargin: appsRoot._px(58)
-        width: appsRoot._libraryWidth
+    // ═════════════════════════════════════════════════════════════════════════
+    // SHELF — the focused game, then GAMES and APPS (or RESULTS)
+    // ═════════════════════════════════════════════════════════════════════════
+    Column {
+        id: gameInfo
+        visible: !appsRoot.gridLayout && appsRoot.focusedAppName.length > 0
+        x: appsRoot._m(100)
+        // The room between the header (with air: 28/11/2026, at 120 a tall logo touched the host's
+        // summary line) and the GAMES caption; the rows below are sized from what is left (_shelfRowH).
+        readonly property real _top: appsRoot._headerBottom + appsRoot._m(36) + (appsRoot.searching ? appsRoot._m(40) : 0)
+        readonly property real _bottom: appsRoot._gamesCapY - appsRoot._m(28)
+        // Centred in that room (Marcello, 08/12/2026: it stood high, under the header), still on the
+        // left. ⚠️ The logo's height is measured from _top, never from y: y depends on the height.
+        y: _top + Math.max(0, (_bottom - _top - height) / 2)
+        width: appsRoot._m(900)
+        spacing: appsRoot._m(16)
+        // Everything under the logo, for the logo's room above.
+        readonly property real _restH: infoMeta.height + appsRoot._m(14) + (infoChips.visible ? infoChips.height + spacing : 0)
+                                       + spacing
 
-        // The list runs the full height of the page now, which is where the extra titles
-        // come from: the spotlight moved out of its way instead of sitting on top of it.
-        clip: true
-        boundsBehavior: Flickable.OvershootBounds
-        // Keeps the focused row off the edges while walking with the pad, so the next title
-        // is always already visible rather than appearing as you reach it.
-        // ⚠️ Only while driving with the pad or the keyboard. With the mouse the row under the
-        // pointer becomes current (see onHoveredChanged in the delegate), and a range that
-        // scrolled to keep it off the edges would slide the next row under a pointer that has
-        // not moved — which would make that one current, and so on down the list.
-        highlightRangeMode: SdlGamepadKeyNavigation.inputMode === "key"
-                            ? ListView.ApplyRange : ListView.NoHighlightRange
-        preferredHighlightBegin: appsRoot._px(60)
-        preferredHighlightEnd: height - appsRoot._px(60)
-        /*
-         * The focus glides (7.0.0): while the pad or the keyboard drives the list, the lit row
-         * is ONE shape that slides from game to game, instead of one row going dark as the
-         * next lights up. The rows then draw no light of their own (_glide). The mouse keeps
-         * the per-row light: the pointer is already where it is.
-         *
-         * ⚠️ Moved by the ListView itself (highlightFollowsCurrentItem), not by a Behavior of
-         * its own (09/10/2026). It had one — a 260 ms spring on y — while the view scrolled
-         * to keep the row in range over 160 ms: two clocks for one movement, so walking the
-         * list looked unsure, and the spring also fired whenever the rows were rebuilt under
-         * it — a pin moving the game to PINNED, a tab switch — swinging across the list for
-         * no step at all. Now the view moves the shape and the scroll together, and only for
-         * a step the user took (_stepping); anything else puts it in place at once.
-         */
-        property bool _stepping: false
-        Timer { id: stepWindow; interval: 350; onTriggered: appGrid._stepping = false }
-        function _noteStep() { appGrid._stepping = true; stepWindow.restart() }
-        highlightFollowsCurrentItem: true
-        highlightMoveVelocity: -1
-        highlightMoveDuration: Theme.reduceAnimations || !appGrid._stepping ? 0 : 110
-        highlightResizeDuration: 0
-
-        readonly property bool _glide: appGrid.activeFocus && SdlGamepadKeyNavigation.inputMode === "key"
-                                       && !Theme.reduceAnimations
-        // The rows arrive one after another when the list fills (7.0.0): each rises 8 px and
-        // fades in, 18 ms after the one before; past the eighth they come together, so a long
-        // library never makes anyone wait for it. Not while searching: every change of words
-        // refills the list, and the rows would rise again on each one.
-        populate: Transition {
-            id: rowsIn
-            enabled: !Theme.reduceAnimations && !appsRoot.searching
-            SequentialAnimation {
-                PropertyAction { property: "opacity"; value: 0 }
-                PauseAnimation { duration: Math.min(rowsIn.ViewTransition.index, 8) * 18 }
-                ParallelAnimation {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
-                    NumberAnimation { property: "y"; from: rowsIn.ViewTransition.destination.y + appsRoot._px(8)
-                                      to: rowsIn.ViewTransition.destination.y; duration: 170
-                                      easing.type: Easing.OutCubic }
+        // The logo, or the name where there is none (Desktop, the host controls, a game the
+        // stores do not know).
+        Item {
+            width: parent.width
+            // 150 units, less when the window is short: the block comes down from the top and the
+            // rows go up from the bottom, and with the type of the theme (26/11/2026) at 1280 x 720
+            // the buttons ran into the GAMES caption. What else the block holds is measured.
+            height: Math.max(appsRoot._m(56), Math.min(appsRoot._m(150),
+                        gameInfo._bottom - gameInfo._top - gameInfo._restH))
+            readonly property string _logo: appsRoot._focusedIsGame && GameArt.revision >= 0
+                                            ? GameArt.logo(appsRoot.focusedAppName) : ""
+            Image {
+                id: infoLogo
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                width: Math.min(parent.width, appsRoot._m(640))
+                height: parent.height
+                visible: parent._logo !== "" && status === Image.Ready
+                source: parent._logo
+                asynchronous: true
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                verticalAlignment: Image.AlignBottom
+                sourceSize.width: Math.round(width * Screen.devicePixelRatio)
+                mipmap: true
+                layer.enabled: visible
+                layer.effect: MultiEffect {
+                    shadowEnabled: true; shadowColor: "#000000"; shadowOpacity: 0.45
+                    shadowBlur: 0.6; shadowVerticalOffset: Math.max(1, appsRoot._m(3))
                 }
             }
-        }
-        // An Item the view moves and sizes to the row; the shape inside keeps the row's
-        // visible height, short of the gap below it.
-        highlight: Item {
-            z: 0
-            Rectangle {
-                // === true: while the page is torn down _glide reads undefined, and a bool will
-                // not take it (a warning in every log that left the host page).
-                visible: appGrid._glide === true && appGrid.currentItem !== null
+            // The name only where there is no logo, or it cannot be read — never while the logo is
+            // loading (Marcello, 08/12/2026: scrolling the covers, the name flashed before each logo).
+            StageText {
+                visible: parent._logo === "" || infoLogo.status === Image.Error
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
                 width: parent.width
-                height: appGrid._rowH - appGrid._gap
-                radius: appsRoot._px(10)
-                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                border.width: 2
-                border.color: Theme.ink
+                // As tall as the box, the type shrinking to fit it (a long name, a short window).
+                // ⚠️ No maximumLineCount: with a line cap the text is already cut when Fit looks
+                // at it, and Fit does nothing (§68).
+                height: parent.height
+                verticalAlignment: Text.AlignBottom
+                textFormat: Text.PlainText
+                text: appsRoot.focusedAppName
+                wrapMode: Text.WordWrap
+                fontSizeMode: Text.Fit
+                minimumPixelSize: Theme.pxTitle
+                font.pixelSize: Theme.pxGameTitle
+                font.weight: Font.DemiBold
+                lineHeight: 0.95
             }
         }
 
-        property AppModel appModel: createModel()
-        property bool activated
-        property bool showGames
-        property var storeMap: ({})
-
-        // ── Continue (5.7.0) ─────────────────────────────────────────────────
-        /*
-         * The last game this client streamed on this host sits at the top of the list, under
-         * a caption of its own, and the rest follows under "All apps". The order is the
-         * model's — appSortOrder() in nvapp.h — so this file only draws the boundary.
-         *
-         * ⚠️ There is no gate to write here. A game removed from the host is not in the app
-         * list at all, so it cannot be row 0 and the section never appears; the model answers
-         * "all" and the caption above says "ALL APPS", exactly as before the feature existed.
-         */
-        /*
-         * The section of row 0: whichever heading comes first — LAST PLAYED, PINNED (6.0.0) or
-         * ALL — sits tight under the tabs, and every later one gets the gap and the rule. It
-         * replaced `hasContinue`, which could only tell whether LAST PLAYED came first.
-         *
-         * ⚠️ Refreshed by hand rather than bound. A binding on sectionAt(0) would look right and
-         * be wrong: it is a plain Q_INVOKABLE with no NOTIFY behind it, so QML has nothing to
-         * re-evaluate on, and after a session or a pin — the moments this changes — the headings
-         * would still be spaced for the order before. Every place that can move it calls
-         * updateContinue().
-         */
-        property string firstSection: ""
-        function updateContinue() {
-            firstSection = appModel && count > 0 ? appModel.sectionAt(0) : ""
+        // The store the host says the game comes from (StreamTweak's APPSTORES), as its logo, then a dot
+        // and the line (03/12/2026, Marcello: the logo before the play time, a dot between, as between
+        // the line's own parts) — white on the page's dark picture (_storeIcon's second argument).
+        Row {
+            width: parent.width
+            spacing: appsRoot._m(10)
+            // A little more air under the name or logo (03/12/2026, Marcello).
+            topPadding: appsRoot._m(14)
+        Image {
+            id: storeLogo
+            anchors.verticalCenter: parent.verticalCenter
+            visible: source.toString().length > 0 && status === Image.Ready
+            source: appsRoot._storeIcon(appsRoot.focusedStore, true)
+            height: Math.round(infoMeta.font.pixelSize * 1.15)
+            width: height
+            sourceSize.width: Math.round(width * 2 * Screen.devicePixelRatio)
+            sourceSize.height: Math.round(height * 2 * Screen.devicePixelRatio)
+            fillMode: Image.PreserveAspectFit
         }
-        onCountChanged: updateContinue()
-
-        section.property: "section"
-        section.criteria: ViewSection.FullString
-        /*
-         * ⚠️ BOTH headings live in here, and that is the fix rather than a tidy-up.
-         *
-         * "LAST PLAYED" was drawn outside the list, anchored above it, so it stayed pinned at
-         * the top of the column while the row it named scrolled away — after a few titles the
-         * screen claimed the game at the top of the view was the last played one, and it was
-         * whatever you had scrolled to.
-         *
-         * A section delegate scrolls with its section (labelPositioning is InlineLabels by
-         * default), so each heading now leaves the screen when its rows do.
-         */
-        section.delegate: Item {
-            width: appList.width
-            readonly property bool _isContinue: section === "continue"
-            readonly property bool _isFirst: section === appList.firstSection
-            // The first heading needs no room above it — the caption line already sits there.
-            height: _isFirst ? appsRoot._px(24) : appsRoot._px(46)
-
-            Label {
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: appsRoot._px(8)
-                text: parent._isContinue ? qsTr("LAST PLAYED")
-                    : section === "pinned" ? qsTr("PINNED")
-                    : appsRoot.searching ? qsTr("RESULTS")
-                    : appsRoot.libraryTab === "apps" ? qsTr("ALL APPS")
-                    : appsRoot.libraryTab === "games" ? qsTr("ALL GAMES") : qsTr("ALL")
-                color: parent._isContinue ? Theme.inkText : appsRoot._text3
-                font.family: Theme.family
-                font.pixelSize: appsRoot._px(Theme.fontSmall)
-                font.letterSpacing: appsRoot._u * 1.6
+        StageText {
+            id: storeDot
+            visible: storeLogo.visible && infoMeta.text.length > 0
+            anchors.verticalCenter: parent.verticalCenter
+            text: "·"
+            font.pixelSize: Theme.pxBody
+        }
+        StageText {
+            id: infoMeta
+            width: Math.min(implicitWidth, parent.width - (storeLogo.visible ? storeLogo.width + storeDot.width + 2 * parent.spacing : 0))
+            anchors.verticalCenter: parent.verticalCenter
+            // Light, as the focused row caption (03/12/2026, Marcello).
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            font.pixelSize: Theme.pxBody
+            text: {
+                var p = []
+                // S21 (03/12/2026): the words of Home's tile — «Last played 20 h ago · 5 h 30 m total».
+                if (appsRoot.focusedAppIsRunning) p.push(qsTr("streaming now"))
+                if (appsRoot.focusedControl !== "") p.push(qsTr("a control of the host"))
+                if (appsRoot.focusedAgo.length > 0) p.push(qsTr("last played %1").arg(appsRoot.focusedAgo))
+                if (appsRoot.focusedPlaytime.length > 0) p.push(qsTr("%1 total").arg(appsRoot.focusedPlaytime))
+                if (p.length === 0 && !appsRoot.focusedIsApp) p.push(qsTr("never launched from this device"))
+                var t = p.join(" · ")
+                return t.length ? t.charAt(0).toUpperCase() + t.slice(1) : t
             }
+        }
+        }
 
-            // The rule runs beside every heading but the first: it marks a boundary between two
-            // groups, and above the first there is nothing to divide from.
-            Rectangle {
-                visible: !parent._isFirst
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: appsRoot._px(3)
-                anchors.leftMargin: appsRoot._px(96)
-                height: 1
-                color: Theme.line
+        Row {
+            id: infoChips
+            spacing: appsRoot._m(8)
+            // The store moved beside the play time (03/12/2026).
+            visible: ownChip.visible
+            Chip {
+                id: ownChip
+                _k: appsRoot._k
+                visible: appsRoot.focusedOverridden
+                accent: true
+                label: qsTr("Own settings")
             }
         }
 
-        focus: !appsRoot.gridLayout
-        activeFocusOnTab: visible
+        // No buttons under the title (S22, Marcello 03/12/2026, variant C of docs/mockups/serie/azioni-gioco):
+        // the D-pad never reached them, they only showed what A and View do — that is the status bar's.
+    }
 
-        readonly property int _rowH: appsRoot._px(84)
-        readonly property int _gap:  appsRoot._px(6)
+    // The store's logo; `onDark` = drawn over light words on a dark picture (white logo), else the
+    // _dark twin for dark words. Defaults to the theme.
+    function _storeIcon(s, onDark) {
+        var d = (onDark === undefined ? !Theme.light : onDark) ? "" : "_dark"
+        var n = s === "Steam" ? "steam" : s === "Epic Games" ? "epic" : s === "GOG" ? "gog"
+              : s === "Ubisoft Connect" ? "ubisoft" : s === "Xbox" ? "xbox"
+              : s === "Battle.net" ? "battlenet" : s === "EA App" ? "ea" : ""
+        return n ? "qrc:/res/store_" + n + d + ".svg" : ""
+    }
 
-        function initializeLibrary() {
-            // The tab first: it decides which rows exist. Then row 0 is the game you last
-            // played whenever there is one — the model sorts it there — so opening the page
-            // already has A pointed at it.
-            appsRoot._pickOpeningTab()
-            appsRoot.appGrid.currentIndex = 0
-            updateContinue()
-            appsRoot.focusLibrary()
-            appModel.computerLost.connect(computerLost)
-            activated = true
+    // The Shelf's covers (26/11/2026, Marcello: «sono piccole»): 170 wide, was 140, in a row of 300
+    // (was 250) — the cover sits 22 below the row's top, so a focused one grows from its foot.
+    // ⚠️ From the room left (28/11/2026, Marcello: «tanto spazio vuoto, con le cover piccole»): the
+    // GAMES row takes what the game block (about 330 units under the header) and the APPS row leave,
+    // between 300 and 460 units; the cover keeps its 170 : 300 to the row.
+    readonly property int _shelfRowH: Math.max(_m(300), Math.min(_m(460),
+        height - _m(64) - _m(124) - _m(22) - _m(30) - _m(40) - (_headerBottom + _m(36) + _m(330) + _m(36))))
+    readonly property int _shelfCoverW: Math.round(_shelfRowH * 170 / 300)
+    // The rows, from the bottom up (the status bar keeps its 64 units).
+    readonly property int _appsRowY: height - _m(64) - _m(124)
+    // 34 above the tiles (S21, 03/12/2026, Marcello): at 22 the focused tile — lifted, grown 5 % and
+    // ringed — came up against «APPS · 4 · A-Z».
+    readonly property int _appsCapY: _appsRowY - _m(34)
+    readonly property int _gamesRowY: _appsCapY - _m(30) - _shelfRowH
+    // A little higher than the mockup's: a picked-up cover rises 18 units and grows from its foot.
+    readonly property int _gamesCapY: _gamesRowY - _m(40)
 
-            if (!showGames && !appsRoot.showHiddenGames) {
-                // The direct-launch entry can sit on any tab, so look on the others too.
-                var directLaunchAppIndex = model.getDirectLaunchAppIndex()
-                if (directLaunchAppIndex < 0) {
-                    var startTab = appsRoot.libraryTab
-                    for (var t = 0; t < appsRoot._tabs.length && directLaunchAppIndex < 0; ++t) {
-                        if (appsRoot._tabs[t] === startTab) continue
-                        appsRoot.setLibraryTab(appsRoot._tabs[t], false)
-                        directLaunchAppIndex = model.getDirectLaunchAppIndex()
-                    }
-                    if (directLaunchAppIndex < 0) appsRoot.setLibraryTab(startTab, false)
-                }
-                if (directLaunchAppIndex >= 0) {
-                    appsRoot.appGrid.currentIndex = directLaunchAppIndex
-                    Qt.callLater(function() {
-                        if (appsRoot.appGrid.currentItem)
-                            appsRoot.appGrid.currentItem.launchOrResumeSelectedApp(false)
-                    })
-                    showGames = true
-                }
-            }
+    // S21 (Marcello, 03/12/2026, variant A of docs/mockups/serie/scaffale): on GAMES only the games, their
+    // row where the APPS row was; going down (D-pad, right stick, wheel, APPS on the ring) slides the
+    // page up and the APPS come in from the foot. The positions above are the APPS layout; on GAMES
+    // the rows stand _drop lower and the APPS are out of sight. The game block keeps its size.
+    readonly property real _scroll: _scrollAnim
+    property real _scrollAnim: section === "apps" && !gridLayout && !searching ? 1 : 0
+    Behavior on _scrollAnim { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic } }
+    readonly property int _foldDrop: _m(124 + 34 + 30)
+    readonly property real _drop: (1 - _scroll) * _foldDrop
+
+    function _shelfToApps() {
+        if (appsRow.count <= 0) return false
+        section = "apps"
+        if (appsRow.currentIndex < 0) appsRow.currentIndex = 0
+        appsRow.forceActiveFocus()
+        return true
+    }
+    function _shelfToGames() {
+        if (gamesRow.count <= 0) return false
+        section = "games"
+        if (gamesRow.currentIndex < 0) gamesRow.currentIndex = 0
+        gamesRow.forceActiveFocus()
+        return true
+    }
+    // The right stick, pushed down or up past a third of its travel: one step between the rows.
+    Connections {
+        target: SdlGamepadKeyNavigation
+        function onScrollVelocityChanged() {
+            if (appsRoot.gridLayout || appsRoot.searching || appsRoot.carrying) return
+            if (!gamesRow.activeFocus && !appsRow.activeFocus) return
+            var v = SdlGamepadKeyNavigation.scrollVelocity
+            if (v > 600 && appsRoot.section === "games") appsRoot._shelfToApps()
+            else if (v < -600 && appsRoot.section === "apps") appsRoot._shelfToGames()
         }
-
-        Component.onDestruction: {
-            appModel.computerLost.disconnect(computerLost)
-            activated = false
-        }
-
-        function computerLost() {
-            // ⚠️ Never while a launch screen is up. Going Home unloads this page, and this
-            // page owns the launch screen's QML context — pulling it out from under a launch
-            // in flight leaves an object that is still on screen but whose every function
-            // throws "invalid context", so nothing can report the failure and nothing pops it.
-            // That is the 12/08 hang: the host went offline six seconds before answering 503.
-            // A host that has gone away is worth leaving, just not this second.
-            if (stackView.depth > 1) {
-                appsRoot.goHomeWhenIdle = true
-                return
-            }
-            if (appsRoot.appShell) appsRoot.appShell.showHome()
-        }
-
-        // Pressing past either end of the list gives a little and springs back (7.0.0): the
-        // list says it has ended without a sound or a notice. The key is not taken — whatever
-        // else listens for it still hears it.
-        transform: Translate { id: edgeShift }
-        SequentialAnimation {
-            id: edgeBounce
-            property real dir: 1
-            NumberAnimation { target: edgeShift; property: "y"; to: edgeBounce.dir * appsRoot._px(12); duration: 90; easing.type: Easing.OutQuad }
-            NumberAnimation { target: edgeShift; property: "y"; to: 0; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
-        }
-        function _bounce(dir) {
-            if (Theme.reduceAnimations || edgeBounce.running) return
-            edgeBounce.dir = dir
-            edgeBounce.start()
-        }
-        Keys.onDownPressed: function(event) { _noteStep(); if (count > 0 && currentIndex === count - 1) _bounce(-1); event.accepted = false }
-        // While searching, Up from the first row goes back to the search instead of bouncing.
-        Keys.onUpPressed: function(event) {
-            if (appsRoot.searching && currentIndex <= 0) {
-                appsRoot.focusSearch()
-                event.accepted = true
-                return
-            }
-            _noteStep()
-            if (count > 0 && currentIndex === 0) _bounce(1)
-            event.accepted = false
-        }
-        Keys.onReturnPressed: function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-        Keys.onEnterPressed:  function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-        Keys.onSpacePressed:  function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-
-        // No Up handler: Up is the ListView's own, and at the first row it does nothing
-        // because there is nowhere above to go. That is the whole point of the single zone —
-        // the boundary test that used to live here existed only to hand the focus to the
-        // buttons, and the buttons are no longer a stop.
-
-        function createModel() {
-            var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', parent, '')
-            // Built for the host, not for its row: reading computerIndex here would make this
-            // binding rebuild the library — list, tab and cursor — every time the host list
-            // moved. indexOfUuid() is an invokable, so the binding does not follow it; the
-            // model keeps the host itself once initialised and never needs the row again.
-            // Row 0 until the host is known, as the page always did (see _openingTabFor).
-            var row = appsRoot.hostUuid !== "" && appsRoot.hostComputerModel
-                      ? appsRoot.hostComputerModel.indexOfUuid(appsRoot.hostUuid) : 0
-            model.initialize(ComputerManager, Math.max(0, row), appsRoot.showHiddenGames)
-            // The tab is decided here, before the list sees a single row, rather than by
-            // resetting a model that has already filled it: that reset left the spotlight with no
-            // focused item for an instant, and everything bound to it — the blurred backdrop
-            // above all — had to recover from a flicker nobody asked for.
-            var tab = appsRoot._openingTabFor(model)
-            model.category = tab
-            appsRoot.libraryTab = tab
-            return model
-        }
-
-        model: appModel
-
-        delegate: libraryDelegate
-
-        /*
-         * On the left edge of the list, not the right.
-         *
-         * A ScrollBar sits at the trailing edge by default, which was fine when the list was
-         * the whole page. With the library in the left column that edge lands in the middle
-         * of the screen, between the two halves, where it reads as a divider rather than as
-         * the scrollbar of anything. On the outside edge it separates nothing and stays
-         * attached to the column it describes.
-         *
-         * ⚠️ mirrored, not a negative x: the handle has to grow from the correct side, and
-         * LayoutMirroring on the bar alone flips it without touching the list's own layout.
-         */
-        ScrollBar.vertical: ThemedScrollBar {
-            parent: appList
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: -appsRoot._px(14)
-            LayoutMirroring.enabled: true
+    }
+    // The mouse wheel does the same over the Shelf.
+    WheelHandler {
+        enabled: !appsRoot.gridLayout && !appsRoot.searching && !appsRoot.carrying
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: function(event) {
+            if (event.angleDelta.y < 0 && appsRoot.section === "games") appsRoot._shelfToApps()
+            else if (event.angleDelta.y > 0 && appsRoot.section === "apps") appsRoot._shelfToGames()
         }
     }
 
+    // A row's caption: GAMES · 12 · Last launched, the order's prompt beside the focused one. Only the
+    // name in capitals, no letter-spacing (G5 D6; S21, 03/12/2026).
+    component Caption: Row {
+        id: cap
+        property string text: ""
+        property bool focused: false
+        property bool showSort: false
+        property real k: 1
+        spacing: Math.round(10 * k)
+        StageText {
+            anchors.verticalCenter: parent.verticalCenter
+            text: cap.text
+            font.pixelSize: Theme.pxSmall
+            font.weight: Font.DemiBold
+            color: cap.focused ? Theme.stageText : Theme.stageText2
+        }
+        ActionHint {
+            visible: cap.showSort
+            anchors.verticalCenter: parent.verticalCenter
+            buttonKey: "START"; keyLabel: "P"
+            size: Math.round(22 * cap.k)
+            onDark: true
+        }
+    }
 
+    Caption {
+        visible: !appsRoot.gridLayout && !appsRoot.searching
+        x: appsRoot._m(72)
+        k: appsRoot._k
+        focused: appsRoot.section === "games"
+        showSort: focused && !appsRoot.carrying
+        y: appsRoot._gamesCapY + appsRoot._drop
+        text: qsTr("GAMES") + " · " + gamesRow.count + " · " + appsRoot._sortName(appsRoot.gamesModel)
+    }
+    Caption {
+        visible: !appsRoot.gridLayout && !appsRoot.searching
+        x: appsRoot._m(72)
+        k: appsRoot._k
+        focused: appsRoot.section === "apps"
+        showSort: focused && !appsRoot.carrying
+        y: appsRoot._appsCapY + appsRoot._drop
+        opacity: appsRoot._scroll
+        text: qsTr("APPS") + " · " + appsRow.count + " · " + appsRoot._sortName(appsRoot.appsModel)
+    }
+    Caption {
+        visible: !appsRoot.gridLayout && appsRoot.searching
+        x: appsRoot._m(72); y: appsRoot._gamesCapY
+        k: appsRoot._k
+        focused: true
+        text: qsTr("RESULTS") + "  ·  " + resultsRow.count
+    }
+
+    // A horizontal row of the Shelf: the rows scroll with the focus, and the wheel works (a
+    // Flickable that only moves sideways ignores it in Qt 6.12, §100.16).
+    component ShelfRow: ListView {
+        id: sr
+        property AppModel appModel: null
+        property real k: 1
+        orientation: ListView.Horizontal
+        model: appModel
+        clip: false
+        interactive: false
+        // ⚠️ Bound to `interactive` by default: without this ←/→ would not move the focus.
+        keyNavigationEnabled: true
+        spacing: Math.round(22 * k)
+        leftMargin: Math.round(72 * k)
+        rightMargin: Math.round(72 * k)
+        highlightRangeMode: ListView.ApplyRange
+        preferredHighlightBegin: Math.round(72 * k)
+        preferredHighlightEnd: width - Math.round(72 * k)
+        highlightMoveDuration: Theme.reduceAnimations ? 0 : Theme.motionBase
+        highlightFollowsCurrentItem: true
+        boundsBehavior: Flickable.StopAtBounds
+        keyNavigationWraps: false
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function(event) {
+                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                var max = Math.max(0, sr.contentWidth + sr.leftMargin + sr.rightMargin - sr.width)
+                sr.contentX = Math.max(-sr.leftMargin, Math.min(max - sr.leftMargin, sr.contentX - d))
+            }
+        }
+    }
+
+    ShelfRow {
+        id: gamesRow
+        visible: !appsRoot.gridLayout && !appsRoot.searching
+        enabled: visible
+        k: appsRoot._k
+        appModel: appsRoot.gamesModel
+        x: 0; y: appsRoot._gamesRowY + appsRoot._drop
+        width: appsRoot.width
+        height: appsRoot._shelfRowH
+        delegate: coverTile
+        focus: !appsRoot.gridLayout && !appsRoot.searching && appsRoot.section === "games"
+        Keys.onPressed: function(event) { appsRoot._shelfKey(event, gamesRow) }
+    }
+    ShelfRow {
+        id: appsRow
+        visible: !appsRoot.gridLayout && !appsRoot.searching
+        enabled: visible
+        k: appsRoot._k
+        appModel: appsRoot.appsModel
+        x: 0; y: appsRoot._appsRowY + appsRoot._drop
+        opacity: appsRoot._scroll
+        width: appsRoot.width
+        height: appsRoot._m(124)
+        delegate: appTile
+        focus: !appsRoot.gridLayout && !appsRoot.searching && appsRoot.section === "apps"
+        Keys.onPressed: function(event) { appsRoot._shelfKey(event, appsRow) }
+    }
+    ShelfRow {
+        id: resultsRow
+        visible: !appsRoot.gridLayout && appsRoot.searching
+        enabled: visible
+        k: appsRoot._k
+        appModel: appsRoot.searchModel
+        x: 0; y: appsRoot._gamesRowY
+        width: appsRoot.width
+        height: appsRoot._shelfRowH
+        delegate: coverTile
+        Keys.onPressed: function(event) { appsRoot._shelfKey(event, resultsRow) }
+    }
+
+    // The Shelf's own keys: A, ↑↓ between the rows (or to the search), and a move in progress.
+    function _shelfKey(event, row) {
+        var k = event.key
+        if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            launchFocused(true)
+            event.accepted = true
+            return
+        }
+        if (carrying) {
+            if (k === Qt.Key_Left)  { carryAlong(-1);  event.accepted = true }
+            else if (k === Qt.Key_Right) { carryAlong(1);  event.accepted = true }
+            else if (k === Qt.Key_Up)    { carryAcross(-1); event.accepted = true }
+            else if (k === Qt.Key_Down)  { carryAcross(1);  event.accepted = true }
+            return
+        }
+        if (k === Qt.Key_Down && row === gamesRow && appsRow.count > 0) {
+            _shelfToApps()
+            event.accepted = true
+        } else if (k === Qt.Key_Up && row === appsRow && gamesRow.count > 0) {
+            _shelfToGames()
+            event.accepted = true
+        } else if (k === Qt.Key_Up && row === resultsRow) {
+            focusSearch()
+            event.accepted = true
+        } else if (k === Qt.Key_Up || k === Qt.Key_Down) {
+            event.accepted = true    // nowhere to go: kept here, not handed up to the shell
+        }
+    }
+
+    // Empty rows: only the caption stays, with a line saying why (§9.5).
+    StageText {
+        visible: !appsRoot.gridLayout && !appsRoot.searching && gamesRow.count === 0
+        x: appsRoot._m(72); y: appsRoot._gamesRowY + appsRoot._m(30)
+        secondary: true
+        text: qsTr("No games to show — some may be hidden on the host")
+        font.pixelSize: Theme.pxBody
+    }
+    StageText {
+        visible: !appsRoot.gridLayout && !appsRoot.searching && appsRow.count === 0
+        x: appsRoot._m(72); y: appsRoot._appsRowY + appsRoot._m(20)
+        secondary: true
+        text: qsTr("No apps to show — some may be hidden on the host")
+        font.pixelSize: Theme.pxBody
+    }
+    StageText {
+        visible: appsRoot.searching && appsRoot.appGrid && appsRoot.appGrid.count === 0
+                 && appsRoot.searchModel.filterText.trim().length > 0
+        x: appsRoot.gridLayout ? (appsRoot.width - width) / 2 : appsRoot._m(72)
+        y: appsRoot.gridLayout ? appsRoot.height * 0.45 : appsRoot._gamesRowY + appsRoot._m(30)
+        secondary: true
+        textFormat: Text.PlainText
+        text: qsTr("No matches for “%1”").arg(appsRoot.searchModel.filterText.trim())
+        font.pixelSize: Theme.pxBody
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // GRID — the wall of covers
+    // ═════════════════════════════════════════════════════════════════════════
+    PadScroll { flick: appsRoot.gridLayout ? wall : null }
     GridView {
-        id: coverGrid
-        anchors.top: appsRoot.searching ? searchBar.bottom : libraryTabs.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.topMargin: appsRoot._px(8)
-        anchors.leftMargin: appsRoot._sideMargin - appsRoot._px(10)
-        anchors.rightMargin: appsRoot._sideMargin - appsRoot._px(10)
-        anchors.bottomMargin: appsRoot._px(58)
+        id: wall
         visible: appsRoot.gridLayout
         enabled: visible
         focus: appsRoot.gridLayout
-        activeFocusOnTab: visible
+        property AppModel appModel: appsRoot.searching ? appsRoot.searchModel
+                                  : appsRoot.section === "apps" ? appsRoot.appsModel : appsRoot.gamesModel
+        model: appModel
+        delegate: coverTile
+        // ⚠️ The view clips, so it reaches _pad past the covers on every side (23/11/2026, the
+        // shadows «tranciate» of Settings): the focused cover grows from its foot and its ring,
+        // the covers' shadows and the first row must not be cut by the edge.
+        readonly property int _pad: appsRoot._m(40)
+        x: appsRoot._m(64) - _pad
+        // Under the whole header (28/11/2026): under the ring only, the focused cover rose over the
+        // host's summary line on the left.
+        y: Math.max(appsRoot.searching ? searchBar.y + searchBar.height : ringPill.y + ringPill.height,
+                    appsRoot._headerBottom) + appsRoot._m(30) - _pad
+        width: appsRoot.width - 2 * x
+        height: appsRoot.height - y - appsRoot._m(70) + _pad
+        leftMargin: _pad
+        rightMargin: _pad
+        topMargin: _pad
+        bottomMargin: _pad
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationWraps: false
-
-        readonly property int targetCellWidth: appsRoot._px(Theme.libraryCoverSize === 0 ? 120
-                                                          : Theme.libraryCoverSize === 2 ? 220 : 170)
-        readonly property int columns: Math.max(1, Math.floor(width / targetCellWidth))
-        cellWidth: Math.floor(width / columns)
-        cellHeight: Math.round((cellWidth - appsRoot._px(20)) * 1.5)
-                    + appsRoot._px(Theme.libraryShowTitles ? 70 : 32)
-        highlightRangeMode: SdlGamepadKeyNavigation.inputMode === "key"
-                            ? GridView.ApplyRange : GridView.NoHighlightRange
-        preferredHighlightBegin: 0
-        preferredHighlightEnd: height
-        highlightMoveDuration: Theme.reduceAnimations ? 0 : 160
-
-        // Shared model: switching layout never rebuilds host/session state.
-        property alias appModel: appList.appModel
-        property alias storeMap: appList.storeMap
-        function updateContinue() { appList.updateContinue() }
-        model: appModel
-        delegate: libraryDelegate
-
-        // A newly paired host can populate its library after the page opens.
-        onCountChanged: {
-            if (count > 0 && currentIndex < 0) currentIndex = 0
-        }
-
-        Keys.onReturnPressed: function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-        Keys.onEnterPressed: function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-        Keys.onSpacePressed: function(event) { if (currentItem) currentItem.launchOrResumeSelectedApp(true); event.accepted = true }
-        // While searching, Up from the top row goes back to the search. Otherwise the grid's own.
-        Keys.onUpPressed: function(event) {
-            if (appsRoot.searching && currentIndex < columns) {
+        // Settings → Interface → Grid cover size = how many FULL rows the wall shows, names
+        // included (26/11/2026, Marcello): Large 2, Medium 3, Small 4. The tallest cell that fits
+        // that many rows gives the widest cover; the columns are as many as the width needs at
+        // that size (never fewer than 3), so 16:9 shows 7/11/14, 21:9 9/14/19, 32:9 14/21/28.
+        readonly property int _rows: Theme.libraryCoverSize === 2 ? 2 : Theme.libraryCoverSize === 0 ? 4 : 3
+        readonly property real _innerW: width - 2 * _pad
+        readonly property real _innerH: height - 2 * _pad
+        readonly property real _cellMaxW: (_innerH / _rows - appsRoot._m(70)) / 1.5 + appsRoot._m(30)
+        readonly property int columns: Math.max(3, Math.ceil(_innerW / Math.max(1, _cellMaxW)))
+        cellWidth: Math.floor(_innerW / columns)
+        cellHeight: Math.floor((cellWidth - appsRoot._m(30)) * 1.5) + appsRoot._m(70)
+        highlightRangeMode: SdlGamepadKeyNavigation.inputMode === "key" ? GridView.ApplyRange : GridView.NoHighlightRange
+        preferredHighlightBegin: _pad
+        preferredHighlightEnd: height - _pad
+        highlightMoveDuration: Theme.reduceAnimations ? 0 : Theme.motionBase
+        onCountChanged: if (count > 0 && currentIndex < 0) currentIndex = 0
+        Keys.onPressed: function(event) {
+            var k = event.key
+            if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                appsRoot.launchFocused(true)
+                event.accepted = true
+            } else if (k === Qt.Key_Up && appsRoot.searching && currentIndex < columns) {
                 appsRoot.focusSearch()
                 event.accepted = true
-                return
             }
-            event.accepted = false
         }
-
         ScrollBar.vertical: ThemedScrollBar { }
     }
 
-    // The launch, resume and quit paths are identical in both layouts.
+    // ═════════════════════════════════════════════════════════════════════════
+    // The tiles
+    // ═════════════════════════════════════════════════════════════════════════
+    // A cover free on the wallpaper (Shelf and Grid): the picture, its shadow, the marks.
     Component {
-        id: libraryDelegate
-        NavigableItemDelegate {
-            id: appDelegate
-            readonly property var libraryView: ListView.view || GridView.view
-            readonly property bool _gridTile: libraryView === coverGrid
-            readonly property string _gridBadgeKind: !_gridTile ? ""
-                                                     : _running ? "streaming"
-                                                     : model.section === "continue" ? "lastPlayed" : ""
-            width: _gridTile ? libraryView.cellWidth : libraryView.width
-            height: _gridTile ? libraryView.cellHeight : libraryView._rowH
-            grid: libraryView
-            Accessible.name: model.name
-            Accessible.description: _gridBadgeKind === "streaming" ? qsTr("Streaming")
-                                    : _gridBadgeKind === "lastPlayed" ? qsTr("Last played") : ""
+        id: coverTile
+        Item {
+            id: ct
+            readonly property var _view: ListView.view ? ListView.view : GridView.view
+            readonly property bool _inWall: _view === wall
+            // Exposed to the page (the entry in focus).
+            readonly property int    _appId:      model.appid
+            readonly property string _appName:    model.name || ""
+            readonly property bool   _running:    model.running
+            readonly property string _boxArt:     String(model.boxart || "")
+            readonly property bool   _overridden: model.overridden
+            readonly property bool   _isApp:      model.isApp
+            readonly property bool   _movable:    model.movable
+            readonly property string _control:    model.control || ""
+            readonly property string _playtime:   model.playtime || ""
+            readonly property string _ago:        model.ago || ""
 
-            // Exposed to appsRoot for the hero and the status-bar prompts.
-            property int    _appId:      model.appid
-            property string _appName:    model.name
-            property bool   _running:    model.running
-            property string _boxArt:     model.boxart
-            property bool   _overridden: model.overridden
-            property bool   _isApp:      model.isApp
-            property bool   _movable:    model.movable
-            property bool   _pinned:     model.pinned
+            readonly property bool _current: _view && _view.currentIndex === index
+            readonly property bool _hot: _current && _view.activeFocus
+            readonly property bool _lifted: _hot && appsRoot.carrying
 
+            width: _inWall ? wall.cellWidth : appsRoot._shelfCoverW
+            height: _inWall ? wall.cellHeight : appsRoot._shelfRowH
             opacity: model.hidden ? 0.45 : 1.0
 
-            // Selected is not the same as focused: a dialog on top of the page takes the
-            // focus away while the spotlight still shows the selected game, so the row keeps
-            // a quiet marker in that case and only lights up when the list itself has it.
-            readonly property bool _selected: libraryView.currentIndex === index
-            readonly property bool _lit:
-                appDelegate.inputFocused || (_selected && libraryView.activeFocus)
-
-            // Disable Material's default focus highlight; the row draws its own.
-            background: Item { anchors.fill: parent }
-
-            Rectangle {
-                id: row
-                visible: !appDelegate._gridTile
-                anchors.fill: parent
-                anchors.bottomMargin: appDelegate._gridTile ? 0 : libraryView._gap
-                radius: appsRoot._px(10)
-
-                color: (appDelegate._lit && appGrid._glide) ? "transparent"
-                     : appDelegate._lit     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                     : appDelegate._selected ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                     :                         "transparent"
-                border.width: (appDelegate._lit && appGrid._glide) ? 0 : appDelegate._lit ? 2 : (appDelegate._selected ? 1 : 0)
-                border.color: appDelegate._lit ? Theme.ink : Theme.line
-
-                // Both, not just the fill: the border used to snap to the accent while the
-                // fill faded in behind it, so the outline arrived before the light did.
-                Behavior on color { enabled: !Theme.reduceAnimations; ColorAnimation { duration: 140 } }
-                Behavior on border.color { enabled: !Theme.reduceAnimations; ColorAnimation { duration: 140 } }
-
-                // ── Thumbnail ────────────────────────────────────────────────
-                // Fixed box, PreserveAspectFit, no cropping. Box art is not one shape:
-                // Steam ships 600x900 (2:3) while Moonlight's own placeholders are 3:4, so a
-                // box that forces either ratio cuts the edges off half the library. The box is
-                // cut for the taller of the two and the shorter one letterboxes by a few
-                // pixels — which is invisible, where a crop through the artwork is not.
-                Item {
-                    id: thumbBox
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: appsRoot._px(14)
-                    height: parent.height - appsRoot._px(16)
-                    width: Math.round(height * 2 / 3)
-
-                    Image {
-                        id: cover
-                        anchors.fill: parent
-                        source: model.boxart
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        smooth: true
-                        mipmap: true
-                    }
-
-                    // Placeholder art carries no title, and at this size neither would a
-                    // failed load — the name is already beside it, so a plain frame is enough.
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: cover.status !== Image.Ready
-                        color: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.09)
-                        radius: appsRoot._px(4)
-                    }
-                }
-
-                // ── Title, and the store under it ────────────────────────────
-                // ── Pinned mark (6.0.0) ──────────────────────────────────────
-                // On the row itself and not only by the PINNED heading, because a pinned game
-                // that is also the last one played sits under LAST PLAYED — and unpinning it
-                // should not need remembering that it was pinned.
-                Image {
-                    id: pinMark
-                    visible: appDelegate._pinned
-                    anchors.right: runTag.visible ? runTag.left : parent.right
-                    anchors.rightMargin: appsRoot._px(16)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: appsRoot._px(18)
-                    height: width
-                    source: Theme.light ? "qrc:/res/pin_dark.svg" : "qrc:/res/pin.svg"
-                    sourceSize.width: width * Screen.devicePixelRatio
-                    sourceSize.height: height * Screen.devicePixelRatio
-                    smooth: true
-                    opacity: appDelegate._lit ? 0.95 : 0.6
-                }
-
-                Column {
-                    anchors.left: thumbBox.right
-                    anchors.right: pinMark.visible ? pinMark.left
-                                 : runTag.visible ? runTag.left : parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: appsRoot._px(16)
-                    anchors.rightMargin: appsRoot._px(16)
-                    spacing: appsRoot._px(3)
-
-                    Label {
-                        width: parent.width
-                        // Plain text: a name from the host, never markup (8.5.0, security review).
-                        textFormat: Text.PlainText
-                        text: model.name
-                        color: Theme.text
-                        font.family: Theme.family
-                        font.pixelSize: appsRoot._px(Theme.fontH2)
-                        font.weight: appDelegate._lit ? Font.DemiBold : Font.Normal
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                    }
-
-                    Label {
-                        property string store: libraryView.storeMap[model.name] || ""
-                        width: parent.width
-                        visible: store.length > 0 || model.overridden
-                                 || (!model.isApp && model.playtime && model.playtime.length > 0)
-                        text: {
-                            var parts = []
-                            if (store.length > 0)   parts.push(store)
-                            // Empty for a game never streamed, and for Desktop and Steam Big
-                            // Picture, which never accumulate any — the model decides, this
-                            // line just appends what it is given.
-                            // Never on an app — see focusedPlaytime.
-                            if (!model.isApp && model.playtime && model.playtime.length > 0)
-                                parts.push(model.playtime)
-                            if (model.overridden)   parts.push(qsTr("custom settings"))
-                            return parts.join("  ·  ")
-                        }
-                        color: appsRoot._text3
-                        // The same body as the store line in the spotlight: one size for the
-                        // page's secondary text instead of a 15 here and a 17 there.
-                        font.pixelSize: appsRoot._px(Theme.fontBody)
-                        font.family: Theme.family
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                    }
-                }
-
-                // ── The running session ──────────────────────────────────────
-                // Marked on the row itself and not only in the spotlight: the session may be
-                // held by a game far down the list, and "what is running right now" is the one
-                // thing that has to be findable without walking the whole library.
-                Rectangle {
-                    id: runTag
-                    visible: appDelegate._running
-                    anchors.right: parent.right
-                    anchors.rightMargin: appsRoot._px(16)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: runTagLabel.implicitWidth + appsRoot._px(22)
-                    height: appsRoot._px(26)
-                    radius: appsRoot._px(6)
-                    color: Theme.accentFill
-
-                    SequentialAnimation on opacity {
-                        running: !appDelegate._gridTile && runTag.visible && !Theme.reduceAnimations
-                        // Held while the window is dragged — see WindowMove / AmbientWaves.
-                        paused: running && WindowMove.moving
-                        loops: Animation.Infinite
-                        alwaysRunToEnd: true
-                        NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0;  duration: 900; easing.type: Easing.InOutSine }
-                    }
-
-                    Label {
-                        id: runTagLabel
-                        anchors.centerIn: parent
-                        text: qsTr("STREAMING")
-                        color: Theme.onAccent
-                        font.family: Theme.family
-                        font.pixelSize: appsRoot._px(Theme.fontSmall)
-                        font.bold: true
-                        font.letterSpacing: appsRoot._u
-                    }
-                }
-
-                // (A round tune button used to sit here, at the end of every row. It was a
-                //  mouse target dressed up as information: it said nothing the subtitle does
-                //  not already say — "custom settings" is written there in words — and the
-                //  mouse reaches the same dialog from the Per-game settings button above.)
-            }
-
-
             Item {
-                visible: appDelegate._gridTile
-                anchors.fill: parent
-                anchors.margins: appsRoot._px(10)
+                id: art
+                width: ct._inWall ? ct.width - appsRoot._m(30) : appsRoot._shelfCoverW
+                height: Math.round(width * 1.5)
+                x: (ct.width - width) / 2
+                y: (ct._inWall ? appsRoot._m(10) : appsRoot._m(22)) + (ct._lifted ? -appsRoot._m(18) : 0)
+                Behavior on y { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                scale: ct._lifted ? 1.12 : ct._hot ? 1.07 : 1.0
+                transformOrigin: Item.Bottom
+                Behavior on scale { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
-                Item {
-                    id: tileFrame
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: width * 1.5
-
-                    Rectangle {
+                RectangularShadow {
+                    anchors.fill: parent
+                    radius: appsRoot._m(12)
+                    offset.y: ct._lifted ? appsRoot._m(26) : appsRoot._m(12)
+                    blur: ct._lifted ? appsRoot._m(48) : appsRoot._m(30)
+                    spread: -appsRoot._m(4)
+                    color: ct._lifted ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : "#a0000000"
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: appsRoot._m(12)
+                    visible: pic.status !== Image.Ready
+                    color: Qt.rgba(0.12, 0.17, 0.2, 0.85)
+                    StageText {
                         anchors.fill: parent
-                        visible: tileArt.status !== Image.Ready
-                        color: Theme.card
-                        radius: tileArt.radius
-                    }
-
-                    HeroCover {
-                        id: tileArt
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        height: parent.height
-                        source: model.boxart
-                        radius: appsRoot._px(10)
-                        shadow: appDelegate._gridTile && !Theme.reduceAnimations
-                        shadowOffset: appsRoot._px(10)
-                    }
-
-                    Label {
-                        anchors.fill: parent
-                        anchors.margins: appsRoot._px(12)
-                        visible: tileArt.status !== Image.Ready
-                        // Plain text: a name from the host, never markup (8.5.0, security review).
+                        anchors.margins: appsRoot._m(10)
+                        shadow: false
                         textFormat: Text.PlainText
                         text: model.name
-                        color: Theme.text2
-                        font.family: Theme.family
-                        font.pixelSize: appsRoot._px(Theme.fontTitle)
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
                         wrapMode: Text.Wrap
                         elide: Text.ElideRight
-                    }
-
-                    // The focus outline is a line, so ink (3:1 in Light), not the raw accent.
-                    Rectangle {
-                        anchors.fill: tileArt
-                        radius: tileArt.radius
-                        visible: appDelegate._lit
-                        color: "transparent"
-                        border.width: appsRoot._px(3)
-                        border.color: Theme.ink
-                    }
-
-                    // Pinned (8.1.0): the grid has no PINNED heading, so without this a game
-                    // pinned with Start would just move, with nothing saying why. On a dark
-                    // disc because it sits on a picture of any colour.
-                    Rectangle {
-                        visible: appDelegate._pinned
-                        anchors.top: tileArt.top
-                        anchors.left: tileArt.left
-                        anchors.topMargin: appsRoot._px(8)
-                        anchors.leftMargin: appsRoot._px(8)
-                        width: appsRoot._px(28)
-                        height: width
-                        radius: width / 2
-                        color: Qt.rgba(0, 0, 0, 0.6)
-
-                        Image {
-                            anchors.centerIn: parent
-                            width: appsRoot._px(16)
-                            height: width
-                            source: "qrc:/res/pin.svg"
-                            sourceSize.width: width * Screen.devicePixelRatio
-                            sourceSize.height: height * Screen.devicePixelRatio
-                            smooth: true
-                        }
-                    }
-
-                    Rectangle {
-                        id: gridStatusBadge
-                        anchors.top: tileArt.top
-                        anchors.right: tileArt.right
-                        anchors.topMargin: appsRoot._px(8)
-                        anchors.rightMargin: appsRoot._px(8)
-                        visible: appDelegate._gridBadgeKind !== ""
-                        width: Math.min(Math.ceil(gridStatusMetrics.advanceWidth) + appsRoot._px(16),
-                                        Math.max(0, tileArt.width - appsRoot._px(16)))
-                        height: appsRoot._px(24)
-                        radius: appsRoot._px(6)
-                        color: appDelegate._gridBadgeKind === "streaming" ? Theme.accentFill
-                               : Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.92)
-
-                        TextMetrics {
-                            id: gridStatusMetrics
-                            text: gridStatusLabel.text
-                            font.family: Theme.family
-                            font.pixelSize: appsRoot._px(Theme.fontCaption)
-                            font.bold: true
-                        }
-
-                        Label {
-                            id: gridStatusLabel
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: appsRoot._px(8)
-                            anchors.rightMargin: appsRoot._px(8)
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: appDelegate._gridBadgeKind === "streaming" ? qsTr("STREAMING")
-                                  : appDelegate._gridBadgeKind === "lastPlayed" ? qsTr("LAST PLAYED") : ""
-                            color: appDelegate._gridBadgeKind === "streaming" ? Theme.onAccent : Theme.text
-                            font.family: Theme.family
-                            font.pixelSize: appsRoot._px(Theme.fontCaption)
-                            font.bold: true
-                            fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: appsRoot._px(8)
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                        }
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Theme.pxBody
                     }
                 }
+                Image {
+                    id: pic
+                    anchors.fill: parent
+                    source: model.boxart
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    mipmap: true
+                    /*
+                     * Twice the screen's real size, and no layer of its own (25/11/2026, Marcello:
+                     * the covers «un pelo sgranate»). The layer redrew the picture at exactly its
+                     * on-screen size before the mask, a second resampling, and the cover in focus is
+                     * then grown by 7 % (12 % while moved) — stretching a texture already at its
+                     * limit. An Image is a texture provider by itself: the mask now reads the picture
+                     * (600 × 900 from Steam) at twice the size, through its mipmaps.
+                     */
+                    sourceSize.width: Math.round(width * Screen.devicePixelRatio * 2)
+                    visible: false
+                }
+                Rectangle { id: picMask; anchors.fill: parent; radius: appsRoot._m(12); visible: false; layer.enabled: true }
+                MultiEffect {
+                    anchors.fill: parent
+                    visible: pic.status === Image.Ready
+                    source: pic
+                    maskEnabled: true
+                    maskSource: picMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
 
-                Label {
-                    anchors.top: tileFrame.bottom
-                    visible: Theme.libraryShowTitles
-                    anchors.topMargin: appsRoot._px(8)
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: appsRoot._px(42)
-                    // Plain text: a name from the host, never markup (8.5.0, security review).
-                    textFormat: Text.PlainText
-                    text: model.name
-                    color: appDelegate._lit ? Theme.text : appsRoot._text2
-                    font.family: Theme.family
-                    font.pixelSize: appsRoot._px(Theme.fontBody)
-                    font.weight: appDelegate._lit ? Font.DemiBold : Font.Normal
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                // LAST PLAYED, except where the order already says it (Last launched, §9.5);
+                // STREAMING on the entry the host is streaming.
+                Rectangle {
+                    readonly property bool _streaming: model.running
+                    readonly property bool _last: model.lastPlayed && ct._view.appModel
+                                                  && ct._view.appModel.sortMode !== 2 && !appsRoot.searching
+                    visible: _streaming || _last
+                    x: appsRoot._m(8); y: appsRoot._m(8)
+                    height: appsRoot._m(22)
+                    width: Math.min(badgeText.implicitWidth + appsRoot._m(14), parent.width - appsRoot._m(16))
+                    radius: appsRoot._m(6)
+                    // The accent only for the state (G4 D6): STREAMING keeps it, Last played is the
+                    // stage's dark glass with light words (S21, 03/12/2026).
+                    color: _streaming ? Theme.accentFill : Qt.rgba(Theme.stageGlassTint.r, Theme.stageGlassTint.g, Theme.stageGlassTint.b, 0.88)
+                    Text {
+                        id: badgeText
+                        anchors.centerIn: parent
+                        text: parent._streaming ? qsTr("STREAMING") : qsTr("Last played")
+                        color: parent._streaming ? Theme.onAccent : Theme.stageText
+                        font.family: Theme.family
+                        font.pixelSize: Theme.pxCaption
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: parent._streaming ? 1.6 : 0
+                    }
+                }
+                // Settings of its own (⚙).
+                Rectangle {
+                    visible: model.overridden
+                    anchors.right: parent.right; anchors.bottom: parent.bottom
+                    anchors.margins: appsRoot._m(8)
+                    width: appsRoot._m(30); height: width; radius: width / 2
+                    color: "#b0000000"
+                    Image {
+                        anchors.centerIn: parent
+                        width: appsRoot._m(18); height: width
+                        source: "qrc:/res/tune.svg"
+                        sourceSize.width: width * Screen.devicePixelRatio
+                        sourceSize.height: height * Screen.devicePixelRatio
+                    }
+                }
+                // The focus: the accent around the cover (§9.6 rule 4).
+                // Close around the cover (radius 12), no empty band between the two (25/11/2026: it
+                // stood 5 units out).
+                FocusGlow {
+                    anchors.fill: parent
+                    anchors.margins: -appsRoot._m(1)
+                    radius: appsRoot._m(13)
+                    onPicture: true
+                    u: appsRoot._m(100) / 100
+                    visible: ct._hot
                 }
             }
 
-            function launchOrResumeSelectedApp(quitExistingApp) {
-                // Drop stale events that arrive after a stream session pops.
-                if (Window.window && Window.window._streamJustEnded === true) {
-                    return
-                }
-                // Drop a second push when one is already in flight: a double-tap on A (very
-                // easy with a Bluetooth pad) would otherwise queue a second Session that
-                // auto-fires when the first one ends.
-                if (Window.window && Window.window._streamLaunching === true) {
-                    return
-                }
-
-                // Must use libraryView.appModel — bare appModel is not in scope.
-                var m = libraryView.appModel
-                var runningId = m.getRunningAppId()
-                // A host control runs beside the game rather than replacing it (Remote Input
-                // and Remote Monitor exist precisely to be used while one is running), so it
-                // never asks to quit first — the server decides, and says so if it refuses.
-                if (runningId !== 0 && runningId !== model.appid && model.control === "") {
-                    if (quitExistingApp) {
-                        quitAppDialog.appName = m.getRunningAppName()
-                        quitAppDialog.boxArt = m.getRunningAppBoxArt()
-                        quitAppDialog.segueToStream = true
-                        quitAppDialog.nextAppName = model.name
-                        // Captured here and not in quitApp(): this is the delegate, the only
-                        // scope where `model` exists. The dialog is a sibling of the list, so it
-                        // is handed the app's id — the row is found again when Yes is pressed.
-                        quitAppDialog.nextBoxArt = model.boxart
-                        quitAppDialog.nextAppId = model.appid
-                        quitAppDialog.open()
-                    }
-                    return
-                }
-
-                // The curtain wants the box art, and this delegate is the only place that has
-                // it: it comes from the app model, while NvApp carries no artwork at all.
-                // Plain values only — the segue is built by the page, see launchSegue().
-                //
-                // A new launch goes through the lock check first (7.0.0, #35). A rejoin and a
-                // host control do not: a session is already up, and the PIN pad's Desktop
-                // session would have to replace it — see HomeScreen.launchWhenUnlocked().
-                if (runningId === 0 && model.control === "") {
-                    appsRoot.launchNew(model.name, model.boxart, model.appid)
-                    return
-                }
-                appsRoot.launchSegue(model.name,
-                                     model.boxart,
-                                     m.createSessionForApp(index),
-                                     runningId === model.appid,
-                                     model.appid)
+            // The Grid: the name under the focused cover (all of them with Grid titles on). On the focused
+            // one, as the Shelf's line (S22, 03/12/2026): «Name · 7 h 00 m total» and the store's logo.
+            Row {
+                id: wallCaption
+                visible: ct._inWall && (ct._hot || Theme.libraryShowTitles)
+                anchors.top: art.bottom
+                anchors.topMargin: appsRoot._m(14)
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: appsRoot._m(8)
+                readonly property string _store: ct._hot && !ct._isApp ? (appsRoot.storeMap[ct._appName] || "") : ""
+            // «Name · [logo] · 7 h 00 m total» (03/12/2026): the store before the play time, as on the
+            // Shelf's line.
+            readonly property bool _withTime: ct._hot && ct._playtime.length > 0 && !ct._isApp
+            readonly property real _room: (ct._hot && !Theme.libraryShowTitles ? ct.width * 1.7 : ct.width) - appsRoot._m(8)
+            StageText {
+                id: wallName
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, wallCaption._room
+                                - (wallStore.visible ? wallStore.width + 2 * wallDot.width + 4 * wallCaption.spacing : 0)
+                                - (wallCaption._withTime ? wallTime.implicitWidth + wallCaption.spacing : 0))
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                text: ct._appName
+                // One line (the Grid's rows are measured with one), a size smaller before it is cut
+                // (28/11/2026: «Steam Big Picture» at 1280 x 720).
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Theme.pxCaption
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: ct._hot ? Theme.stageText : Theme.stageText2
+                font.pixelSize: Theme.pxSmall
+                font.weight: ct._hot ? Font.DemiBold : Font.Normal
+            }
+            StageText {
+                id: wallDot
+                visible: wallStore.visible || wallCaption._withTime
+                anchors.verticalCenter: parent.verticalCenter
+                text: "·"
+                font.pixelSize: Theme.pxSmall
+                font.weight: Font.DemiBold
+            }
+            Image {
+                id: wallStore
+                anchors.verticalCenter: parent.verticalCenter
+                visible: source.toString().length > 0 && status === Image.Ready
+                source: appsRoot._storeIcon(wallCaption._store, true)
+                height: Math.round(wallName.font.pixelSize * 1.15)
+                width: height
+                sourceSize.width: Math.round(width * 2 * Screen.devicePixelRatio)
+                sourceSize.height: Math.round(height * 2 * Screen.devicePixelRatio)
+                fillMode: Image.PreserveAspectFit
+            }
+            StageText {
+                visible: wallStore.visible && wallCaption._withTime
+                anchors.verticalCenter: parent.verticalCenter
+                text: "·"
+                font.pixelSize: Theme.pxSmall
+                font.weight: Font.DemiBold
+            }
+            StageText {
+                id: wallTime
+                visible: wallCaption._withTime
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("%1 total").arg(ct._playtime)
+                font.pixelSize: Theme.pxSmall
+                font.weight: Font.DemiBold
+            }
             }
 
-            /*
-             * With the mouse the row under the pointer is the selected one (5.9.0). The light
-             * on the row already followed the pointer, but the spotlight reads the list's
-             * current item, so the cover beside it stayed on whatever the pad had left there.
-             *
-             * ⚠️ Only for a row fully in view. Selecting a row cut by the edge scrolls it in,
-             * which slides the next row under a pointer that has not moved — and that one would
-             * be selected in turn. The mouse mode also drops the highlight range for the same
-             * reason (see highlightRangeMode).
-             */
-            onHoveredChanged: {
-                if (!hovered || SdlGamepadKeyNavigation.inputMode === "key"
-                        || libraryView.currentIndex === index)
-                    return
-                var top = appDelegate.mapToItem(libraryView, 0, 0).y
-                if (top >= 0 && top + appDelegate.height <= libraryView.height)
-                    libraryView.currentIndex = index
-            }
-
-            onClicked: {
-                libraryView.currentIndex = index
-                appsRoot.focusLibrary()
-                launchOrResumeSelectedApp(true)
-            }
-            Keys.onReturnPressed: launchOrResumeSelectedApp(true)
-            Keys.onEnterPressed:  launchOrResumeSelectedApp(true)
-
-            function doQuitGame() {
-                quitAppDialog.appName = libraryView.appModel.getRunningAppName()
-                quitAppDialog.boxArt = libraryView.appModel.getRunningAppBoxArt()
-                quitAppDialog.segueToStream = false
-                quitAppDialog.open()
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: {
+                    if (appsRoot.carrying || SdlGamepadKeyNavigation.inputMode === "key") return
+                    appsRoot._pointAt(ct._view, index)
+                }
+                onClicked: {
+                    if (appsRoot.carrying) return
+                    appsRoot._pointAt(ct._view, index)
+                    appsRoot.launchFocused(true)
+                }
             }
         }
-
     }
 
-    // ── Empty state ───────────────────────────────────────────────────────────
-    Label {
-        // The words the model is filtering by, not the field's text: during the debounce the
-        // two differ, and the message names the rows that are actually missing.
-        readonly property string _query: appsRoot.searching && appGrid.appModel
-                                         ? appGrid.appModel.filterText.trim() : ""
-        // While searching, on the library itself: in the list layout the spotlight fills the
-        // right of the page and the message belongs beside the results it replaces.
-        anchors.centerIn: appsRoot.searching ? appGrid : parent
-        width: appsRoot.searching ? appGrid.width * 0.8 : parent.width * 0.6
-        visible: appGrid.count === 0
-        // Typed text: never read as markup.
-        textFormat: Text.PlainText
-        text: _query !== ""
-              ? qsTr("No matches for “%1”").arg(_query)
-              : appsRoot.libraryTab === "games"
-              ? qsTr("No games to show — some may be hidden on the host")
-              : appsRoot.libraryTab === "apps"
-              ? qsTr("No apps to show — some may be hidden on the host")
-              : qsTr("Nothing to show — some entries may be hidden on the host")
-        color: appsRoot._text2
-        font.family: Theme.family
-        font.pixelSize: appsRoot._px(Theme.fontTitle)
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
+    // An entry of APPS on the Shelf: no portrait cover — a smaller tile of glass with its mark.
+    Component {
+        id: appTile
+        Item {
+            id: at
+            readonly property var _view: ListView.view
+            readonly property int    _appId:      model.appid
+            readonly property string _appName:    model.name || ""
+            readonly property bool   _running:    model.running
+            readonly property string _boxArt:     String(model.boxart || "")
+            readonly property bool   _overridden: model.overridden
+            readonly property bool   _isApp:      model.isApp
+            readonly property bool   _movable:    model.movable
+            readonly property string _control:    model.control || ""
+            readonly property string _playtime:   model.playtime || ""
+            readonly property string _ago:        model.ago || ""
+
+            readonly property bool _current: _view && _view.currentIndex === index
+            readonly property bool _hot: _current && _view.activeFocus
+            readonly property bool _lifted: _hot && appsRoot.carrying
+
+            // 320 (S21, 03/12/2026): the name now takes the tile's width — its column was a fixed 150 and
+            // cut «Steam Big Picture» and «Remote Monitor» with room to spare.
+            width: appsRoot._m(320)
+            height: appsRoot._m(124)
+            opacity: model.hidden ? 0.45 : 1.0
+
+            Item {
+                width: parent.width
+                height: appsRoot._m(104)
+                y: appsRoot._m(8) + (at._lifted ? -appsRoot._m(14) : 0)
+                Behavior on y { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast } }
+                scale: at._lifted ? 1.1 : at._hot ? 1.05 : 1.0
+                Behavior on scale { enabled: !Theme.reduceAnimations; NumberAnimation { duration: Theme.motionFast } }
+
+                GlassPanel {
+                    anchors.fill: parent
+                    radius: appsRoot._m(16)
+                    onPicture: true
+                    // Flat, as the cards of 8.8.4 (26/11/2026, Marcello): its tint and hairline, no shadow under it.
+                    shadow: false
+                    // As full as a popup (26/11/2026, Marcello: «troppo trasparenti» on a bright
+                    // wallpaper): the name and its icon read whatever the game's picture is.
+                    popup: true
+                }
+                Row {
+                    x: appsRoot._m(18)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: appsRoot._m(16)
+                    Item {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: appsRoot._m(54); height: width
+                        Image {
+                            id: thumb
+                            anchors.fill: parent
+                            source: model.boxart
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            mipmap: true
+                            sourceSize.width: Math.round(width * 2 * Screen.devicePixelRatio)
+                            visible: false
+                            layer.enabled: true
+                        }
+                        Rectangle { id: thumbMask; anchors.fill: parent; radius: appsRoot._m(10); visible: false; layer.enabled: true }
+                        MultiEffect {
+                            anchors.fill: parent
+                            visible: thumb.status === Image.Ready
+                            source: thumb
+                            maskEnabled: true; maskSource: thumbMask
+                            maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                        }
+                    }
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: at.width - appsRoot._m(18 + 54 + 16 + 18)
+                        spacing: appsRoot._m(2)
+                        Text {
+                            width: parent.width
+                            textFormat: Text.PlainText
+                            text: model.name
+                            elide: Text.ElideRight
+                            color: Theme.stageText
+                            font.family: Theme.family
+                            font.pixelSize: Theme.pxBody
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            width: parent.width
+                            visible: text.length > 0
+                            elide: Text.ElideRight
+                            text: model.running ? qsTr("Streaming now")
+                                : model.control !== "" ? qsTr("Host control")
+                                : model.ago
+                            color: model.running ? Theme.accent : Theme.stageText2
+                            font.family: Theme.family
+                            font.pixelSize: Theme.pxSmall
+                        }
+                    }
+                }
+                // Close around the tile (radius 16), as the covers' (25/11/2026).
+                FocusGlow {
+                    anchors.fill: parent
+                    anchors.margins: -appsRoot._m(1)
+                    radius: appsRoot._m(17)
+                    onPicture: true
+                    u: appsRoot._m(100) / 100
+                    visible: at._hot
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: {
+                    if (appsRoot.carrying || SdlGamepadKeyNavigation.inputMode === "key") return
+                    appsRoot._pointAt(at._view, index)
+                }
+                onClicked: {
+                    if (appsRoot.carrying) return
+                    appsRoot._pointAt(at._view, index)
+                    appsRoot.launchFocused(true)
+                }
+            }
+        }
     }
 
-    // ── Dialogs ───────────────────────────────────────────────────────────────
+    // The mouse on an entry: that row (or tab) and that entry take the focus.
+    function _pointAt(view, index) {
+        // The APPS row is out of sight on GAMES (S21): the mouse cannot pick what it cannot see.
+        if (view === appsRow && _scroll < 0.5) return
+        if (view === gamesRow) section = "games"
+        else if (view === appsRow) section = "apps"
+        view.currentIndex = index
+        view.forceActiveFocus()
+    }
+
+    // ── Small parts ──────────────────────────────────────────────────────────
+    // A stop of the ring: a word, or the search's magnifier.
+    component RingStop: Item {
+        id: rs
+        property bool on: false
+        property string label: ""
+        property string icon: ""
+        signal clicked()
+        property real _k: 1
+        implicitWidth: (icon !== "" ? Math.round(52 * _k) : rsText.implicitWidth + Math.round(36 * _k))
+        implicitHeight: Math.round(46 * _k)
+        Rectangle {
+            anchors.fill: parent
+            radius: Math.round(8 * rs._k)   // a button's corner (26/11/2026), not a pill
+            visible: rs.on
+            color: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.20)
+            border.width: 1.5
+            border.color: Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.7)
+        }
+        Image {
+            visible: rs.icon !== ""
+            anchors.centerIn: parent
+            width: Math.round(24 * rs._k); height: width
+            source: rs.icon
+            sourceSize.width: width * Screen.devicePixelRatio
+            sourceSize.height: height * Screen.devicePixelRatio
+            opacity: rs.on ? 1 : 0.75
+        }
+        Text {
+            id: rsText
+            visible: rs.icon === ""
+            anchors.centerIn: parent
+            text: rs.label
+            color: rs.on ? Theme.stageText : Theme.stageText2
+            font.family: Theme.family
+            font.pixelSize: Theme.pxBody
+            font.weight: Font.DemiBold
+            font.letterSpacing: 1.4 * rs._k
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rs.clicked() }
+    }
+
+    // A chip on the wallpaper: Rilievo, light words (§9.6 rule 4).
+    component Chip: Item {
+        id: chip
+        property string label: ""
+        property string icon: ""
+        property bool accent: false
+        property bool amber: false
+        property bool selected: false   // in use (the profile): the accent tint, as on Home
+        property real _k: 1
+        implicitWidth: chipRow.implicitWidth + Math.round(24 * _k)
+        implicitHeight: Math.round(34 * _k)
+        ReliefFill {
+            anchors.fill: parent
+            radius: Math.round(10 * chip._k)
+            onPicture: true
+            selected: chip.selected
+            lit: chip.accent ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.26)
+               : chip.amber ? Qt.rgba(Theme.warning.r, Theme.warning.g, Theme.warning.b, 0.22) : "transparent"
+        }
+        Row {
+            id: chipRow
+            anchors.centerIn: parent
+            spacing: Math.round(8 * chip._k)
+            Image {
+                visible: chip.icon !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(19 * chip._k); height: width
+                source: chip.icon
+                sourceSize.width: width * Screen.devicePixelRatio
+                sourceSize.height: height * Screen.devicePixelRatio
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: chip.label
+                color: chip.amber ? Theme.warning : Theme.stageText
+                font.family: Theme.family
+                font.pixelSize: Theme.pxSmall
+                font.weight: Font.Medium
+            }
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Dialogs
+    // ═════════════════════════════════════════════════════════════════════════
     NavigableMessageDialog {
         id: quitAppDialog
+        property var model: null
         property string appName: ""
         property url boxArt: ""
         property bool segueToStream: false
         property string nextAppName: ""
         property string nextBoxArt: ""
         property int nextAppId: 0
-        // The game's name comes from the host: a "<" in it would let the dialog read it as markup
-        // (8.5.0, security review). The look-alike ‹ cannot open a tag.
-        text: qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(String(appName).replace(/</g, "‹"))
-        standardButtons: Dialog.Yes | Dialog.No
+        // S24 (Marcello, 03/12/2026): the title the action and its object; on a swap the game that starts.
+        // The names come from the host: ‹ cannot open a tag (8.5.0, security review).
+        readonly property string _quitName: String(appName).replace(/</g, "‹")
+        readonly property string _nextName: String(nextAppName).replace(/</g, "‹")
+        headerText: segueToStream ? qsTr("Play %1").arg(_nextName) : qsTr("Quit %1").arg(_quitName)
+        text: segueToStream ? qsTr("%1 closes first · unsaved progress is lost").arg(_quitName)
+                            : qsTr("Unsaved progress will be lost")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        acceptText: segueToStream ? qsTr("Quit and play") : qsTr("Quit")
+        affirmativeIsDanger: true
+        appShell: appsRoot.appShell
 
+        property bool _devOnly: false
         function quitApp() {
-            // The game to launch next, found by id now rather than by the row it had when the
-            // dialog opened (6.3.1). The list can change under an open dialog — a game synced
-            // in or out by StreamTweak inserts or removes a row — and the old row then named a
-            // different game, or none: createSessionForApp() read past the end of the list.
-            // Gone altogether means nothing happens, the running game included: quitting it
-            // for a launch that cannot follow would lose its progress for nothing.
+            if (_devOnly) { _devOnly = false; return }
+            var m = model ? model : appsRoot.gamesModel
+            // The game to launch next, found by id now (6.3.1): gone = nothing is quit.
             var nextIndex = -1
             if (segueToStream) {
-                nextIndex = appGrid.appModel.indexOfAppId(nextAppId)
+                nextIndex = m.indexOfAppId(nextAppId)
                 if (nextIndex < 0) {
                     console.warn("[quit] " + nextAppName + " is no longer on this host — nothing quit")
                     return
                 }
             }
-
             var component = Qt.createComponent("QuitSegue.qml")
             var params = {
                 "appName": appName,
                 "boxArt": boxArt,
                 "hostName": appsRoot.hostName,
-                "quitRunningAppFn": function() { appGrid.appModel.quitRunningApp() },
-                // A deliberate stop no longer puts the link back by itself — the question is
-                // put once, on returning to the host list.
+                "quitRunningAppFn": function() { m.quitRunningApp() },
                 "onQuitSucceededFn": function() {
                     if (appsRoot.appShell)
                         appsRoot.appShell.noteStreamEnded(appsRoot.computerIndex, appsRoot.hostName)
@@ -2640,11 +2181,7 @@ FocusScope {
             if (segueToStream) {
                 params.nextAppName = nextAppName
                 params.nextBoxArt  = nextBoxArt
-                params.nextSession = appGrid.appModel.createSessionForApp(nextIndex)
-                // The same record the direct-launch path keeps. onQuitSucceededFn above is
-                // deliberately not fired when a game follows — that is a swap, not the end of
-                // the evening — so without this the session we are about to start would end
-                // with nothing having noted that this host has a link to put back.
+                params.nextSession = m.createSessionForApp(nextIndex)
                 params.nextSessionEndedFn = function() {
                     if (appsRoot.appShell)
                         appsRoot.appShell.noteStreamEnded(appsRoot.computerIndex, appsRoot.hostName)
@@ -2660,39 +2197,26 @@ FocusScope {
         onClosed: appsRoot.focusLibrary()
     }
 
-    // A 410 from the host — see showHostNotice(). Yes relaunches the same entry, found again by
-    // id: the running-game copy a 2.0 server sends shares its name with the game itself.
+    // A 410 from the host: Yes relaunches the same entry, found again by id.
     NavigableMessageDialog {
         id: hostNoticeDialog
         property bool confirm: false
         property int appId: 0
         property string appName: ""
-        standardButtons: confirm ? (Dialog.Yes | Dialog.No) : Dialog.Ok
-
+        property bool _devOnly: false
+        // S25 (03/12/2026): the entry's name as the title, the host's words under it (they are the
+        // host's, never rewritten), the status bar; «Open again» | Cancel when the host asks to confirm.
+        headerText: String(appName).replace(/</g, "‹")
+        standardButtons: confirm ? (Dialog.Ok | Dialog.Cancel) : Dialog.Ok
+        acceptText: confirm ? qsTr("Open again") : ""
+        appShell: appsRoot.appShell
         onAccepted: {
-            if (!confirm || !appGrid.appModel) return
-            // The confirmation can be for an entry on another tab (a normal app replacing a
-            // running one); look there before giving up.
-            if (!appsRoot._selectAppIdAnyTab(appId)) return
-            if (appGrid.currentItem) appGrid.currentItem.launchOrResumeSelectedApp(true)
+            if (_devOnly) { _devOnly = false; return }
+            if (!confirm) return
+            if (!appsRoot._selectAnywhere(appId)) return
+            appsRoot.launchFocused(true)
         }
         onClosed: appsRoot.focusLibrary()
     }
 
-    AppSettingsDialog {
-        id: appSettingsDialog
-        onClosedByUser: {
-            // The panel can have reset this game's play time, which changes both the label on
-            // its row and — if it was the last played one — the order and the section heading.
-            // Done here rather than on the reset itself: while the panel is open its appIndex
-            // has to stay valid, and re-sorting under it would point that index at another
-            // game. See AppModel::resetPlaytime().
-            if (appGrid && appGrid.appModel) {
-                appGrid.appModel.refreshPlaytime()
-                appGrid.updateContinue()
-                appsRoot._playtimeEpoch++
-            }
-            appsRoot.focusLibrary()
-        }
-    }
 }

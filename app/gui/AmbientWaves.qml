@@ -75,8 +75,18 @@ Item {
     // a pale accent drawn at 2% would not show at all. Same strength in both themes since the
     // light floor stopped being near-white (08/10/2026): ×1.3 on grey-blue made them shout.
     property bool dark: false
-    readonly property color _ink: dark ? Theme.accent : Theme.ink
-    readonly property real  _k: 1.0
+    // 03/12/2026 (variant H «Velato», Marcello): two thirds grey, so the waves stop reading as a
+    // loud cyan — the accent is still there, a third of it.
+    readonly property color _accentInk: dark ? Theme.accent : Theme.ink
+    readonly property color _grey: Theme.light && !dark ? "#5c6b74" : "#8a979f"
+    readonly property color ink: Qt.rgba(_accentInk.r + (_grey.r - _accentInk.r) * 0.65,
+                                         _accentInk.g + (_grey.g - _accentInk.g) * 0.65,
+                                         _accentInk.b + (_grey.b - _accentInk.b) * 0.65, 1)
+    readonly property color _ink: ink
+    // How strong the waves are drawn, 1 = as designed. Home's floor in Dark lifts them (02/12/2026,
+    // variant C of docs/mockups/serie/onde), so they read under the veil there.
+    property real strength: 1.0
+    readonly property real  _k: strength
 
     clip: true
 

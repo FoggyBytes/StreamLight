@@ -3,276 +3,260 @@ import QtQuick 2.15
 import QtQuick.Controls 2.5
 import SdlGamepadKeyNavigation 1.0
 
-// Host "Options" chooser — a wide, centered modal popup showing the host actions as a
-// grid of tiles (emoji + short label) instead of the old dropdown list. Fully pad- and
-// mouse-navigable: D-pad moves between tiles, A/Enter/Space activates, B/Esc closes.
-// Items: [{ kind, icon, label, danger? }]; emits chosen(kind) on activation.
+/*
+ * Host "Options" — a MENU anchored to the dock's Options button (9.0.0, 26/11/2026).
+ *
+ * Marcello, alternative B of docs/mockups/vetro/EvoluzioneMockup.qml (topic 3): Options is opened
+ * from a button, so by the rule of plan §9.3 it is a menu beside what opened it, not a popup in
+ * the middle — a column of entries (a monochrome icon, the name, a note on the right; Delete last,
+ * in red, under a hairline), no veil over the page. Until 9.0.0 it was a centred 4 × 2 grid of
+ * tiles with colour emoji (the only colour picture in the app, drawn by Windows' emoji font).
+ *
+ * Same contract as before: items [{ kind, icon, iconSource?, label, danger?, disabled?, reason?,
+ * note?, since?, winMark? }], chosen(kind); it opens on the entry chosen last (by kind). D-pad
+ * up/down, A/Enter/Space activates, B/Esc closes; hover moves the cursor only with the mouse.
+ */
 Popup {
     id: dlg
 
-    // 7.0.0: the shared spring in and quick out (PopEnter/PopExit), off with Reduce animations.
-    // Grows out of the card's Options button, low on the left of the card (7.0.0).
-    transformOrigin: Popup.BottomLeft
-    enter: PopEnter { fromScale: 0.55 }
-    exit: PopExit {}
-
-    // Shared dialog measurements — see Theme.uiScale.
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
 
     property string hostName: ""
     property var    items: []
+    property Item   anchorItem: null
+    // S27 (04/12/2026): the profiles' X menu opens BESIDE its entry, to the right, its top on the
+    // entry's — a list item, not a button at the bottom of the screen.
+    property bool   beside: false
     signal chosen(string kind)
 
-    /*
-     * The tile the cursor was on last time (7.0.0, 09/10/2026): Options opens on it again, for
-     * as long as the app runs. By KIND, not by index — the tiles change with the host and its
-     * state (Wake, Tailscale, the link tile come and go), so an index would land on another one.
-     * ⚠️ Placed in onAboutToShow, before the popup is drawn. It was reset to the first tile in
-     * onOpened, after the opening animation: the cursor was seen on the last tile for the whole
-     * spring and then jumped to the top left.
-     */
+    // The entry the cursor was on last time: Options opens on it again (7.0.0), by kind.
     property string _lastKind: ""
     function _indexOfKind(kind) {
         for (var i = 0; i < dlg._count; i++) if (dlg.items[i].kind === kind) return i
         return -1
     }
-
-    // Four columns for seven or eight tiles (8.0.0): with the link, Windows Update and access
-    // tiles gone to the host section, three left Delete alone on a row of its own.
-    readonly property int _cols:  (_count === 7 || _count === 8) ? 4 : 3
-    readonly property int _cellW: dlg._px(200)
-    readonly property int _cellH: dlg._px(124)
     readonly property int _count: items ? items.length : 0
-    readonly property int _rows:  Math.max(1, Math.ceil(_count / _cols))
+    // G8 (S2, 01/12/2026): rows 48 high, the menu 480 wide, 8 inside.
+    readonly property int _rowH: Math.round(48 * Theme.k)
 
+    // The menu takes the status bar while it is open (G1 D6.2): A Choose · B Close.
+    property var appShell: null
+    readonly property var barHints: [
+        { btn: "A", key: "Enter", act: qsTr("Choose"), kind: "choose" },
+        { btn: "B", key: "Esc",   act: qsTr("Close"),  kind: "close" }
+    ]
+    function barAction(kind) {
+        if (kind === "choose") list._activate()
+        else if (kind === "close") dlg.close()
+    }
+    onAboutToHide: if (appShell) appShell.releaseBar(dlg)
+
+    // ⚠️ HomeScreen imports Controls 2.2, without Overlay: the parent is set here.
+    parent: Overlay.overlay
     modal: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    // A menu: nothing over the page (plan §9.3).
+    Overlay.modal: Item {}
     focus: true
-    anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    padding: dlg._px(28)
+    padding: Math.round(8 * Theme.k)
+    width: Math.round(480 * Theme.k)
+    property bool _above: true
+    transformOrigin: beside ? Popup.TopLeft : (_above ? Popup.BottomRight : Popup.TopRight)
+    enter: PopEnter { fromScale: 0.9 }
+    exit: PopExit {}
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: dlg._px(12)
+    background: LastraBackground {}
+
+    // Above the button, its right edge on the button's; below it when there is no room above.
+    function _place() {
+        if (!parent) return
+        var margin = _px(16), gap = _px(10)
+        if (!anchorItem) {
+            x = (parent.width - width) / 2
+            y = (parent.height - height) / 2
+            return
+        }
+        var p = anchorItem.mapToItem(parent, 0, 0)
+        if (beside) {
+            x = Math.min(p.x + anchorItem.width + gap, parent.width - width - margin)
+            y = Math.max(margin, Math.min(p.y, parent.height - height - margin))
+            return
+        }
+        _above = p.y - gap - height >= margin
+        y = _above ? p.y - gap - height : Math.min(parent.height - height - margin, p.y + anchorItem.height + gap)
+        x = Math.max(margin, Math.min(p.x + anchorItem.width - width, parent.width - width - margin))
     }
 
-    contentItem: Column {
-        spacing: dlg._px(18)
-
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("OPTIONS") + (dlg.hostName.length ? "  ·  " + dlg.hostName : "")
-            font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall); font.bold: true; font.letterSpacing: 1.6
-            color: Theme.text3
+    // The icon of an entry: one monochrome set (Windows' own icon font), drawn in the text colour.
+    function _glyph(kind) {
+        switch (kind) {
+        case "wake":         return ""   // power
+        case "wakeMac":      return ""   // lightning
+        case "testNetwork":  return ""   // wi-fi bars
+        case "pyrowaveTest": return ""   // diagnostic
+        case "theme":        return Theme.light ? "\uE708" : "\uE706"   // moon · sun
+        case "viewDetails":  return ""   // info
+        case "rename":       return ""   // edit
+        case "background":   return ""   // photo
+        case "delete":       return ""   // delete
+        case "updateHost":   return ""   // sync
+        case "linkSpeed":    return ""   // ethernet
+        default:             return ""   // more
         }
+    }
+    // Windows 11 names it Segoe Fluent Icons, Windows 10 Segoe MDL2 Assets — same code points.
+    readonly property string _iconFamily: Qt.fontFamilies().indexOf("Segoe Fluent Icons") >= 0
+                                          ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
 
-        GridView {
-            id: grid
-            anchors.horizontalCenter: parent.horizontalCenter
-            width:  dlg._cols * dlg._cellW
-            height: dlg._rows * dlg._cellH
-            cellWidth:  dlg._cellW
-            cellHeight: dlg._cellH
-            model: dlg.items
-            focus: true
-            interactive: false
-            keyNavigationEnabled: true
-            keyNavigationWraps: false
-            currentIndex: 0
-            onCurrentIndexChanged: if (dlg.opened && currentIndex >= 0 && currentIndex < dlg._count)
-                                       dlg._lastKind = dlg.items[currentIndex].kind
+    contentItem: ListView {
+        id: list
+        implicitHeight: contentHeight
+        height: contentHeight
+        model: dlg.items
+        focus: true
+        interactive: false
+        keyNavigationEnabled: true
+        keyNavigationWraps: false
+        currentIndex: 0
+        spacing: 0
+        onCurrentIndexChanged: if (dlg.opened && currentIndex >= 0 && currentIndex < dlg._count)
+                                   dlg._lastKind = dlg.items[currentIndex].kind
 
-            // The focus glides (7.0.0): with the pad or the keyboard, the lit tile is one shape
-            // that slides between tiles; the tiles then draw no light.
-            // ⚠️ Moved by the GridView, and only for a step the user took (09/10/2026). It had a
-            // spring of its own on x and y, so every opening — currentIndex back to 0 — flew it
-            // from the tile chosen last time across the grid.
-            property bool _stepping: false
-            Timer { id: stepWindow; interval: 350; onTriggered: grid._stepping = false }
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Left || event.key === Qt.Key_Right
-                        || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
-                    grid._stepping = true
-                    stepWindow.restart()
-                }
-                event.accepted = false
+        function _activate() {
+            if (currentIndex >= 0 && currentIndex < dlg._count) {
+                var it = dlg.items[currentIndex]
+                if (it.disabled === true) return
+                dlg.chosen(it.kind)
             }
-            highlightFollowsCurrentItem: true
-            highlightMoveDuration: Theme.reduceAnimations || !grid._stepping ? 0 : 120
-            readonly property bool _glide: SdlGamepadKeyNavigation.inputMode === "key" && !Theme.reduceAnimations
-            readonly property bool _curDanger: currentIndex >= 0 && dlg.items && currentIndex < dlg.items.length
-                                               && dlg.items[currentIndex].danger === true
-            highlight: Item {
-              Rectangle {
-                visible: grid._glide && grid.currentItem !== null
-                anchors.fill: parent
-                anchors.margins: 8
-                radius: dlg._px(10)
-                // The focused tile's glass, as on every focused button (05/11/2026, variant A
-                // of docs/mockups/pulsanti): the wash tinted 22% under a 2 px border.
-                color: grid._curDanger ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22)
-                                       : Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
-                border.color: grid._curDanger ? Theme.danger : Theme.accentFill
-                border.width: 2
-              }
+        }
+        Keys.onReturnPressed: function(event) { _activate(); event.accepted = true }
+        Keys.onEnterPressed:  function(event) { _activate(); event.accepted = true }
+        Keys.onSpacePressed:  function(event) { _activate(); event.accepted = true }
+
+        delegate: Item {
+            id: row
+            width: list.width
+            // Delete stands under a hairline of its own.
+            height: dlg._rowH + (_danger ? dlg._px(9) : 0)
+            readonly property bool _sel:      list.currentIndex === index
+            readonly property bool _danger:   modelData.danger === true
+            readonly property bool _disabled: modelData.disabled === true
+            readonly property bool _hasImg:   modelData.iconSource !== undefined && modelData.iconSource !== ""
+            readonly property color _ink:     _danger ? Theme.danger : Theme.text
+
+            Rectangle {
+                visible: row._danger
+                x: dlg._px(10); width: parent.width - dlg._px(20); height: 1
+                y: dlg._px(4)
+                color: Theme.line
             }
-
-            function _activate() {
-                if (currentIndex >= 0 && dlg.items && currentIndex < dlg.items.length) {
-                    var it = dlg.items[currentIndex]
-                    if (it.disabled === true) return     // greyed, unusable
-                    dlg.chosen(it.kind)
+            Rectangle {
+                id: cell
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: dlg._rowH
+                // Concentric with the menu (G8 D5, Marcello 01/12/2026): the menu's radius less
+                // the room between them, so the two curves run parallel.
+                radius: Math.max(0, dlg.background.radius - dlg.padding)
+                color: row._sel ? Qt.rgba(row._danger ? Theme.danger.r : Theme.accentFill.r,
+                                          row._danger ? Theme.danger.g : Theme.accentFill.g,
+                                          row._danger ? Theme.danger.b : Theme.accentFill.b, 0.16)
+                                : (rowMouse.containsMouse ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
+                                                          : "transparent")
+                opacity: row._disabled ? 0.4 : 1.0      // G4 D5
+                FocusGlow {
+                    anchors.fill: parent; radius: parent.radius
+                    inset: true
+                    visible: row._sel && SdlGamepadKeyNavigation.inputMode === "key"
+                    hue: row._danger ? Theme.danger : (Theme.light ? Theme.ink : Theme.accentFill)
                 }
-            }
-            Keys.onReturnPressed: function(event) { _activate(); event.accepted = true }
-            Keys.onEnterPressed:  function(event) { _activate(); event.accepted = true }
-            Keys.onSpacePressed:  function(event) { _activate(); event.accepted = true }
 
-            delegate: Item {
-                id: tile
-                width: grid.cellWidth
-                height: grid.cellHeight
-
-                // The tiles arrive one after another when the grid opens (7.0.0): each rises
-                // 10 px and fades in, 20 ms after the one before.
-                property real _in: 1
-                opacity: _in
-                transform: Translate { y: (1 - tile._in) * dlg._px(10) }
-                Connections {
-                    target: dlg
-                    function onAboutToShow() {
-                        if (Theme.reduceAnimations) { tile._in = 1; return }
-                        tile._in = 0
-                        tileIn.restart()
-                    }
-                }
-                SequentialAnimation {
-                    id: tileIn
-                    PauseAnimation { duration: 30 + index * 20 }
-                    NumberAnimation { target: tile; property: "_in"; to: 1; duration: 170; easing.type: Easing.OutCubic }
-                }
-                readonly property bool _sel:      grid.currentIndex === index
-                readonly property bool _danger:   modelData.danger === true
-                readonly property bool _disabled: modelData.disabled === true
-                readonly property bool _hasImg:   modelData.iconSource !== undefined && modelData.iconSource !== ""
-                readonly property bool _winMark:  modelData.winMark === true
-
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    radius: dlg._px(10)
-                    opacity: _disabled ? 0.4 : 1.0
-                    // At rest the host card's wash and hairline (05/11/2026; it was 4% under
-                    // Theme.line, fainter than every other button).
-                    color: (_sel && grid._glide) ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                         : _sel ? (_danger ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.22)
-                                           : Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22))
-                                : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                    border.color: (_sel && !grid._glide) ? (_danger ? Theme.danger : Theme.accentFill)
-                                       : Theme.lineHigh
-                    border.width: (_sel && !grid._glide) ? 2 : 1
-
-                    // Same snap as every other focusable thing in the app.
-                    Behavior on scale {
-                        enabled: !Theme.reduceAnimations
-                        NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
-                    }
-                    // 7.0.0: a press dips it before it springs back.
-                    scale: Theme.reduceAnimations ? 1.0 : tileMouse.pressed ? 0.96 : _sel ? 1.04 : 1.0
-
-                    Column {
+                // The icon: Tailscale keeps its own mark (an SVG in both themes), the Windows
+                // mark its four squares; everything else from the icon font.
+                Item {
+                    id: iconBox
+                    x: dlg._px(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: dlg._px(22); height: dlg._px(22)
+                    Image {
+                        // A little under the box (Marcello, 01/12/2026): the Tailscale mark filled it
+                        // and stood bigger than the font icons beside it.
                         anchors.centerIn: parent
-                        spacing: dlg._px(10)
-                        // Icon: an SVG image when iconSource is set, else the emoji glyph.
-                        Item {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: dlg._px(32); height: dlg._px(32)
-                            Image {
-                                anchors.centerIn: parent
-                                visible: _hasImg
-                                source: modelData.iconSource || ""
-                                width: dlg._px(30); height: dlg._px(30)
-                                sourceSize.width: 60; sourceSize.height: 60
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                            }
-                            Label {
-                                anchors.centerIn: parent
-                                visible: !_hasImg && !_winMark
-                                text: modelData.icon || ""
-                                font.pixelSize: dlg._px(Theme.fontH1)
-                            }
-                            // The Windows mark, drawn — the same four squares and colours as the
-                            // Power dialog's (PowerDialog.WinMark), at tile size: 2×12 + 2 = 26 px,
-                            // the footprint of the emoji glyphs beside it. Grid fills row by row:
-                            // top left, top right, bottom left, bottom right.
-                            Grid {
-                                anchors.centerIn: parent
-                                visible: _winMark
-                                columns: 2
-                                spacing: dlg._px(2)
-                                Repeater {
-                                    model: ["#6CD2FE", "#4ACFFF", "#38C0FF", "#20AEFF"]
-                                    Rectangle {
-                                        required property string modelData
-                                        width: dlg._px(12); height: dlg._px(12)
-                                        color: modelData
-                                    }
-                                }
-                            }
-                        }
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: grid.cellWidth - dlg._px(28)
-                            text: modelData.label
-                            color: (_danger && _sel) ? Qt.lighter(Theme.danger, 1.25) : Theme.text
-                            font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontSmall); font.bold: _sel
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                        }
-                        // Why a greyed tile is greyed. Two or three words — the tile is small and
-                        // the question is only "is this worth going to fix?", not "what is it".
-                        // Without it a disabled tile is a dead end: the app says why everywhere
-                        // else it withholds something, and this dialog was the exception.
-                        // On a live tile, `note` takes the same place: a fact worth seeing before
-                        // choosing it (7.0.0 — PyroWave Test: when it last ran, and its answer).
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: grid.cellWidth - dlg._px(28)
-                            visible: text.length > 0
-                            text: _disabled ? (modelData.reason || "") : (modelData.note || "")
-                            color: Theme.text3
-                            font.family: Theme.family; font.pixelSize: dlg._px(Theme.fontCaption)
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                        }
-                        // NEW on a tile the installed release added or rebuilt (7.0.0).
-                        NewBadge {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            since: modelData.since || ""
+                        width: dlg._px(17); height: width
+                        visible: row._hasImg
+                        source: modelData.iconSource || ""
+                        sourceSize.width: width * 3; sourceSize.height: height * 3
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                    }
+                    Grid {
+                        anchors.centerIn: parent
+                        visible: !row._hasImg && modelData.winMark === true
+                        columns: 2; spacing: dlg._px(2)
+                        Repeater {
+                            model: ["#6CD2FE", "#4ACFFF", "#38C0FF", "#20AEFF"]
+                            Rectangle { required property string modelData; width: dlg._px(9); height: dlg._px(9); color: modelData }
                         }
                     }
-
-                    MouseArea {
-                        id: tileMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: _disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
-                        // Hover selects only with the mouse in hand, as on the host page: a
-                        // pointer parked over the grid must not move the pad's tile (#24).
-                        onEntered: if (SdlGamepadKeyNavigation.inputMode !== "key") grid.currentIndex = index
-                        onClicked: if (!_disabled) dlg.chosen(modelData.kind)
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !row._hasImg && modelData.winMark !== true
+                        text: dlg._glyph(modelData.kind)
+                        font.family: dlg._iconFamily
+                        font.pixelSize: dlg._px(18)
+                        color: row._ink
                     }
+                }
+                Row {
+                    anchors.left: iconBox.right; anchors.leftMargin: dlg._px(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: dlg._px(8)
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: row._ink
+                        font.family: Theme.family
+                        font.pixelSize: Theme.pxBody
+                        font.weight: row._sel ? Font.DemiBold : Font.Normal
+                    }
+                    NewBadge {
+                        anchors.verticalCenter: parent.verticalCenter
+                        since: modelData.since || ""
+                    }
+                }
+                // Why a greyed entry is greyed, or a fact worth seeing before choosing it
+                // (PyroWave Test: when it last ran, and its answer).
+                Text {
+                    anchors.right: parent.right; anchors.rightMargin: dlg._px(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, dlg._px(150))
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                    text: row._disabled ? (modelData.reason || "") : (modelData.note || "")
+                    color: Theme.text3
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: row._disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    // Hover moves the cursor only with the mouse in hand (#24).
+                    onEntered: if (SdlGamepadKeyNavigation.inputMode !== "key") list.currentIndex = index
+                    onClicked: if (!row._disabled) dlg.chosen(modelData.kind)
                 }
             }
         }
     }
 
-    onAboutToShow: grid.currentIndex = Math.max(0, dlg._indexOfKind(dlg._lastKind))
-    onOpened: grid.forceActiveFocus()
+    onAboutToShow: {
+        list.currentIndex = Math.max(0, dlg._indexOfKind(dlg._lastKind))
+        dlg._place()
+        if (appShell) appShell.takeOverBar(dlg)
+    }
+    onHeightChanged: if (visible) dlg._place()
+    onOpened: list.forceActiveFocus()
     onClosed: { if (typeof stackView !== "undefined" && stackView) stackView.forceActiveFocus() }
 }

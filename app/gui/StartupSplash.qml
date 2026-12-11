@@ -1,4 +1,4 @@
-// ⚠️ Unversioned on purpose, like AmbientWaves: QtQuick.Effects and a versioned
+// ⚠️ Unversioned on purpose, like UpdateScreen: QtQuick.Effects and a versioned
 // `import QtQuick 2.15` do not mix safely, and qmlcachegen would not say so at build time.
 import QtQuick
 import QtQuick.Effects
@@ -12,8 +12,8 @@ import InputHints 1.0
  * The opening animation (6.0.0): "B · Scia di luce", chosen by Marcello from a mockup of three
  * on 18/09/2026.
  *
- * It is NOT a screen of its own. The waves are AmbientBackground's — the same floor Home stands
- * on, so when Home fades in nothing under it restarts — and this item drives how far they have
+ * It is NOT a screen of its own. The background is AppShell's — 9.0.0 (plan phase 7): Nebbia
+ * rising from below, where the waves rose until 8.8.x — and this item drives how far it has
  * risen (`rise`). It adds what sits above the waves — the icon, a ring, the wordmark — and
  * publishes `homeOpacity`, which AppShell puts on the page, the clock and the status bar.
  *
@@ -115,7 +115,7 @@ FocusScope {
     readonly property bool blocking: running && (t < fadeAt || (choice && !_picked))
     /** 0 while the splash owns the screen, 1 once Home does. */
     readonly property real homeOpacity: running ? _inOut(_clamp((t - fadeAt) / (total - fadeAt))) : 1
-    /** How far the waves have risen — AppShell hands it to AmbientBackground. 1 when not running. */
+    /** How far the background has risen — AppShell hands it to its Nebbia. 1 when not running. */
     readonly property real rise: running ? _outCubic(_clamp(t / 1.6)) : 1
 
     // Wall-clock origin of t, in ms (Date.now()). 0 until the picture starts moving.
@@ -131,6 +131,9 @@ FocusScope {
     // The accent, half way to white: what a letter shows at the peak of its glow.
     // 7.0.0, Light: the splash stands on the app's floor, which is pale there, and a glow half
     // way to white would not show on it — so the peak is the ink, the accent darkened to hold.
+    // The letters before they glow (25/11/2026): light on the dark Nebbia, the theme's dark text on
+    // the pale one of Light — white letters on a saturated haze read poorly there.
+    readonly property color _word0: Theme.light ? Theme.text : Theme.stageText
     readonly property color _hot: Theme.light ? Theme.ink
                                   : Qt.rgba(Theme.accent.r + (1 - Theme.accent.r) * 0.55,
                                             Theme.accent.g + (1 - Theme.accent.g) * 0.55,
@@ -361,7 +364,7 @@ FocusScope {
                 opacity: splash._ch * (splash._counting ? 1 : 0)
                 Behavior on opacity {
                     enabled: !Theme.reduceAnimations
-                    NumberAnimation { duration: 300 }
+                    NumberAnimation { duration: Theme.motionSlow }
                 }
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
@@ -458,7 +461,7 @@ FocusScope {
                         font.pixelSize: splash._fontPx
                         font.bold: true
                         // White-hot while it glows, then the normal text colour.
-                        color: Qt.tint(Theme.text, Qt.rgba(splash._hot.r, splash._hot.g,
+                        color: Qt.tint(splash._word0, Qt.rgba(splash._hot.r, splash._hot.g,
                                                            splash._hot.b, letter._glow))
                     }
                 }
@@ -469,7 +472,12 @@ FocusScope {
     // ── 8.2.0: the choice ─────────────────────────────────────────────────────────────────
     // A button with its prompt: the pad glyph while a pad is in use, the key otherwise. Tinted
     // by the accent only when the D-pad has focused it (8.3.0; glass, not a fill, since 05/11/2026).
-    component ChoiceButton: Rectangle {
+    // 9.0.0: the app's control (ReliefFill) on the floor and its waves, a rounded rectangle rather
+    // than a pill (26/11/2026), its prompt the app's own (ActionHint).
+    // S50 (08/12/2026, Marcello): the app's one button in its big size (DialogButton big, G8) —
+    // 56 high, radius 8, the accent hue on focus, Medium words, the press that dips — with the pad
+    // glyph kept inside, since this screen has no status bar. It was a 58-high slab of its own.
+    component ChoiceButton: Item {
         id: btn
         property string buttonKey: "A"
         property string keyLabel: "Enter"
@@ -484,62 +492,56 @@ FocusScope {
         // Where the pointer is, in scene coordinates — see splash._pointerAt().
         signal touched(real x, real y)
 
-        readonly property color _fg: Theme.text
+        readonly property color _fg: Theme.light ? Theme.text : Theme.stageText
 
-        height: Math.round(58 * btn.u)
-        width: btnRow.implicitWidth + Math.round(48 * btn.u)
-        radius: height / 2
-        // Glass (05/11/2026, variant A of docs/mockups/pulsanti): a wash under Theme.lineHigh,
-        // brighter under the pointer; focused, the wash tinted by the accent (22%) under a
-        // 2 px accent border. It used to fill with the accent when focused.
-        color: focused ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b,
-                                 btnMouse.containsMouse ? 0.28 : 0.22)
-                       : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b,
-                                 btnMouse.containsMouse ? 0.15 : 0.08)
-        border.color: focused ? Theme.accentFill : Theme.lineHigh
-        border.width: focused ? Math.max(2, 2 * btn.u) : Math.max(1, 1.5 * btn.u)
+        readonly property real _k: Theme.k
+        height: Math.round(56 * btn._k)
+        // Always as wide as with its prompt, so the buttons do not resize as the focus moves; the
+        // row inside is centred, so a button without its prompt has its words in the middle
+        // (S50, Marcello: they stood off to the right of an empty glyph's place).
+        width: Math.max(Math.round(160 * btn._k),
+                        hint.implicitWidth + btnRow.spacing + label.implicitWidth + Math.round(64 * btn._k))
+
+        PressBounce { id: press; down: btnMouse.pressed }
+        scale: press.scale
+        Behavior on scale {
+            enabled: !Theme.reduceAnimations
+            NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
+        }
+
+        ReliefFill {
+            anchors.fill: parent
+            radius: Math.round(8 * btn._k)
+            u: btn.u
+            hot: btn.focused
+            hue: Theme.accentFill
+            hovered: btnMouse.containsMouse
+            onPicture: !Theme.light
+        }
 
         Row {
             id: btnRow
             anchors.centerIn: parent
-            spacing: Math.round(12 * btn.u)
+            spacing: Math.round(12 * btn._k)
 
-            // Hidden by opacity, not removed: the buttons keep their width as the focus moves.
-            PadGlyph {
-                visible: InputHints.padActive
-                opacity: btn.showPrompt ? 1 : 0
+            // Out of the row when hidden (the button's width keeps its place, see above).
+            ActionHint {
+                id: hint
+                visible: btn.showPrompt
                 anchors.verticalCenter: parent.verticalCenter
                 buttonKey: btn.buttonKey
-                label: btn.buttonKey
-                size: Math.round(26 * btn.u)
-            }
-            Rectangle {
-                visible: !InputHints.padActive
-                opacity: btn.showPrompt ? 1 : 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(height, capText.implicitWidth + Math.round(14 * btn.u))
-                height: Math.round(24 * btn.u)
-                radius: Math.round(6 * btn.u)
-                color: "transparent"
-                border.color: Qt.rgba(btn._fg.r, btn._fg.g, btn._fg.b, 0.45)
-                border.width: 1
-                Text {
-                    id: capText
-                    anchors.centerIn: parent
-                    text: btn.keyLabel
-                    color: btn._fg
-                    font.family: Theme.family
-                    font.pixelSize: Math.max(11, Math.round(12 * btn.u))
-                    font.bold: true
-                }
+                keyLabel: btn.keyLabel
+                size: Math.round(26 * btn._k)
+                onDark: !Theme.light
             }
             Text {
+                id: label
                 anchors.verticalCenter: parent.verticalCenter
                 text: btn.text
                 color: btn._fg
                 font.family: Theme.family
-                font.pixelSize: Math.round(Theme.fontTitle * btn.u)
-                font.weight: btn.focused ? Font.DemiBold : Font.Medium
+                font.pixelSize: Theme.pxTitle
+                font.weight: Font.Medium                // G5 D7, as DialogButton
             }
         }
 
@@ -596,13 +598,13 @@ FocusScope {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("StreamLight opens in %1 s").arg(Math.ceil(splash.cdLeft))
-            color: Theme.text3
+            color: Theme.light ? Theme.text2 : Theme.stageText2
             font.family: Theme.family
             font.pixelSize: Math.round(Theme.fontBody * splash._u)
             opacity: splash._counting ? 1 : 0
             Behavior on opacity {
                 enabled: !Theme.reduceAnimations
-                NumberAnimation { duration: 300 }
+                NumberAnimation { duration: Theme.motionSlow }
             }
         }
     }

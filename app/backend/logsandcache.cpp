@@ -3,6 +3,7 @@
 #include "path.h"
 #include "logfile.h"
 #include "backend/boxartmanager.h"
+#include "backend/gameart.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -105,15 +106,27 @@ void LogsAndCache::refresh()
                  + count(m_Dumps, "crash dump", "crash dumps") + QStringLiteral(" · ")
                  + sizeText(logBytes);
 
+    // 9.0.0: the games' wallpapers and logos sit in art\ beside the covers and are counted
+    // apart; their ".checked" markers are bookkeeping, counted in the size only.
     m_Covers = 0;
+    int art = 0;
     qint64 coverBytes = 0;
+    const QString artDir = QDir::cleanPath(Path::getBoxArtCacheDir() + QStringLiteral("/art"));
     QDirIterator it(Path::getBoxArtCacheDir(), QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         it.next();
-        m_Covers++;
         coverBytes += it.fileInfo().size();
+        if (QDir::cleanPath(it.fileInfo().absolutePath()) == artDir) {
+            if (!it.fileName().endsWith(QStringLiteral(".checked"))) art++;
+        }
+        else {
+            m_Covers++;
+        }
     }
-    m_CoverSummary = count(m_Covers, "cover", "covers") + QStringLiteral(" · ") + sizeText(coverBytes);
+    m_CoverSummary = count(m_Covers, "cover", "covers")
+                   + (art > 0 ? QStringLiteral(" · ") + count(art, "game picture", "game pictures") : QString())
+                   + QStringLiteral(" · ") + sizeText(coverBytes);
+    m_Covers += art;
 
     emit changed();
 }
@@ -189,10 +202,11 @@ QString LogsAndCache::clearCoverCache()
         QDir().rmdir(d.filePath());
     }
     BoxArtManager::forgetCheckedCovers();
+    GameArtStore::get()->forgetAll();
     qInfo() << "Cleared cover cache:" << removed << "removed," << failed << "failed";
 
     refresh();
-    QString text = QStringLiteral("Removed ") + count(removed, "cover", "covers");
+    QString text = QStringLiteral("Removed ") + count(removed, "file", "files");
     if (failed > 0) {
         text += QStringLiteral(" · ") + QString::number(failed) + QStringLiteral(" in use not removed");
     }

@@ -6,21 +6,22 @@ import QtQuick.Layouts 1.3
 
 // Settings → TV (8.4.0): pairing an LG TV with this PC. Look for TVs, pick one (A on it pairs),
 // then the TV asks — Allow is pressed with the TV's own remote — and the dialog moves on by itself.
-// Built as SyncRestartDialog and UpdateDialog are: the same Popup, scrim, eyebrow, centred lines,
-// Spinner, SuccessTick and DialogButtons. ⚠️ A popup here is always built on the app's own pieces.
+//
+// S39 (08/12/2026, Marcello): on the app's popup (NavigableDialog), as Update host (S18) — the
+// footer's buttons follow the step: Cancel while looking and waiting, Look again | Cancel when
+// nothing answered or the pairing failed, Close once paired. Lines without full stops, no «⚠».
 //
 // The work is the service's (TvLink); this only follows TvLink's state. Cancel while the TV is
 // asking hangs up the pipe, and the service stops waiting.
-Popup {
+NavigableDialog {
     id: pop
 
-    enter: PopEnter {}
-    exit: PopExit {}
+    // Opened by SettingsScreen.devTvPair with a step drawn as it would be ("search", "choose",
+    // "prompt", "none", "done", "failed"): nothing is looked for or paired.
+    property string devMode: ""
 
-    readonly property real _u: Theme.uiScale
-    function _px(n) { return Math.round(n * _u) }
-
-    readonly property string mode: TvLink.searching ? "search"
+    readonly property string mode: devMode.length > 0 ? devMode
+                                 : TvLink.searching ? "search"
                                  : TvLink.pairState === TvLink.PairConnecting ? "connecting"
                                  : TvLink.pairState === TvLink.PairPrompt ? "prompt"
                                  : TvLink.pairState === TvLink.PairDone ? "done"
@@ -28,54 +29,74 @@ Popup {
                                  : TvLink.found.length > 0 ? "choose"
                                  : "none"
     readonly property bool _waiting: mode === "search" || mode === "connecting" || mode === "prompt"
+    readonly property bool _retry: mode === "none" || mode === "failed"
+    readonly property var _found: devMode === "choose" ? [{ name: "LG OLED C5", ip: "192.168.1.20" }] : TvLink.found
 
     // Two TVs of the same model would read the same: the address tells them apart.
     function _label(tv) {
         var same = 0
-        for (var i = 0; i < TvLink.found.length; i++)
-            if (TvLink.found[i].name === tv.name) same++
+        for (var i = 0; i < _found.length; i++)
+            if (_found[i].name === tv.name) same++
         return same > 1 ? tv.name + " · " + tv.ip.split(".").pop() : tv.name
     }
 
     function start() {
+        devMode = ""
         TvLink.resetPair()
         TvLink.discover()
         open()
     }
 
-    function _focusForMode() {
-        if (mode === "choose" && tvRepeater.count > 0) tvRepeater.itemAt(0).forceActiveFocus()
-        else if (mode === "none")                     searchAgainBtn.forceActiveFocus()
-        else                                          closeBtn.forceActiveFocus()
+    standardButtons: _retry ? (Dialog.Apply | Dialog.Cancel)
+                   : mode === "done" ? Dialog.Close
+                   : Dialog.Cancel
+    acceptText: _retry ? qsTr("Look again") : ""
+    holdOnOutsideClick: true
+    // With the cursor on a TV the bar says what A does there (G1 D8.2); on the footer, its own prompts.
+    property int _tvFocus: 0
+    hintsOverride: _tvFocus > 0 ? [
+        { btn: "A", key: "Enter", act: qsTr("Pair"), kind: "pair" },
+        { btn: "B", key: "Esc", act: qsTr("Cancel"), kind: "b" }
+    ] : null
+    onHintAction: function(kind) {
+        if (kind === "b") { reject(); return }
+        for (var i = 0; i < tvRepeater.count; i++)
+            if (tvRepeater.itemAt(i).activeFocus) { tvRepeater.itemAt(i).activated(); break }
     }
-    onModeChanged: Qt.callLater(_focusForMode)
-    onOpened: Qt.callLater(_focusForMode)
-
-    modal: true
-    Overlay.modal: Rectangle { color: Theme.scrim }
-    focus: true
-    anchors.centerIn: Overlay.overlay
+    onApplied: { if (devMode.length === 0) { TvLink.resetPair(); TvLink.discover() } }
+    onButtonsUp: if (mode === "choose" && tvRepeater.count > 0) tvRepeater.itemAt(tvRepeater.count - 1).forceActiveFocus()
     // B closes it; while pairing, closing is a cancel.
-    closePolicy: Popup.CloseOnEscape
-    onAboutToHide: if (TvLink.pairState === TvLink.PairConnecting || TvLink.pairState === TvLink.PairPrompt) TvLink.cancelPair()
-    padding: pop._px(28)
+    onAboutToHide: if (devMode.length === 0 && (TvLink.pairState === TvLink.PairConnecting
+                                                || TvLink.pairState === TvLink.PairPrompt)) TvLink.cancelPair()
+    Connections {
+        target: pop
+        function onClosed() { pop.devMode = "" }
+    }
+
+    Timer {
+        id: _focusForMode
+        interval: 120
+        onTriggered: {
+            if (pop.mode === "choose" && tvRepeater.count > 0) { tvRepeater.itemAt(0).forceActiveFocus(); return }
+            var b = pop.standardButton(pop._retry ? Dialog.Apply : pop.mode === "done" ? Dialog.Close : Dialog.Cancel)
+            if (b) b.forceActiveFocus(Qt.TabFocus)
+        }
+    }
+    onModeChanged: _focusForMode.restart()
+    onOpened: _focusForMode.restart()
+
     implicitWidth: Math.min(pop._px(640), (Overlay.overlay ? Overlay.overlay.width : pop._px(640)) - pop._px(96))
 
-    background: Rectangle {
-        color: Theme.card
-        border.color: Theme.line
-        border.width: 1
-        radius: pop._px(12)
-    }
-
-    contentItem: ColumnLayout {
+    ColumnLayout {
+        // As wide as the popup: with a short line only (one TV found) the column shrank to it and
+        // the title stood off centre.
+        width: pop.availableWidth
         spacing: pop._px(18)
 
-        // Eyebrow
         Label {
-            text: qsTr("SET UP A TV")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall); font.bold: true; font.letterSpacing: 1.6
-            color: Theme.text3
+            text: qsTr("Set up a TV")
+            font.family: Theme.family; font.pixelSize: Theme.pxH2; font.weight: Font.DemiBold
+            color: Theme.text
             Layout.alignment: Qt.AlignHCenter
         }
 
@@ -92,14 +113,14 @@ Popup {
             Label {
                 text: pop.mode === "search" ? qsTr("Looking for LG TVs on this network…")
                     : pop.mode === "connecting" ? qsTr("Connecting to the TV…")
-                    : qsTr("The TV is asking. Choose Allow with the TV's remote.")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); color: Theme.text
+                    : qsTr("Choose Allow on the TV with its remote")
+                font.family: Theme.family; font.pixelSize: Theme.pxBody; color: Theme.text
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
             Label {
                 visible: pop.mode === "search"
-                text: qsTr("LG webOS TVs only — other brands are not supported. Turn the TV on if it is not found.")
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontSmall); color: Theme.text2
+                text: qsTr("LG webOS TVs only · turn the TV on if it is not found")
+                font.family: Theme.family; font.pixelSize: Theme.pxSmall; color: Theme.text2
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
         }
@@ -110,22 +131,26 @@ Popup {
             Layout.fillWidth: true
             spacing: pop._px(10)
             Label {
-                text: TvLink.found.length === 1 ? qsTr("Found one TV. Pair it with this PC?")
-                                                : qsTr("Found %1 TVs. Which one is this PC plugged into?").arg(TvLink.found.length)
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); color: Theme.text
+                text: pop._found.length === 1 ? qsTr("Found one TV · pair it with this PC?")
+                                              : qsTr("Found %1 TVs · which one is this PC plugged into?").arg(pop._found.length)
+                font.family: Theme.family; font.pixelSize: Theme.pxBody; color: Theme.text
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
             Repeater {
                 id: tvRepeater
-                model: pop.mode === "choose" ? TvLink.found : []
+                model: pop.mode === "choose" ? pop._found : []
                 DialogButton {
                     required property var modelData
                     required property int index
                     Layout.alignment: Qt.AlignHCenter
                     text: pop._label(modelData)
                     affirmative: true
-                    onActivated: TvLink.pair(modelData.ip, modelData.name)
-                    Keys.onDownPressed: (index + 1 < tvRepeater.count ? tvRepeater.itemAt(index + 1) : closeBtn).forceActiveFocus()
+                    onActiveFocusChanged: pop._tvFocus += activeFocus ? 1 : -1
+                    onActivated: if (pop.devMode.length === 0) TvLink.pair(modelData.ip, modelData.name)
+                    Keys.onDownPressed: {
+                        if (index + 1 < tvRepeater.count) tvRepeater.itemAt(index + 1).forceActiveFocus()
+                        else { var c = pop.standardButton(Dialog.Cancel); if (c) c.forceActiveFocus(Qt.TabFocus) }
+                    }
                     Keys.onUpPressed: if (index > 0) tvRepeater.itemAt(index - 1).forceActiveFocus()
                 }
             }
@@ -134,8 +159,8 @@ Popup {
         // ── Nothing found ─────────────────────────────────────────────────────
         Label {
             visible: pop.mode === "none"
-            text: qsTr("No LG TV answered. Turn it on, check it is on this network, and look again.")
-            font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody); color: Theme.text
+            text: qsTr("No LG TV answered · turn it on, check it is on this network, and look again")
+            font.family: Theme.family; font.pixelSize: Theme.pxBody; color: Theme.text
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
         }
 
@@ -152,36 +177,13 @@ Popup {
             }
             Label {
                 text: pop.mode === "done"
-                      ? (TvLink.input > 0 ? qsTr("Paired. This PC is on HDMI %1 (%2).").arg(TvLink.input).arg(TvLink.inputs[TvLink.input - 1])
-                                          : qsTr("Paired. Pick this PC's input in Settings → TV."))
-                      : "⚠ " + (TvLink.pairError === "denied on the TV" ? qsTr("The TV said no.") : TvLink.pairError)
-                font.family: Theme.family; font.pixelSize: pop._px(Theme.fontBody)
+                      ? (TvLink.input > 0 && TvLink.inputs.length >= TvLink.input
+                         ? qsTr("Paired · this PC is on HDMI %1 (%2)").arg(TvLink.input).arg(TvLink.inputs[TvLink.input - 1])
+                         : qsTr("Paired · pick this PC's input below"))
+                      : (pop.devMode === "failed" || TvLink.pairError === "denied on the TV" ? qsTr("The TV said no") : TvLink.pairError)
+                font.family: Theme.family; font.pixelSize: Theme.pxBody
                 color: pop.mode === "done" ? Theme.inkText : Theme.danger
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; Layout.fillWidth: true
-            }
-        }
-
-        // ── Footer ────────────────────────────────────────────────────────────
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: pop._px(4)
-            spacing: pop._px(14)
-
-            DialogButton {
-                id: searchAgainBtn
-                visible: pop.mode === "none" || pop.mode === "failed"
-                text: qsTr("Look again")
-                affirmative: true
-                onActivated: { TvLink.resetPair(); TvLink.discover() }
-                Keys.onRightPressed: closeBtn.forceActiveFocus()
-            }
-            DialogButton {
-                id: closeBtn
-                text: pop.mode === "done" ? qsTr("Done") : qsTr("Cancel")
-                affirmative: pop.mode === "done"
-                onActivated: pop.close()
-                Keys.onLeftPressed: if (searchAgainBtn.visible) searchAgainBtn.forceActiveFocus()
-                Keys.onUpPressed: if (pop.mode === "choose" && tvRepeater.count > 0) tvRepeater.itemAt(tvRepeater.count - 1).forceActiveFocus()
             }
         }
     }

@@ -18,6 +18,8 @@ Item {
     property string buttonKey: ""    // "LB" / "RB"
     property string keyLabel:  ""    // keyboard equivalent shown once the keyboard is touched
     property int    size:      26
+    // On a picture (9.0.0: the host page's wallpaper): the key cap keeps its Dark colours.
+    property bool   onDark:    false
 
     signal triggered()
 
@@ -38,11 +40,12 @@ Item {
         buttonKey: shoulder.buttonKey
         keyLabel:  shoulder.keyLabel
         size:      shoulder.size
+        onDark:    shoulder.onDark
         opacity:   hov.active ? 1.0 : 0.85
 
         Behavior on opacity {
             enabled: !Theme.reduceAnimations
-            NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+            NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
         }
     }
 

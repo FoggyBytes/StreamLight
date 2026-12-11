@@ -79,9 +79,9 @@ Item {
 
     SequentialAnimation {
         id: ambientSwap
-        NumberAnimation { target: ambientLayer; property: "opacity"; to: 0; duration: 140 }
+        NumberAnimation { target: ambientLayer; property: "opacity"; to: 0; duration: Theme.motionFast }
         ScriptAction { script: root._current = root._pending }
-        NumberAnimation { target: ambientLayer; property: "opacity"; to: root.artOpacity; duration: 260 }
+        NumberAnimation { target: ambientLayer; property: "opacity"; to: root.artOpacity; duration: Theme.motionBase }
         // The animation wrote a number over the binding: put it back, so a change of theme
         // (artOpacity is 0.7 in Light on the host page, 0.5 otherwise) still reaches the layer.
         ScriptAction { script: ambientLayer.opacity = Qt.binding(function() { return root.artOpacity }) }

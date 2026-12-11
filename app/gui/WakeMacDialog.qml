@@ -2,6 +2,7 @@ import Theme 1.0
 import QtQuick 2.15
 import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
+import InputHints 1.0
 
 /*
  * Wake-on-LAN: a second MAC for the magic packet (8.1.0, issue #45). Option A of the mockup,
@@ -27,6 +28,12 @@ NavigableDialog {
     property string _reported: ""
 
     standardButtons: Dialog.Ok | Dialog.Cancel
+    acceptText: qsTr("Save")
+    // S10 (02/12/2026): the status bar, the field's A, and the dialog standing above the keyboard
+    // from the start, as Rename (S9). The owner sets appShell.
+    fieldHint: InputHints.padActive ? qsTr("Edit") : qsTr("Save")
+    onFieldActivated: { if (InputHints.padActive) macKeyboard.open(); else if (dlg._valid) dlg.accept() }
+    keyboard: macKeyboard
 
     // Same rule as ComputerModel::setHostWakeMac, so OK is never offered for a value it would
     // refuse: empty (= remove), or twelve hex digits, not all zero, not a group address.
@@ -54,34 +61,28 @@ NavigableDialog {
     ColumnLayout {
         spacing: dlg._px(18)
 
+        // S10 (Marcello, 02/12/2026): the title says it all; the MAC the host reports in small above
+        // the field.
         Label {
-            text: qsTr("WAKE-ON-LAN")
+            textFormat: Text.PlainText
+            text: qsTr("Wake %1 also with").arg(dlg.pcName)
             font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontSmall)
-            font.bold: true
-            font.letterSpacing: 1.6 * dlg._u
-            color: Theme.text3
-            Layout.alignment: Qt.AlignHCenter
-        }
-
-        Label {
-            text: dlg._reported.length ? qsTr("%1 reports %2").arg(dlg.pcName).arg(dlg._reported)
-                                       : qsTr("%1 has not reported a MAC address").arg(dlg.pcName)
-            font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontBody)
-            color: Theme.text2
-            wrapMode: Text.Wrap
-            horizontalAlignment: Text.AlignHCenter
-            Layout.alignment: Qt.AlignHCenter
-            Layout.maximumWidth: dlg._px(520)
-        }
-
-        Label {
-            text: qsTr("Also wake with")
-            font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontTitle)
+            font.pixelSize: Theme.pxH2
+            font.weight: Font.DemiBold
             color: Theme.text
+            elide: Text.ElideRight
+            Layout.maximumWidth: dlg._px(520)
             Layout.alignment: Qt.AlignHCenter
+        }
+
+        Label {
+            text: dlg._reported.length ? qsTr("Reported: %1").arg(dlg._reported)
+                                       : qsTr("No MAC address reported")
+            font.family: Theme.family
+            font.pixelSize: Theme.pxSmall
+            color: Theme.text2
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: -dlg._px(10)
         }
 
         TextField {
@@ -96,17 +97,17 @@ NavigableDialog {
             selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
             selectedTextColor: Theme.text
             font.family: Theme.monoFamily
-            font.pixelSize: dlg._px(Theme.fontTitle)
+            font.pixelSize: Theme.pxTitle
             font.bold: true
             horizontalAlignment: TextInput.AlignHCenter
             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhUppercaseOnly
             focus: true
 
-            background: Rectangle {
-                color: Theme.ground
+            // 9.0.0 (25/11/2026): the app's own glass (ReliefFill) — no grey line at rest, no shadow, the neon focus.
+            background: ReliefFill {
                 radius: dlg._px(8)
-                border.color: !dlg._valid ? Theme.danger : macField.activeFocus ? Theme.ink : Theme.line
-                border.width: macField.activeFocus || !dlg._valid ? 2 : 1
+                hot: macField.activeFocus || !dlg._valid
+                hue: !dlg._valid ? Theme.danger : Theme.accentFill
             }
 
             // The pad's A opens the on-screen keyboard; Enter on a keyboard saves.
@@ -116,10 +117,10 @@ NavigableDialog {
         }
 
         Label {
-            text: dlg._valid ? qsTr("Another network card of this PC, like D8:BB:C1:52:0E:9F. Empty = none.")
+            text: dlg._valid ? qsTr("Another network card of this PC. Empty = none.")
                              : qsTr("Twelve hex digits, like D8:BB:C1:52:0E:9F")
             font.family: Theme.family
-            font.pixelSize: dlg._px(Theme.fontSmall)
+            font.pixelSize: Theme.pxSmall
             color: dlg._valid ? Theme.text2 : Theme.danger
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
@@ -133,6 +134,8 @@ NavigableDialog {
         id: macKeyboard
         target: macField
         mode: "hex"
+        appShell: dlg.appShell
+        liftDialog: dlg
         onAccepted: { if (dlg._valid) { close(); dlg.accept() } }
     }
 }

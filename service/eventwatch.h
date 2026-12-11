@@ -24,7 +24,9 @@ public:
     EventWatch& operator=(const EventWatch&) = delete;
 
     // Whether the latest 1074 of the last few minutes asks for a restart. For
-    // SERVICE_CONTROL_PRESHUTDOWN, which does not say. *type gets the event's own word for it.
+    // SERVICE_CONTROL_PRESHUTDOWN, which does not say. *type gets the event's own word for it,
+    // empty when there is none — ⚠️ a restart asked of the kernel directly logs no 1074 at all (SER9,
+    // 10/12/2026): handleShutdown in servicehost.cpp waits for one, then takes none as a restart.
     static bool latestShutdownIsRestart(QString* type);
 
     // 1074 carries the type in the language of Windows ("Riavvia", "Spegni"…). The same words are

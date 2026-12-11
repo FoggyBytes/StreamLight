@@ -150,7 +150,7 @@ void LinkMatcher::start(NvComputer* computer, StreamingPreferences* prefs)
         m_Bridge.sendSetSpeed(m_HostAddress, want, [this](const QString& ack) {
             if (ack != QStringLiteral("OK")) {
                 qWarning() << "Link match refused by host:" << (ack.isEmpty() ? "no reply" : ack);
-                done(false, tr("Couldn't change the host link speed — starting anyway"));
+                done(false, tr("Couldn't change the host link speed · starting anyway"));
                 return;
             }
             m_PollsLeft = MaxWaitMs / PollIntervalMs;
@@ -167,7 +167,7 @@ void LinkMatcher::poll()
         // Only reachable when the host never came back at all — every other outcome exits
         // through the callback below, with the link up.
         qWarning() << "Link match timed out: host never became reachable again";
-        done(false, tr("The host didn't come back in time — starting anyway"));
+        done(false, tr("The host didn't come back in time · starting anyway"));
         return;
     }
 
@@ -189,7 +189,7 @@ void LinkMatcher::poll()
 
         if (state == QStringLiteral("error")) {
             // The link is up again, just not where we asked — safe to launch.
-            done(false, tr("The host couldn't change its link speed — starting anyway"));
+            done(false, tr("The host couldn't change its link speed · starting anyway"));
             return;
         }
         if (state != QStringLiteral("idle")) return;
@@ -205,7 +205,7 @@ void LinkMatcher::poll()
         // adapter is up, so launching now is safe — and waiting longer would achieve nothing.
         if (now > 0) {
             qWarning() << "Link match: host settled at" << now << "Mbps, wanted" << m_TargetMbps;
-            done(false, tr("The host link stayed at %1 — starting anyway").arg(formatMbps(now)));
+            done(false, tr("The host link stayed at %1 · starting anyway").arg(formatMbps(now)));
         }
     });
 }

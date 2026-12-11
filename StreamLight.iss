@@ -1,4 +1,4 @@
-; StreamLight 8.8.4 — Moonlight fork with StreamTweak integration.
+; StreamLight 9.0.0 — Moonlight fork with StreamTweak integration.
 ; SourceDir is the self-contained runtime built by build-arch.bat +
 ; manual windeployqt (see CLAUDE.md §3).
 #define AppName "StreamLight"
@@ -11,7 +11,7 @@
 ; Reading version.txt from here was considered and left alone: that file carries a UTF-8
 ; BOM and no trailing newline, so an ISPP FileRead would have to skip three bytes by
 ; position, which is a more fragile thing than one line to remember at release time.
-#define AppVersion "8.8.4"
+#define AppVersion "9.0.0"
 #define AppPublisher "FoggyBytes"
 #define AppURL "https://github.com/FoggyBytes/StreamLight"
 #define AppExeName "StreamLight.exe"
@@ -33,7 +33,7 @@
 ; minimum version follows by itself, read from the file below.
 ; The GitHub Actions build passes its own with /DVCRedist=…, the runner's toolset being another.
 #ifndef VCRedist
-  #define VCRedist "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Redist\MSVC\14.51.36231\vc_redist.x64.exe"
+  #define VCRedist "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Redist\MSVC\14.52.37025\vc_redist.x64.exe"
 #endif
 #if !FileExists(VCRedist)
   #error VC_redist not found: point VCRedist at the Redist folder of the toolset that builds StreamLight.exe
@@ -364,7 +364,7 @@ begin
     '•  Live host metrics overlay (GPU, encoder, VRAM, temperature, CPU, network)' + #13#10 +
     '•  NVIDIA Sentinel — protects your driver profile from NVIDIA App resets' + #13#10 +
     '•  The host from the sofa — dashboard, sessions, library, apps, Sentinel' + #13#10 +
-    '•  Game library sync with store badges (Steam, Epic, GOG, Xbox, …)' + #13#10 +
+    '•  Game library sync, store badges, game logos and wallpapers' + #13#10 +
     '•  Session quality grading and charts, bitrate against your set target' + #13#10 +
     '•  Shared clipboard while you stream — encrypted, passwords cleared' + #13#10 +
     '•  Remote host sleep, restart, power-off and Windows Update' + #13#10 +

@@ -111,7 +111,7 @@ Item {
         id: refocusAnim
         target: padScroll.flick
         property: "contentY"
-        duration: 260
+        duration: Theme.motionBase
         easing.type: Easing.OutCubic
     }
 }

@@ -49,7 +49,7 @@ Item {
     // Mirrors BusyIndicator's behaviour so call sites that use `running` as a visibility
     // switch keep working unchanged.
     opacity: running ? 1 : 0
-    Behavior on opacity { OpacityAnimator { duration: 250 } }
+    Behavior on opacity { OpacityAnimator { duration: Theme.motionBase } }
 
     // Clamped at zero: for the frame or two before a layout has given this a size, the
     // radius would otherwise go negative and PathAngleArc would be asked to draw an arc
@@ -102,7 +102,7 @@ Item {
 
         // Stopped when not running or not on screen: a rotation animator left going
         // behind a closed dialog is a wakeup per frame for something nobody can see.
-        // And while the window is dragged — see WindowMove / AmbientWaves.
+        // And while the window is dragged — see WindowMove.
         RotationAnimator on rotation {
             running: root.running && root.visible && !WindowMove.moving
             from: 0

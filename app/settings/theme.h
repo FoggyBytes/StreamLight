@@ -178,6 +178,54 @@ class Theme : public QObject
     Q_PROPERTY(QColor stageDanger   READ stageDanger   CONSTANT)
     Q_PROPERTY(QColor stageOffline  READ stageOffline  CONSTANT)
 
+    /*
+     * ── The glass of 9.0.0 (23/11/2026, docs/piano-streamlight-9.0.0-vetro.md §2) ──────────────
+     *
+     * "Smerigliato" — since 25/11/2026 without the blur: a panel is ONE flat tint over what is
+     * behind it — glassTint at glassAlpha. ⚠️ Flat since
+     * 25/11/2026 (Marcello: «rimuovi ovunque quel gradiente che crea quell'effetto rialzato»; it
+     * ran lighter at the top to darker at the bottom, and its 8-bit steps showed as bands): the
+     * values are the middle of the old top and bottom, so a panel is as dark on average as before.
+     * Popups are fuller (glassPopupAlpha).
+     * The stage* variants are the dark glass for anything standing on a picture, in both themes
+     * (§9.6 rule 1) — constant, like the stage* colours above.
+     *
+     * Buttons, chips and selectors (ReliefFill): since 25/11/2026 the 8.8.4 recipe — a wash of
+     * tintBase at 8 % and a lineHigh hairline, no glass of their own, no shadow (the «Rilievo» of
+     * 23/11 went, and the reliefShadow*, reliefTintAlpha, reliefVeil and reliefSolid tokens with
+     * it, and reliefTint with SettingTile). Focus is the accent as a tint and the neon tube (FocusGlow).
+     *
+     * ⚠️ Values from the mockups, measured nowhere else yet: change them there first, look, then
+     * here.
+     */
+    Q_PROPERTY(QColor glassTint           READ glassTint           NOTIFY changed)
+    Q_PROPERTY(qreal  glassAlpha          READ glassAlpha          NOTIFY changed)
+    Q_PROPERTY(qreal  glassPopupAlpha     READ glassPopupAlpha     NOTIFY changed)
+    Q_PROPERTY(qreal  glassFrostAlpha     READ glassFrostAlpha     NOTIFY changed)
+    Q_PROPERTY(int    glassRadius         READ glassRadius         CONSTANT)
+    Q_PROPERTY(qreal  glassShadowAlpha    READ glassShadowAlpha    NOTIFY changed)
+    Q_PROPERTY(QColor stageGlassTint       READ stageGlassTint       CONSTANT)
+    Q_PROPERTY(qreal  stageGlassAlpha      READ stageGlassAlpha      CONSTANT)
+    Q_PROPERTY(qreal  stageGlassPopupAlpha READ stageGlassPopupAlpha CONSTANT)
+
+
+
+    /*
+     * ── Home's background (9.0.0, plan phase 1) ──────────────────────────────────────────────
+     *
+     * A host's own picture where it has one (Options → Background), per host and per theme
+     * (NvComputer::stageImagePath / stageImagePathLight); Nebbia where it has none. ⚠️ The switch
+     * between the two in Settings (homePicture) went on 26/11/2026: the picture is chosen, or
+     * cleared, in Options → Background.
+     *
+     * homeColor — the colour Nebbia is tinted by: the theme's accent, unless the theme in force
+     * has a colour of its own (Options → Background → Background colour → Custom; homeColorCustom). Each theme keeps
+     * its own, like the accent (§9.6 rule 11). previewHomeColor() shows a colour without saving
+     * it, for the palette popup; setHomeColor() saves it; clearHomeColor() goes back to the accent.
+     */
+    Q_PROPERTY(QColor homeColor READ homeColor NOTIFY changed)
+    Q_PROPERTY(bool homeColorCustom READ homeColorCustom NOTIFY changed)
+
     /** Typeface. One family everywhere; see monoFamily for the single exception. */
     Q_PROPERTY(QString family READ family CONSTANT)
 
@@ -208,13 +256,34 @@ class Theme : public QObject
      * stage — each used exactly once, where the size <i>is</i> the design rather than a
      * position in a hierarchy.</p>
      */
-    Q_PROPERTY(int fontCaption READ fontCaption CONSTANT)
-    Q_PROPERTY(int fontSmall   READ fontSmall   CONSTANT)
-    Q_PROPERTY(int fontBody    READ fontBody    CONSTANT)
-    Q_PROPERTY(int fontTitle   READ fontTitle   CONSTANT)
-    Q_PROPERTY(int fontH2      READ fontH2      CONSTANT)
-    Q_PROPERTY(int fontH1      READ fontH1      CONSTANT)
-    Q_PROPERTY(int fontDisplay READ fontDisplay CONSTANT)
+    Q_PROPERTY(qreal fontCaption READ fontCaption CONSTANT)
+    Q_PROPERTY(qreal fontSmall   READ fontSmall   CONSTANT)
+    Q_PROPERTY(qreal fontBody    READ fontBody    CONSTANT)
+    Q_PROPERTY(qreal fontTitle   READ fontTitle   CONSTANT)
+    Q_PROPERTY(qreal fontH2      READ fontH2      CONSTANT)
+    Q_PROPERTY(qreal fontH1      READ fontH1      CONSTANT)
+    Q_PROPERTY(qreal fontDisplay READ fontDisplay CONSTANT)
+    /**
+     * 9.0.0 grammar (docs/grammatica-ui.md, G5): the same eight steps already in pixels — the
+     * token at 1080p times k, never under 12 px (G5 D4). Use these: `font.pixelSize: Theme.pxBody`.
+     * The font* values above stay for the call sites not converted yet, in the legacy unit.
+     */
+    Q_PROPERTY(int pxCaption   READ pxCaption   NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxSmall     READ pxSmall     NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxBody      READ pxBody      NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxTitle     READ pxTitle     NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxH2        READ pxH2        NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxH1        READ pxH1        NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxDisplay   READ pxDisplay   NOTIFY uiScaleChanged)
+    Q_PROPERTY(int pxGameTitle READ pxGameTitle NOTIFY uiScaleChanged)
+    /**
+     * The three durations of the grammar (G3 D1): fast — colours, hover, press, what leaves;
+     * base — what enters or moves, a page change included; slow — only the opening and the
+     * curtains. Curves (G3 D2): OutCubic in and moving, InCubic out, InOutSine for loops.
+     */
+    Q_PROPERTY(int motionFast READ motionFast CONSTANT)
+    Q_PROPERTY(int motionBase READ motionBase CONSTANT)
+    Q_PROPERTY(int motionSlow READ motionSlow CONSTANT)
 
     /**
      * Monospace, kept for one thing only: the pairing PIN. Those four digits exist to be read
@@ -243,6 +312,7 @@ class Theme : public QObject
      * PillButton, SectionTabBar) multiply their font sizes by it. 1.0 everywhere else. Not stored.
      */
     Q_PROPERTY(qreal textScale READ textScale WRITE setTextScale NOTIFY textScaleChanged)
+    Q_PROPERTY(qreal fontScale READ fontScale CONSTANT)
 
     /**
      * Play the opening animation — waves, logo, wordmark — before Home (6.0.0). On by default.
@@ -256,12 +326,8 @@ class Theme : public QObject
     Q_PROPERTY(int libraryCoverSize READ libraryCoverSize WRITE setLibraryCoverSize NOTIFY libraryAppearanceChanged)
     Q_PROPERTY(bool libraryShowTitles READ libraryShowTitles WRITE setLibraryShowTitles NOTIFY libraryAppearanceChanged)
 
-    /**
-     * The host page's background (7.0.0, 13/10/2026): false = the app's floor and its waves, as
-     * on Home; true = the focused game's cover, blurred, as in 6.5.1 (CoverAmbient — lifted
-     * toward the floor in Light). Settings → Interface → Host page background. Persisted.
-     */
-    Q_PROPERTY(bool hostPageCovers READ hostPageCovers WRITE setHostPageCovers NOTIFY changed)
+    // The host page's background (7.0.0, hostPageCovers) went in 9.0.0: the page stands on the
+    // focused game's wallpaper (GameBackdrop), and theme/hostpagecovers is no longer read.
 
     /**
      * How much bigger than its design size everything should be drawn, for the window the app
@@ -282,6 +348,8 @@ class Theme : public QObject
      * it in a QML-side helper — where the engine does see the property read.
      */
     Q_PROPERTY(qreal uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
+    /** The grammar's unit (G5 D1): min(width/1920, height/1080) × Interface scale; 1 = 1 px at 1080p. */
+    Q_PROPERTY(qreal k READ k NOTIFY uiScaleChanged)
     /**
      * 8.0.0 (#43): the window's height over 748 — the height of a 16:9 window 1330 wide, the
      * shape the app is drawn for. The pages that work out their own scale from their width
@@ -429,24 +497,85 @@ public:
     QColor stageDanger()   const { return QColor(0xf8, 0x71, 0x71); }
     QColor stageOffline()  const { return QColor(0x5b, 0x6c, 0x75); }
 
+    // The glass (9.0.0) — see the note on the properties. Dark / Light from the mockups.
+    // One flat tint since 25/11/2026 (see the note on the properties). It was #f8fafc → #e6ecf0
+    // in Light and #1e2c34 → #0a1115 in Dark, top to bottom; these are the middle of the two.
+    QColor glassTint()        const { return light() ? QColor(0xef, 0xf3, 0xf6) : QColor(0x14, 0x1f, 0x25); }
+    // Light a little more transparent since 25/11/2026 (Marcello: in Light the cards of Settings
+    // and the host pill «troppo bianco e luminoso, in stacco netto con lo sfondo»); was 0.64→0.76,
+    // then 0.50→0.62, now flat at their middle.
+    qreal  glassAlpha()       const { return light() ? 0.56 : 0.66; }
+    // Light is fuller than a panel: a light slab over a darkened picture takes the picture's
+    // colour (at 0.74 it read pink, 23/11/2026). 25/11/2026, Marcello: Options and the profile list
+    // still «senza la leggera trasparenza» of the rest at 0.82/0.90 — then 0.66/0.76, now flat at
+    // their middle; the scrim under a modal one darkens the page and keeps it from tinting the
+    // slab. Dark: the plan's 0.70/0.80, flat at 0.75.
+    // ⚠️ 0.94 in both since 26/11/2026 (Marcello, testing on the SER9: Options and the popups like
+    // it «troppo trasparenti»): nearly full, as the opaque popups of 8.8.4, with a hint of what
+    // is behind. The panels on a page keep glassAlpha.
+    // ⚠️ 03/12/2026 (Marcello, S18): at 0.94 the Home's game title and «Play again» still read
+    // through Update host's list. The popups built on LastraBackground now stand on the page behind
+    // BLURRED (variant A «Mica» of docs/mockups/serie/vetro-popup, after trying B) at glassFrostAlpha; the
+    // other floating slabs (keyboard, PIN pad, notices) keep 0.94. Opaque was tried and turned down.
+    qreal  glassPopupAlpha()  const { return 0.94; }
+    qreal  glassFrostAlpha()  const { return 0.80; }   // variant A «Mica» (was B's 0.70), 03/12/2026
+    int    glassRadius()      const { return 24; }
+    qreal  glassShadowAlpha() const { return light() ? 0.20 : 0.40; }
+    // The dark glass on a picture, flat like the rest (it was #1e2c34 at 0.60 → #0a1115 at 0.72;
+    // a popup on a picture 0.70 → 0.80, 0.94 since 26/11/2026 as glassPopupAlpha).
+    QColor stageGlassTint()       const { return QColor(0x14, 0x1f, 0x25); }
+    qreal  stageGlassAlpha()      const { return 0.66; }
+    qreal  stageGlassPopupAlpha() const { return 0.94; }
+
+
+    QColor homeColor() const;
+    bool homeColorCustom() const { return (m_Light ? m_HomeColorLight : m_HomeColorDark).isValid(); }
+    Q_INVOKABLE void setHomeColor(const QColor& c);
+    Q_INVOKABLE void clearHomeColor();
+    // Shows @p c as Nebbia's colour without saving; endHomeColorPreview() goes back to the saved one.
+    Q_INVOKABLE void previewHomeColor(const QColor& c);
+    Q_INVOKABLE void endHomeColorPreview() { previewHomeColor(QColor()); }
+
     QString family()     const { return QStringLiteral("DM Sans"); }
     QString monoFamily() const { return QStringLiteral("JetBrains Mono"); }
 
-    // The type scale — see the note on the properties. Base 16, minor third (1.2).
-    int fontCaption() const { return 11; }   // ms(-2)
-    int fontSmall()   const { return 13; }   // ms(-1)
-    int fontBody()    const { return 16; }   // ms( 0)  — base
-    int fontTitle()   const { return 19; }   // ms( 1)
-    int fontH2()      const { return 23; }   // ms( 2)
-    int fontH1()      const { return 28; }   // ms( 3)
-    int fontDisplay() const { return 34; }   // ms( 4)
+    // The type scale (G5 D5, 28/11/2026): pixels at 1080p — 13 · 16 · 20 · 24 · 28 · 35 · 43, the
+    // game's name 54 — the sizes the Home card drew at 1080p before the grammar. fontX() hands them
+    // out in the legacy unit (uiScale's: 1 = 1.4436 px at 1080p) for the call sites that still
+    // multiply by uiScale; pxX() is the size itself, in pixels, for this window.
+    static constexpr qreal kLegacyUnit = 1920.0 / 1330.0;
+    static qreal legacy(qreal px1080) { return px1080 / kLegacyUnit; }
+    qreal fontCaption() const { return legacy(13); }
+    qreal fontSmall()   const { return legacy(16); }
+    qreal fontBody()    const { return legacy(20); }
+    qreal fontTitle()   const { return legacy(24); }
+    qreal fontH2()      const { return legacy(28); }
+    qreal fontH1()      const { return legacy(35); }
+    qreal fontDisplay() const { return legacy(43); }
+    // k: 1 = one pixel at 1080p (G5 D1). uiScale is k in the legacy unit.
+    qreal k() const { return m_UiScale / kLegacyUnit; }
+    int   px(qreal px1080) const { return qMax(12, qRound(px1080 * k())); }
+    int pxCaption()   const { return px(13); }
+    int pxSmall()     const { return px(16); }
+    int pxBody()      const { return px(20); }
+    int pxTitle()     const { return px(24); }
+    int pxH2()        const { return px(28); }
+    int pxH1()        const { return px(35); }
+    int pxDisplay()   const { return px(43); }
+    int pxGameTitle() const { return px(54); }
+    int motionFast() const { return 120; }
+    int motionBase() const { return 220; }
+    int motionSlow() const { return 360; }
+    // The same reduction for the text sized in a mockup's own units (the 9.0.0 pages: _m(n),
+    // _px(n)) or in fractions of the screen (curtain, PIN pad): their numbers times this.
+    qreal fontScale() const { return 0.93; }
 
-    bool reduceAnimations() const { return m_ReduceAnimations; }
+    // G3 D5: Windows' «Show animations» unless the user chose in Settings.
+    bool reduceAnimations() const { return m_ReduceAnimationsSet ? m_ReduceAnimations : m_SystemReducesAnimations; }
     bool unlockFrameRate() const { return m_UnlockFrameRate; }
     qreal textScale() const { return m_TextScale; }
     void  setTextScale(qreal s) { if (qFuzzyCompare(s, m_TextScale)) return; m_TextScale = s; emit textScaleChanged(); }
     bool startupAnimation() const { return m_StartupAnimation; }
-    bool hostPageCovers() const { return m_HostPageCovers; }
     bool libraryGrid() const { return m_LibraryGrid; }
     int libraryCoverSize() const { return m_LibraryCoverSize; }
     bool libraryShowTitles() const { return m_LibraryShowTitles; }
@@ -465,7 +594,6 @@ public:
     // The display rate Unlock frame rate follows — UiAnimationDriver::screenHz(), 0 when unknown.
     Q_INVOKABLE int interfaceRefreshHz() const;
     void setStartupAnimation(bool on);
-    void setHostPageCovers(bool on);
     void setLibraryGrid(bool on);
     void setLibraryCoverSize(int size);
     void setLibraryShowTitles(bool on);
@@ -511,6 +639,8 @@ signals:
 private:
     void save() const;
     QColor darkenedAccent(qreal ratio) const;
+    // @p top at @p alpha over the opaque @p base: what a translucent tint looks like on it.
+    static QColor over(const QColor& top, qreal alpha, const QColor& base);
 
     // ── The automatic switch ──
     enum { LocAsking = 0, LocAvailable = 1, LocUnavailable = 2 };
@@ -557,11 +687,16 @@ private:
     bool    m_Hold = false;
     QTimer  m_Clock;
     bool   m_ReduceAnimations = false;
+    bool   m_ReduceAnimationsSet = false;       // chosen in Settings; otherwise Windows decides
+    bool   m_SystemReducesAnimations = false;
+    // Nebbia's colour per theme; invalid = the theme's accent. m_HomePreview: the palette's cursor.
+    QColor m_HomeColorDark;
+    QColor m_HomeColorLight;
+    QColor m_HomePreview;
     bool   m_UnlockFrameRate = false;
     qreal  m_TextScale = 1.0;
     qreal  m_HeightFit = 100.0;
     bool   m_StartupAnimation = true;
-    bool   m_HostPageCovers = false;
     bool   m_LibraryGrid = false;
     int    m_LibraryCoverSize = 1;
     bool   m_LibraryShowTitles = true;

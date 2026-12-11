@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Window 2.15
 
 /*
  * A gradient that does not band. Drop-in for a Rectangle's `gradient:` — see
@@ -46,16 +47,28 @@ Item {
         return (root._vertical ? "v" : "h") + "/" + parts.join(",")
     }
 
+    /*
+     * ⚠️ In DEVICE pixels (9.0.0, 23/11/2026). The strip used to be made and drawn in logical
+     * pixels, so at a fractional Windows scale (125 %) the unsmoothed 8 px Bayer tile was
+     * resampled by nearest neighbour into a regular pattern — vertical stripes every 40 px on
+     * Home's dark shades, the very banding this exists to remove. Drawn at 1/dpr instead, one
+     * texel lands on one device pixel at any scale.
+     */
+    readonly property real _dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+
     Image {
-        anchors.fill: parent
+        width: root.width * root._dpr
+        height: root.height * root._dpr
+        scale: 1 / root._dpr
+        transformOrigin: Item.TopLeft
         source: root.stops.length > 0 ? "image://gradient/" + root._id : ""
 
         // The provider returns a strip: full length along the ramp, one 8px Bayer tile
         // across it. Ceil, not round — a source one pixel short of the item would tile a
         // sliver of the ramp's start back in at the far edge.
         sourceSize: root._vertical
-                    ? Qt.size(8, Math.max(1, Math.ceil(root.height)))
-                    : Qt.size(Math.max(1, Math.ceil(root.width)), 8)
+                    ? Qt.size(8, Math.max(1, Math.ceil(height)))
+                    : Qt.size(Math.max(1, Math.ceil(width)), 8)
 
         fillMode: Image.Tile
 

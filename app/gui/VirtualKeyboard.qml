@@ -1,6 +1,8 @@
 import Theme 1.0
-import QtQuick 2.15
+// Unversioned (01/12/2026): FrameAnimation is Qt 6.4, and a versioned "2.15" import cannot see it.
+import QtQuick
 import QtQuick.Controls 2.5
+import QtQuick.Shapes
 import SdlGamepadKeyNavigation 1.0
 import InputHints 1.0
 
@@ -48,6 +50,30 @@ Popup {
 
     // ── What it edits and how ─────────────────────────────────────────────────────────────
     property Item target: null                  // a TextField
+    // S9 (01/12/2026): with `appShell` set, what the pad's buttons do goes in the app's status bar
+    // (six, G1: A Type · X Delete · Y Space · LT Shift · Start Done · B Close; LB/RB, RT and the
+    // right stick still work, unprinted) instead of a row inside the panel; with `liftDialog` set,
+    // that dialog moves up so the keyboard covers nothing of it. Without them, as before.
+    property var appShell: null
+    property var liftDialog: null
+    readonly property bool _inBar: appShell !== null
+    readonly property var barHints: {
+        var h = [ { btn: "A", key: "Enter", act: qsTr("Type"), kind: "type" },
+                  { btn: "X", key: "X", act: qsTr("Delete"), kind: "bksp" } ]
+        // Space and Shift only where they type something (S10: a MAC or a number has neither).
+        if (mode === "text" || mode === "address") {
+            h.push({ btn: "Y", key: "Y", act: qsTr("Space"), kind: "space" })
+            h.push({ btn: "LT", key: "Q", act: qsTr("Shift"), kind: "shift" })
+        }
+        h.push({ btn: "START", key: "W", act: qsTr("Done"), kind: "done" })
+        h.push({ btn: "B", key: "Esc", act: qsTr("Close"), kind: "close" })
+        return h
+    }
+    function barAction(kind) {
+        if (kind === "type") pressCurrent()
+        else if (kind === "close") close()
+        else act(kind)
+    }
     property string mode: "text"                // text · address · hex · number
     signal accepted()
     // After every change it makes to the text — insert() and remove() do not raise the
@@ -56,7 +82,6 @@ Popup {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
 
     parent: Overlay.overlay
     modal: true
@@ -101,6 +126,20 @@ Popup {
     onOpened: {
         // The keys, not the field: every pad button belongs to the keyboard while it is up.
         contentItem.forceActiveFocus()
+        if (appShell) appShell.takeOverBar(vk)
+        // (A dialog that names this keyboard as its own already stands above it: nothing to move.)
+        if (liftDialog && liftDialog.background && liftDialog.keyboard !== vk) {
+            var bottom = liftDialog.background.mapToItem(vk.parent, 0, liftDialog.background.height).y
+            liftDialog.lift = Math.max(0, bottom + Math.round(24 * Theme.k) - vk._baseY)
+        }
+    }
+    onAboutToHide: {
+        if (appShell) {
+            appShell.releaseBar(vk)
+            // The dialog under it takes the bar back, if it had it.
+            if (liftDialog && liftDialog.opened && liftDialog.appShell) appShell.takeOverBar(liftDialog)
+        }
+        if (liftDialog && liftDialog.keyboard !== vk) liftDialog.lift = 0
     }
     /*
      * ⚠️⚠️ Where the focus goes after Done (21/10/2026, read in Qt 6.12's qquickpopup.cpp).
@@ -148,8 +187,9 @@ Popup {
             return [ _letters("789"), _letters("456"), _letters("123"),
                      [ _K("bksp", 1, "⌫"), _K("0"), _K("done", 1, qsTr("Done")) ] ]
         if (mode === "hex")
+            // No "#" (S10, Marcello 02/12/2026): separators are optional, twelve digits in a row do.
             return [ _letters("789AB"), _letters("456CD"), _letters("123EF"),
-                     [ _K("#"), _K("0"), _K("bksp", 1, "⌫"), _K("done", 2, qsTr("Done")) ] ]
+                     [ _K("0"), _K("bksp", 1, "⌫"), _K("done", 3, qsTr("Done")) ] ]
         var digits = _letters("1234567890")
         if (_page === "sym")
             return [ digits,
@@ -259,14 +299,14 @@ Popup {
     // ── Moving it with the right stick ─────────────────────────────────────────────────────
     property real offX: 0
     property real offY: 0
-    Timer {
-        interval: 16; repeat: true
+    // One step per frame the window draws (01/12/2026, Marcello: it moved in jerks): a 16 ms Timer
+    // stepped at 60 whatever the display, and out of phase with it; FrameAnimation follows the
+    // animation driver, the display's own rate with Unlock frame rate.
+    FrameAnimation {
         running: vk.opened && (SdlGamepadKeyNavigation.scrollVelocity !== 0
                                || SdlGamepadKeyNavigation.scrollVelocityX !== 0)
-        property double _last: 0
-        onRunningChanged: _last = Date.now()
         onTriggered: {
-            var now = Date.now(), dt = Math.min(0.05, (now - _last) / 1000); _last = now
+            var dt = Math.min(0.05, frameTime)
             vk.offX += SdlGamepadKeyNavigation.scrollVelocityX * dt
             vk.offY += SdlGamepadKeyNavigation.scrollVelocity * dt
             vk._clamp()
@@ -282,7 +322,7 @@ Popup {
     readonly property int _gap: _px(6)                                  // between keys
     readonly property int _pad: _px(14)                                 // inside the panel
     readonly property int _keyH: _px(46)
-    readonly property int _promptH: _px(34)
+    readonly property int _promptH: _inBar ? 0 : _px(34)
 
     readonly property real _areaW: parent ? parent.width : 0
     readonly property real _areaH: parent ? parent.height : 0
@@ -295,11 +335,14 @@ Popup {
     function _keyW(r, i) { var w = _rows[r][i].w; return w * _unitW + (w - 1) * _gap }
 
     readonly property real _baseX: (_areaW - width) / 2
-    readonly property real _baseY: _areaH - height - _px(24)
+    // Above the status bar when its prompts are there (S9: it used to cover them).
+    readonly property real _baseY: _areaH - height - (_inBar ? appShell.statusBarHeight + _px(12) : _px(24))
     // As wide as the keys or the prompts underneath, whichever is wider: the hex pad and the
     // keypad are narrower than their own prompt line, which used to run past both edges.
-    width: Math.max(_blockW, promptRow.implicitWidth) + _pad * 2
-    height: _rows.length * (_keyH + _gap) - _gap + _pad * 2 + _promptH
+    width: Math.max(_blockW, _inBar ? 0 : promptRow.implicitWidth) + _pad * 2
+    // A strip on top for the move handle when the prompts are in the status bar (S9).
+    readonly property int _headH: _inBar ? _px(30) : 0
+    height: _rows.length * (_keyH + _gap) - _gap + _pad * 2 + _promptH + _headH
     x: _baseX + offX
     y: _baseY + offY + _rise * _px(60)
 
@@ -379,9 +422,31 @@ Popup {
         Rectangle {
             anchors.fill: parent
             radius: vk._px(14)
-            color: Theme.card
-            border.color: Theme.lineHigh
-            border.width: 1
+            // 25/11/2026: the popups' glass, no grey line (it was Theme.card under Theme.lineHigh).
+            color: "transparent"
+            GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius; popup: true }
+        }
+
+        // The handle (S9, Marcello 01/12/2026): the keyboard moves with the right stick — said on
+        // the panel itself, top right, since the status bar is full at six.
+        Row {
+            visible: vk._inBar
+            anchors.right: parent.right
+            anchors.rightMargin: vk._pad + (vk.width - vk._pad * 2 - vk._blockW) / 2
+            y: Math.round(vk._pad / 2 + (vk._headH - height) / 2)
+            spacing: vk._px(6)
+            PadGlyph {
+                anchors.verticalCenter: parent.verticalCenter
+                buttonKey: "RSMOVE"
+                size: vk._px(20)
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Move")
+                color: Theme.text2
+                font.family: Theme.family
+                font.pixelSize: Theme.pxCaption
+            }
         }
 
         // The keys.
@@ -391,7 +456,7 @@ Popup {
                 id: rowItem
                 readonly property int r: index
                 x: (vk.width - vk._blockW) / 2
-                y: vk._pad + r * (vk._keyH + vk._gap)
+                y: vk._headH + vk._pad + r * (vk._keyH + vk._gap)
                 width: vk._blockW; height: vk._keyH
                 Repeater {
                     model: vk._rows[rowItem.r]
@@ -410,16 +475,45 @@ Popup {
                         // a latched Shift/Sym and Done; a press flashes a deeper tint, never a
                         // solid accent.
                         color: _flash ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.38)
-                             : _cur   ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.22)
+                             : _cur   ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.14)
                              : _lit   ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.18)
                              : modelData.k === "done" ? Qt.rgba(Theme.accentFill.r, Theme.accentFill.g, Theme.accentFill.b, 0.14)
                              : _special ? Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.12)
                              : Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b, 0.08)
-                        border.color: _cur ? Theme.accentFill : Theme.lineHigh
-                        border.width: _cur ? 2 : 1
+                        // The 8.8.4 hairline at rest, as every control (25/11/2026); the focus has its own.
+                        border.width: _cur ? 0 : 1
+                        border.color: Theme.lineHigh
+                        FocusGlow { anchors.fill: parent; radius: parent.radius; visible: parent._cur }
                         scale: _flash && !Theme.reduceAnimations ? 0.94 : 1
-                        Behavior on scale { NumberAnimation { duration: 90 } }
+                        Behavior on scale { NumberAnimation { duration: Theme.motionFast } }
+                        // Shift drawn, not a font glyph (Marcello, 01/12/2026: «⇧» came out small, in
+                        // hairlines): an arrow the size of a letter, a 2-unit stroke, filled while Shift
+                        // is latched — the state shown in the key itself as well as in its tint.
+                        Shape {
+                            id: shiftShape
+                            visible: modelData.k === "shift"
+                            anchors.centerIn: parent
+                            readonly property real _s: Math.round(26 * Theme.k)
+                            width: _s; height: _s
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: Theme.text
+                                strokeWidth: Math.max(1.5, 2.2 * Theme.k)
+                                fillColor: vk._shift ? Theme.text : "transparent"
+                                joinStyle: ShapePath.RoundJoin
+                                capStyle: ShapePath.RoundCap
+                                startX: shiftShape._s * 0.5;  startY: shiftShape._s * 0.06
+                                PathLine { x: shiftShape._s * 0.94; y: shiftShape._s * 0.52 }
+                                PathLine { x: shiftShape._s * 0.70; y: shiftShape._s * 0.52 }
+                                PathLine { x: shiftShape._s * 0.70; y: shiftShape._s * 0.94 }
+                                PathLine { x: shiftShape._s * 0.30; y: shiftShape._s * 0.94 }
+                                PathLine { x: shiftShape._s * 0.30; y: shiftShape._s * 0.52 }
+                                PathLine { x: shiftShape._s * 0.06; y: shiftShape._s * 0.52 }
+                                PathLine { x: shiftShape._s * 0.5;  y: shiftShape._s * 0.06 }
+                            }
+                        }
                         Text {
+                            visible: modelData.k !== "shift"
                             anchors.centerIn: parent
                             text: {
                                 var l = modelData.l
@@ -429,7 +523,7 @@ Popup {
                             }
                             color: modelData.k === "done" && !parent._flash ? Theme.inkText : Theme.text
                             font.family: Theme.family
-                            font.pixelSize: vk._fpx(modelData.l.length > 1 ? Theme.fontSmall : Theme.fontTitle)
+                            font.pixelSize: modelData.l.length > 1 ? Theme.pxSmall : Theme.pxTitle
                             font.bold: modelData.k === "done"
                         }
                         MouseArea {
@@ -445,6 +539,7 @@ Popup {
         // What the pad's buttons do, along the bottom.
         Row {
             id: promptRow
+            visible: !vk._inBar
             // Shift only where there are letters to shift, Symbols only on the text keyboard.
             readonly property var _items: [ ["A", qsTr("Type")], ["X", qsTr("Delete")], ["Y", qsTr("Space")],
                                             ["LB", ""], ["RB", qsTr("Cursor")] ]
@@ -471,7 +566,7 @@ Popup {
                         text: modelData[1]
                         color: Theme.text2
                         font.family: Theme.family
-                        font.pixelSize: vk._fpx(Theme.fontCaption)
+                        font.pixelSize: Theme.pxCaption
                     }
                 }
             }

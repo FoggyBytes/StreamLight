@@ -1,6 +1,7 @@
 import Theme 1.0
 import QtQuick 2.15
 import QtQuick.Controls 2.5
+import QtQuick.Effects
 
 // Single pill-shaped focusable button, visually identical to one
 // SegmentedSelector pill (same container, geometry and colours). Used for the
@@ -18,15 +19,9 @@ FocusScope {
     signal clicked()
 
     readonly property color _accent: Theme.accentFill
-    // Same tokens as one SegmentedSelector pill — the two are meant to be indistinguishable,
-    // so they have to derive their colours the same way rather than each hardcoding them.
-    //
-    // ⚠️ Glass since 05/11/2026 (Marcello, variant A of docs/mockups/pulsanti): the container is
-    // a wash of the reading colour under Theme.lineHigh, the selection the same glass tinted by
-    // the accent (18%) under a 55% accent hairline, with the words in Theme.text. It was a solid
-    // card-coloured pill (tinted 7%, 50% opaque) with a solid accent selection and dark words.
-    readonly property color _bgPill: Qt.rgba(Theme.tintBase.r, Theme.tintBase.g, Theme.tintBase.b,
-                                             hov.active ? 0.08 : 0.05)
+    // Same body as one SegmentedSelector strip (ReliefFill) — the two are meant to be
+    // indistinguishable, so they draw it the same way rather than each hardcoding it.
+    // (05/11/2026 to 9.0.0: a 5 % wash under Theme.lineHigh — variant A of docs/mockups/pulsanti.)
 
     // Same scale, read the same way, as SegmentedSelector — read the note there. These two
     // are meant to be indistinguishable, so they cannot take it from different places.
@@ -39,21 +34,18 @@ FocusScope {
     width: implicitWidth
     height: implicitHeight
 
-    // Bordered control, so hover goes on the border — see HoverState. The inner pill is the
-    // selected state, not a hover surface.
     HoverState { id: hov }
 
-    Rectangle {
+    // 9.0.0 «Rilievo» (PulsantiVetro9Mockup.qml, 23/11/2026): flat frosted glass with a veil and
+    // a short shadow, no grey border; the focus is the accent as a tint and a 2 px line, the
+    // pointer brightens the veil. The inner pill is still the selected state.
+    ReliefFill {
         anchors.fill: parent
         radius: btn._px(8)
-        color: hov.keyFocused ? Qt.rgba(btn._accent.r, btn._accent.g, btn._accent.b, 0.10) : btn._bgPill
-        border.color: hov.keyFocused ? btn._accent : Theme.lineHigh
-        border.width: hov.keyFocused ? 2 : 1
-
-        Behavior on border.color {
-            enabled: !Theme.reduceAnimations
-            ColorAnimation { duration: 120; easing.type: Easing.OutQuad }
-        }
+        u: btn._u
+        hot: hov.keyFocused
+        hue: btn._accent
+        hovered: hov.active
     }
 
     readonly property bool _hasSwatch: btn.swatch.a > 0
@@ -84,15 +76,23 @@ FocusScope {
                 // (Marcello, 13/11/2026); a round edge has no straight side to show it.
                 radius: width / 2
                 color: btn.swatch
-                border.color: Theme.lineHigh
-                border.width: 1
+                // 9.0.0: no grey ring around a swatch either — a small shadow sets it off.
+                layer.enabled: btn._hasSwatch
+                layer.effect: MultiEffect {
+                    shadowEnabled: true
+                    shadowColor: "#000000"
+                    shadowOpacity: Theme.light ? 0.25 : 0.5
+                    shadowBlur: 0.3
+                    shadowVerticalOffset: 1
+                    shadowHorizontalOffset: 0
+                }
             }
             Label {
                 id: lbl
                 anchors.verticalCenter: parent.verticalCenter
                 text: btn.text
                 color: (btn.selected || btn._hasSwatch) ? Theme.text : Theme.text2
-                font.family: Theme.family; font.pixelSize: btn._px(Theme.fontSmall * Theme.textScale)
+                font.family: Theme.family; font.pixelSize: Theme.pxBody
                 font.bold: btn.selected || btn._hasSwatch
             }
             Label {
@@ -100,7 +100,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "›"
                 color: Theme.text3
-                font.family: Theme.family; font.pixelSize: btn._px(Theme.fontTitle * Theme.textScale)
+                font.family: Theme.family; font.pixelSize: Theme.pxTitle
             }
         }
     }
@@ -122,6 +122,6 @@ FocusScope {
     scale: press.scale
     Behavior on scale {
         enabled: !Theme.reduceAnimations
-        NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
+        NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
     }
 }

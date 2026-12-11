@@ -7,7 +7,8 @@
 #include <mutex>
 
 // When the TV goes on and off: on when the PC starts (a Fast Startup boot too), off when it shuts
-// down, left on by a restart. Nothing else.
+// down, left on by a restart — from Windows or StreamLight, with or without its event 1074 (a
+// preshutdown with no 1074 is a restart, 10/12/2026). Nothing else.
 //
 // ⚠️ Sleep, wake and the screen are left alone on purpose (03/11/2026, Marcello's call after the
 // SER9's measurements). Up to 8.4.0's development the TV followed the PC's screen, and on Modern
@@ -38,7 +39,11 @@ public:
     // happen (a Fast Startup "shut down" is a suspend for the service, and it ends with a boot).
     // 8.5.0: a suspend that follows a shut down IS that Fast Startup shut down, and its resume
     // turns the TV on at once, without waiting for Kernel-Boot 27.
-    void suspending();
+    // 11/12/2026: afterSignOut = a user session signed out just before (servicehost.cpp). Start →
+    // Shut down on the SER9 logged NO 1074 that day, and the suspend read as a sleep left the TV on;
+    // with Fast Startup the user's session signs out before session 0 hibernates, which a sleep
+    // never does — so a suspend right after a sign-out is that shut down, 1074 or not.
+    void suspending(bool afterSignOut);
     void resumed();
     // A shutdown or restart is on its way. Several notices arrive for one (event 1074, then
     // preshutdown, or the end of the session): the first acts, the rest are logged.

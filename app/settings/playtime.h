@@ -31,6 +31,8 @@
 #include <QHash>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVariantMap>
 
 /**
  * What one game on one host looks like on disk.
@@ -142,9 +144,31 @@ public:
      * whole on every sort, and a list is one read. It sits in the host node, so forgetHost()
      * takes it along, and reset() — which clears one game's HOURS — deliberately does not.
      */
-    /// Normalised names (normaliseGameName) — the form appSortOrder() looks them up in.
-    QSet<QString> pinnedOn(const QString& hostUuid) const;
-    void setPinned(const QString& hostUuid, const QString& appName, bool pinned);
+    /*
+     * ⚠️ 9.0.0 (plan phase 5): there are no pins any more — the host page orders each section
+     * itself (below). migratePins() turns the pins of a host into the first entries of its
+     * GAMES Custom order, once, and removes them; nothing else reads them.
+     */
+    void migratePins(const QString& hostUuid);
+
+    // ── The host page's order, per section (9.0.0, plan phase 5) ─────────────────────────
+    /*
+     * GAMES and APPS each have their own order on each host: A-Z, Custom (the user's own, by
+     * name) or Last launched (from the play-time record). In the host node like everything
+     * here, so forgetHost() takes it along and a Tailscale clone shares it.
+     * `section` is "games" or "apps".
+     */
+    enum SortMode { SortAZ = 0, SortCustom = 1, SortLastLaunched = 2 };
+    /// The mode, or -1 when it was never chosen on this host.
+    int sortModeOn(const QString& hostUuid, const QString& section) const;
+    void setSortMode(const QString& hostUuid, const QString& section, int mode);
+    /// The Custom order as readable names, first first; empty when there is none.
+    QStringList customOrderOn(const QString& hostUuid, const QString& section) const;
+    void setCustomOrder(const QString& hostUuid, const QString& section, const QStringList& names);
+    /// Everything the host page's order is made of (both modes, both Custom orders, the
+    /// GAMES / APPS moves), to put back when a move with the right stick is cancelled.
+    QVariantMap pageOrderSnapshot(const QString& hostUuid) const;
+    void restorePageOrder(const QString& hostUuid, const QVariantMap& snapshot);
 
     // ── GAMES / APPS moved by hand (6.1.0) ───────────────────────────────────────────────
     /*

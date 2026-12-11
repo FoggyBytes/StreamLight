@@ -23,7 +23,6 @@ Item {
 
     readonly property real _u: Theme.uiScale
     function _px(n) { return Math.round(n * _u) }
-    function _fpx(n) { return Math.round(n * _u * Theme.textScale) }
     function _gradeColor(g) { return g === 1 ? Theme.online : g === 2 ? Theme.gradeGood : g === 3 ? Theme.danger : Theme.text3 }
     // The dot and the badge: Good's mark is brighter than its word (Theme.gradeGoodMark).
     function _gradeMark(g) { return g === 2 ? Theme.gradeGoodMark : _gradeColor(g) }
@@ -41,7 +40,7 @@ Item {
         visible: rep.detail === null
         text: qsTr("Loading the session…")
         color: Theme.text3
-        font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontBody)
+        font.family: Theme.family; font.pixelSize: Theme.pxBody
     }
 
     Item {
@@ -81,16 +80,16 @@ Item {
                         elide: Text.ElideRight
                         text: Fmt.games(rep.detail)
                         color: Theme.text
-                        font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontH2); font.bold: true
+                        font.family: Theme.family; font.pixelSize: Theme.pxH2; font.bold: true
                     }
                     Rectangle {
                         id: markPill
                         visible: rep.marked
                         anchors.verticalCenter: parent.verticalCenter
-                        width: markText.implicitWidth + rep._px(14); height: rep._px(22); radius: height / 2
+                        width: markText.implicitWidth + rep._px(14); height: rep._px(22); radius: rep._px(6)   // a rounded rectangle, not a pill (26/11/2026)
                         color: "transparent"; border.color: Theme.ink
                         Text { id: markText; anchors.centerIn: parent; text: qsTr("Marked to compare"); color: Theme.inkText
-                               font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontCaption); font.bold: true }
+                               font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }
                     }
                 }
                 Text {
@@ -98,7 +97,7 @@ Item {
                     text: rep.detail ? Fmt.day(rep.detail.start) + " · " + Fmt.time(rep.detail.start) + "–" + Fmt.time(rep.detail.end)
                                        + " · " + Fmt.duration(rep.detail.start, rep.detail.end) : ""
                     color: Theme.text2
-                    font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontBody)
+                    font.family: Theme.family; font.pixelSize: Theme.pxBody
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
@@ -106,7 +105,7 @@ Item {
                                        + (rep.detail.codec || qsTr("Codec unknown"))
                                        + (rep.detail.fps > 0 ? "   ·   " + qsTr("%1 fps target").arg(rep.detail.fps) : "") : ""
                     color: Theme.text3
-                    font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontSmall)
+                    font.family: Theme.family; font.pixelSize: Theme.pxSmall
                 }
             }
             Rectangle {
@@ -122,7 +121,7 @@ Item {
                     id: vText
                     anchors.centerIn: parent
                     text: Fmt.gradeName(rep.detail ? rep.detail.grade : 0); color: verdictPill._c
-                    font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontTitle); font.bold: true
+                    font.family: Theme.family; font.pixelSize: Theme.pxTitle; font.bold: true
                 }
             }
         }
@@ -139,8 +138,9 @@ Item {
                 Rectangle {
                     width: (checksRow.width - rep._px(10) * 3) / 4
                     height: rep._px(48); radius: rep._px(10)
-                    color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-                    border.color: Theme.line
+                    // 9.0.0: glass, no grey border.
+                    color: "transparent"
+                    GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius; shadow: false }
                     Row {
                         anchors.left: parent.left; anchors.leftMargin: rep._px(12)
                         anchors.verticalCenter: parent.verticalCenter
@@ -149,10 +149,9 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter }
                         Column {
                             Text { text: modelData.name; color: Theme.text3
-                                   font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontCaption); font.bold: true
-                                   font.capitalization: Font.AllUppercase }
+                                   font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }   // S43: in sentence case (G5 D6)
                             Text { text: modelData.value; color: Theme.text
-                                   font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontBody); font.bold: true }
+                                   font.family: Theme.family; font.pixelSize: Theme.pxBody; font.bold: true }
                         }
                     }
                 }
@@ -177,10 +176,9 @@ Item {
                 ]
                 Column {
                     Text { text: modelData[0]; color: Theme.text3
-                           font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontCaption); font.bold: true
-                           font.capitalization: Font.AllUppercase }
+                           font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }
                     Text { text: modelData[1]; color: Theme.text2
-                           font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontSmall) }
+                           font.family: Theme.family; font.pixelSize: Theme.pxSmall }
                 }
             }
         }
@@ -214,7 +212,7 @@ Item {
                             anchors.centerIn: parent
                             text: modelData.name
                             color: parent._on ? Theme.text : Theme.text3
-                            font.family: Theme.family; font.pixelSize: rep._fpx(Theme.fontSmall); font.bold: parent._on
+                            font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: parent._on
                         }
                         Rectangle {
                             anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
@@ -237,10 +235,13 @@ Item {
             anchors.topMargin: rep._px(6)
             anchors.bottom: parent.bottom
             width: parent.width
-            radius: rep._px(12)
-            color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0.75)
-            border.color: rep.active ? Theme.ink : Theme.line
-            border.width: rep.active ? 2 : 1
+            radius: rep._px(18)
+            // 9.0.0: glass; the accent's ring when the timeline has the pad, otherwise no border.
+            color: "transparent"
+            FocusGlow { anchors.fill: parent; radius: parent.radius; visible: rep.active }
+            GlassPanel { z: -1; anchors.fill: parent; radius: parent.radius
+                         // Flat, as the cards of 8.8.4 (26/11/2026, Marcello): its tint and hairline, no shadow under it.
+                         shadow: false }
             SessionTimeline {
                 anchors.fill: parent
                 anchors.margins: rep._px(14)
