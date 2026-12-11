@@ -169,6 +169,7 @@ ShortcutManager::PadBinding ShortcutManager::loadPad(int action)
     settings.beginGroup(SHORTCUTS_GROUP);
     b.buttonMask = settings.value(QStringLiteral("pad%1_mask").arg(action),
                                   s_PadDefaults[action].mask).toInt();
+    b.enabled    = settings.value(QStringLiteral("pad%1_enabled").arg(action), true).toBool();
     settings.endGroup();
     return b;
 }
@@ -223,6 +224,7 @@ QVariantList ShortcutManager::gamepadModel()
         row["name"]    = QString::fromLatin1(s_PadDefaults[i].name);
         row["mask"]    = b.buttonMask;
         row["buttons"] = describeGamepadMask(b.buttonMask);
+        row["enabled"] = b.enabled;
         list.append(row);
     }
     return list;
@@ -383,10 +385,9 @@ int ShortcutManager::keyboardConflict(int action, int modifiers, int sdlKey, int
         if (i == action) {
             continue;
         }
+        // An Off shortcut still owns its combination (9.1.0): it comes back with On, and
+        // handing it to another action now would make two actions share it then.
         KbBinding b = loadKb(i);
-        if (!b.enabled) {
-            continue;
-        }
         if (b.modifiers == modifiers &&
                 (b.sdlKeycode == sdlKey || b.sdlScancode == sdlScan)) {
             return i;
@@ -420,7 +421,8 @@ void ShortcutManager::setKeyboardBinding(int action, int modifiers, int sdlKey, 
     settings.setValue(p + "key", sdlKey);
     settings.setValue(p + "scan", sdlScan);
     settings.setValue(p + "label", label);
-    settings.setValue(p + "enabled", true);
+    // Not "enabled" (9.1.0): Rebind on an Off shortcut changes the combination it will have
+    // when it is turned back on, and leaves it off.
     settings.endGroup();
     emit shortcutsChanged();
 }
@@ -463,8 +465,49 @@ void ShortcutManager::resetGamepad(int action)
     QSettings settings;
     settings.beginGroup(SHORTCUTS_GROUP);
     settings.setValue(QStringLiteral("pad%1_mask").arg(action), s_PadDefaults[action].mask);
+    settings.setValue(QStringLiteral("pad%1_enabled").arg(action), true);
     settings.endGroup();
     emit shortcutsChanged();
+}
+
+bool ShortcutManager::setKeyboardEnabled(int action, bool enabled)
+{
+    if (action < 0 || action >= KB_COUNT) {
+        return false;
+    }
+    bool ok = true;
+    if (!enabled && (action == KB_QUIT || action == KB_PAUSE)) {
+        ok = loadKb(action == KB_QUIT ? KB_PAUSE : KB_QUIT).enabled;
+    }
+    if (ok) {
+        QSettings settings;
+        settings.beginGroup(SHORTCUTS_GROUP);
+        settings.setValue(QStringLiteral("kb%1_enabled").arg(action), enabled);
+        settings.endGroup();
+    }
+    // Also when refused: the row's Off/On has already moved under the user's press, and
+    // rebuilding the rows is what puts it back on the stored value.
+    emit shortcutsChanged();
+    return ok;
+}
+
+bool ShortcutManager::setGamepadEnabled(int action, bool enabled)
+{
+    if (action < 0 || action >= PAD_COUNT) {
+        return false;
+    }
+    bool ok = true;
+    if (!enabled && (action == PAD_QUIT || action == PAD_PAUSE)) {
+        ok = loadPad(action == PAD_QUIT ? PAD_PAUSE : PAD_QUIT).enabled;
+    }
+    if (ok) {
+        QSettings settings;
+        settings.beginGroup(SHORTCUTS_GROUP);
+        settings.setValue(QStringLiteral("pad%1_enabled").arg(action), enabled);
+        settings.endGroup();
+    }
+    emit shortcutsChanged();   // see setKeyboardEnabled
+    return ok;
 }
 
 void ShortcutManager::resetAll()

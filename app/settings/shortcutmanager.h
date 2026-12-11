@@ -68,6 +68,9 @@ public:
     };
     struct PadBinding {
         int buttonMask;  // OR of Limelight *_FLAG values; 0 = disabled
+        // 9.1.0: the Off/On of Settings → Shortcuts. Off keeps buttonMask, so On brings the
+        // same combination back; the session reads an Off combo as 0 (SdlInputHandler).
+        bool enabled;
     };
     static KbBinding  loadKb(int action);
     static PadBinding loadPad(int action);
@@ -99,6 +102,17 @@ public:
     Q_INVOKABLE void setGamepadBinding(int action, int buttonMask);
     Q_INVOKABLE void resetGamepad(int action);
     Q_INVOKABLE int  gamepadConflict(int action, int buttonMask);
+
+    /*
+     * 9.1.0, from PR #61 (@JorgeBoscan) — an Off/On per shortcut instead of its Clear button.
+     * Off stops the shortcut and keeps its combination; Rebind leaves the state alone, Reset
+     * turns it back on. Returns false, and changes nothing, when the row is Quit or Pause and
+     * the other of the two is already off on the same device: they are the way out of a
+     * stream, so one of them always stays on. shortcutsChanged is emitted either way, so the
+     * Settings rows are rebuilt on the stored state.
+     */
+    Q_INVOKABLE bool setKeyboardEnabled(int action, bool enabled);
+    Q_INVOKABLE bool setGamepadEnabled(int action, bool enabled);
 
     Q_INVOKABLE void resetAll();
 

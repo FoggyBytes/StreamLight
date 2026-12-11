@@ -316,9 +316,23 @@ FocusScope {
 
     // Re-focus on every activation (the Loader transfers focus AFTER ctor).
     onActiveFocusChanged: {
-        if (activeFocus) {
+        if (activeFocus && !_refocusing) {
             Qt.callLater(function() { focusFirstControl(tabBar.currentIndex) })
         }
+    }
+
+    /*
+     * Focus handed back to a known control, not an activation. When the control that held it
+     * was destroyed meanwhile (the Shortcuts rows are rebuilt on every change), the page has no
+     * focus at all by the time its replacement takes it — which reads above as the page being
+     * activated, and sent the pad to the tab's first row a beat later.
+     */
+    property bool _refocusing: false
+    function _refocus(item) {
+        if (!item || !item.visible || !item.enabled) return
+        _refocusing = true
+        item.forceActiveFocus()
+        _refocusing = false
     }
 
     /*
@@ -566,7 +580,7 @@ FocusScope {
                     var f = settingsScreen._focusBeforePopup
                     settingsScreen._focusBeforePopup = null
                     if (f && settingsScreen.visible)
-                        Qt.callLater(function() { if (f.visible && f.enabled) f.forceActiveFocus() })
+                        Qt.callLater(function() { settingsScreen._refocus(f) })
                 }
             }
         }
@@ -6851,9 +6865,63 @@ FocusScope {
                 Connections {
                     target: ShortcutManager
                     function onShortcutsChanged() {
+                        /*
+                         * New models mean new rows: every button below is destroyed and made
+                         * again. The one holding the focus (Reset) or waiting to get it
+                         * back when the capture dialog closes (_focusBeforePopup, after Save)
+                         * went with them, and the pad was left with nothing to drive. So note
+                         * which button it was, and hand its place to the one that replaces it.
+                         */
+                        var held = shortcutsTab._slotOf(settingsScreen.Window.activeFocusItem)
+                        var pending = shortcutsTab._slotOf(settingsScreen._focusBeforePopup)
                         shortcutsTab.kbModel = ShortcutManager.keyboardModel()
                         shortcutsTab.padModel = ShortcutManager.gamepadModel()
+                        if (pending) {
+                            settingsScreen._focusBeforePopup = shortcutsTab._buttonFor(pending)
+                        }
+                        if (held) {
+                            settingsScreen._refocus(shortcutsTab._buttonFor(held))
+                        }
                     }
+                }
+
+                // Which row button an item is, as { pad, action, slot } — null for anything else.
+                function _slotOf(item) {
+                    return (item && item.shortcutSlot)
+                        ? { pad: item.padRow, action: item.rowAction, slot: item.shortcutSlot }
+                        : null
+                }
+                // The button now standing in that place. A disabled one cannot take the focus, so
+                // the row's Rebind does.
+                function _buttonFor(k) {
+                    var rep = k.pad ? padComboRepeater : kbComboRepeater
+                    for (var i = 0; i < rep.count; i++) {
+                        var d = rep.itemAt(i)
+                        if (d && d.rd.action === k.action) {
+                            var b = d.control(k.slot)
+                            return (b && b.enabled) ? b : d.control("rebind")
+                        }
+                    }
+                    return null
+                }
+
+                /*
+                 * 9.1.0 — an Off/On per shortcut (from PR #61, whose Clear button it replaces). Off
+                 * stops the shortcut and keeps its combination, drawn at 0.4. Quit and Pause are the
+                 * way out of a stream: ShortcutManager refuses to turn off the second of the two on
+                 * the same device, and the card's rule line says why for a few seconds.
+                 */
+                property bool _padExitWarn: false
+                property bool _kbExitWarn: false
+                Timer { id: padExitWarnTimer; interval: 4000; onTriggered: shortcutsTab._padExitWarn = false }
+                Timer { id: kbExitWarnTimer;  interval: 4000; onTriggered: shortcutsTab._kbExitWarn = false }
+                readonly property string _exitWarnText: qsTr("Quit or Pause stays on · it's the way out of a stream")
+                function _setEnabled(pad, action, v) {
+                    var ok = pad ? ShortcutManager.setGamepadEnabled(action, v)
+                                 : ShortcutManager.setKeyboardEnabled(action, v)
+                    if (ok) return
+                    if (pad) { _padExitWarn = true; padExitWarnTimer.restart() }
+                    else     { _kbExitWarn = true;  kbExitWarnTimer.restart() }
                 }
 
                 component KeyCap: Rectangle {
@@ -6880,7 +6948,14 @@ FocusScope {
                 // S36 (08/12/2026, variant A): Rebind and Reset are the app's one button (DialogButton,
                 // G8 D1) — they were a hand-made copy of the old PillButton. Same API as before.
                 component MiniButton: DialogButton {
+                    // Centred on the row: since 9.1.0 the Off/On beside it is taller than a button.
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     property string label: ""
+                    // Which button of which row this is, so the focus can find its successor
+                    // when the rows are rebuilt (onShortcutsChanged).
+                    property string shortcutSlot: ""
+                    property int rowAction: -1
+                    property bool padRow: false
                     signal triggered()
                     text: label
                     onActivated: triggered()
@@ -6917,10 +6992,11 @@ FocusScope {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.leftMargin: settingsScreen._px(16); anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("At least 3 buttons, one of Start, Select, LB, RB")
+                                text: shortcutsTab._padExitWarn ? shortcutsTab._exitWarnText
+                                                                : qsTr("At least 3 buttons, one of Start, Select, LB, RB")
                                 wrapMode: Text.WordWrap
                                 font.family: Theme.family; font.pixelSize: Theme.pxSmall
-                                color: settingsScreen._textDim
+                                color: shortcutsTab._padExitWarn ? Theme.danger : settingsScreen._textDim
                             }
                             RowSeparator {
                                 anchors.bottom: parent.bottom
@@ -6935,6 +7011,10 @@ FocusScope {
                                 property var rd: modelData
                                 // Where focus lands on entering the tab (focusFirstControl).
                                 readonly property Item firstControl: padRebindBtn
+                                function control(slot) {
+                                    return slot === "reset" ? padResetBtn
+                                         : slot === "toggle" ? padOnOff : padRebindBtn
+                                }
                                 Label {
                                     anchors.left: parent.left; anchors.leftMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -6948,30 +7028,48 @@ FocusScope {
                                     anchors.right: parent.right; anchors.rightMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: settingsScreen._px(6)
-                                    Repeater {
-                                        model: rd.buttons
-                                        // 26 = the status bar's face-button size, so a combo
-                                        // shown here and a prompt shown there are the same button
-                                        // at the same size.
-                                        delegate: PadGlyph {
-                                            buttonKey: modelData.key
-                                            label: modelData.label
-                                            // PadGlyph derives everything from `size`, so this is
-                                            // the one number that has to scale — the glyph sits
-                                            // beside a label that now does.
-                                            size: settingsScreen._px(26)
-                                            anchors.verticalCenter: parent.verticalCenter
+                                    Row {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: settingsScreen._px(6)
+                                        opacity: rd.enabled ? 1 : 0.4     // Off: kept, not in use
+                                        Repeater {
+                                            model: rd.buttons
+                                            // 26 = the status bar's face-button size, so a combo
+                                            // shown here and a prompt shown there are the same button
+                                            // at the same size.
+                                            delegate: PadGlyph {
+                                                buttonKey: modelData.key
+                                                label: modelData.label
+                                                // PadGlyph derives everything from `size`, so this is
+                                                // the one number that has to scale — the glyph sits
+                                                // beside a label that now does.
+                                                size: settingsScreen._px(26)
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
                                         }
                                     }
                                     Item { width: settingsScreen._px(8); height: 1 }
                                     MiniButton {
                                         id: padRebindBtn
+                                        shortcutSlot: "rebind"; rowAction: rd.action; padRow: true
                                         label: qsTr("Rebind")
                                         onTriggered: padCaptureDialog.openFor(rd.action, rd.name, rd.mask)
                                     }
                                     MiniButton {
+                                        id: padResetBtn
+                                        shortcutSlot: "reset"; rowAction: rd.action; padRow: true
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetGamepad(rd.action)
+                                    }
+                                    Item { width: settingsScreen._px(8); height: 1 }
+                                    OnOffSelector {
+                                        id: padOnOff
+                                        property string shortcutSlot: "toggle"
+                                        property int rowAction: rd.action
+                                        property bool padRow: true
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        checked: rd.enabled
+                                        onToggled: function(v) { shortcutsTab._setEnabled(true, rd.action, v) }
                                     }
                                 }
                                 RowSeparator {
@@ -7014,21 +7112,27 @@ FocusScope {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.leftMargin: settingsScreen._px(16); anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("At least two of Ctrl, Alt, Shift and one key")
+                                text: shortcutsTab._kbExitWarn ? shortcutsTab._exitWarnText
+                                                               : qsTr("At least two of Ctrl, Alt, Shift and one key")
                                 wrapMode: Text.WordWrap
                                 font.family: Theme.family; font.pixelSize: Theme.pxSmall
-                                color: settingsScreen._textDim
+                                color: shortcutsTab._kbExitWarn ? Theme.danger : settingsScreen._textDim
                             }
                             RowSeparator {
                                 anchors.bottom: parent.bottom
                             }
                         }
                         Repeater {
+                            id: kbComboRepeater
                             model: shortcutsTab.kbModel
                             delegate: Item {
                                 width: kbCol.width
                                 height: settingsScreen._px(56)
                                 property var rd: modelData
+                                function control(slot) {
+                                    return slot === "reset" ? kbResetBtn
+                                         : slot === "toggle" ? kbOnOff : kbRebindBtn
+                                }
                                 Label {
                                     anchors.left: parent.left; anchors.leftMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -7042,20 +7146,39 @@ FocusScope {
                                     anchors.right: parent.right; anchors.rightMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: settingsScreen._px(7)
-                                    Repeater {
-                                        model: ShortcutManager.modifierLabel(rd.modifiers).split(" + ").concat([rd.label])
-                                        delegate: KeyCap { text: modelData }
+                                    Row {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: settingsScreen._px(7)
+                                        opacity: rd.enabled ? 1 : 0.4     // Off: kept, not in use
+                                        Repeater {
+                                            model: ShortcutManager.modifierLabel(rd.modifiers).split(" + ").concat([rd.label])
+                                            delegate: KeyCap { text: modelData }
+                                        }
                                     }
                                     Item { width: settingsScreen._px(8); height: 1 }
                                     MiniButton {
+                                        id: kbRebindBtn
+                                        shortcutSlot: "rebind"; rowAction: rd.action
                                         label: qsTr("Rebind")
                                         onTriggered: {
                                             kbCaptureDialog.openFor(rd.action, rd.name)
                                         }
                                     }
                                     MiniButton {
+                                        id: kbResetBtn
+                                        shortcutSlot: "reset"; rowAction: rd.action
                                         label: qsTr("Reset")
                                         onTriggered: ShortcutManager.resetKeyboard(rd.action)
+                                    }
+                                    Item { width: settingsScreen._px(8); height: 1 }
+                                    OnOffSelector {
+                                        id: kbOnOff
+                                        property string shortcutSlot: "toggle"
+                                        property int rowAction: rd.action
+                                        property bool padRow: false
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        checked: rd.enabled
+                                        onToggled: function(v) { shortcutsTab._setEnabled(false, rd.action, v) }
                                     }
                                 }
                                 RowSeparator {

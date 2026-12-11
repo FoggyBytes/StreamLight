@@ -110,10 +110,15 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     }
 
     // User-configurable gamepad combos.
-    m_PadQuitMask = ShortcutManager::loadPad(ShortcutManager::PAD_QUIT).buttonMask;
-    m_PadPauseMask = ShortcutManager::loadPad(ShortcutManager::PAD_PAUSE).buttonMask;
-    m_PadStatsMask = ShortcutManager::loadPad(ShortcutManager::PAD_STATS).buttonMask;
-    m_PadStreamSettingsMask = ShortcutManager::loadPad(ShortcutManager::PAD_STREAM_SETTINGS).buttonMask;
+    // An Off combo (Settings → Shortcuts, 9.1.0) is mask 0, which gamepad.cpp never matches.
+    auto padMask = [](int action) {
+        const ShortcutManager::PadBinding b = ShortcutManager::loadPad(action);
+        return b.enabled ? b.buttonMask : 0;
+    };
+    m_PadQuitMask = padMask(ShortcutManager::PAD_QUIT);
+    m_PadPauseMask = padMask(ShortcutManager::PAD_PAUSE);
+    m_PadStatsMask = padMask(ShortcutManager::PAD_STATS);
+    m_PadStreamSettingsMask = padMask(ShortcutManager::PAD_STREAM_SETTINGS);
 
     // Live "Stream Settings" overlay (seeded from the session's preferences).
     m_StreamSettings = new StreamSettingsOverlay(&prefs, this);

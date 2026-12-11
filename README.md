@@ -37,7 +37,7 @@ Everything below is in the current release, whichever version first introduced i
 **🕹️ Gamepad-first, keyboard-equal**
 - Every action is reachable from the pad: D-pad across host tabs, library, settings tabs and dialogs, with a clickable prompt bar along the bottom
 - **Prompts follow the device in your hands** — touch the keyboard and each glyph becomes the key to press; pick the pad back up and they return to that controller's own icons (Xbox / PlayStation / Nintendo / Steam, auto-detected or forced; Steam *(6.5.1+)*). *Settings → Interface* can pin them to the controller or to the keyboard *(6.3.0+)*, for Steam Input and the Steam Deck, where one pad also sends clicks and keys — and on the controller a trackpad mapped to the mouse points without taking the focus away from the pad *(6.4.1+)*
-- **Rebindable shortcuts** — every in-stream keyboard hotkey and all four controller combos, in *Settings → Shortcuts*. Defaults are **LB + RB + A** quit (closes the game on the host), **+ Y** pause (leaves it running, to resume), **+ X** performance overlay, **+ B** stream settings, chosen to stay clear of Steam's overlay
+- **Rebindable shortcuts** — every in-stream keyboard hotkey and all four controller combos, in *Settings → Shortcuts*, each with its own Off / On *(9.1.0+)*. Defaults are **LB + RB + A** quit (closes the game on the host), **+ Y** pause (leaves it running, to resume), **+ X** performance overlay, **+ B** stream settings, chosen to stay clear of Steam's overlay
 - **On-screen keyboard** *(8.0.0+)* — every field that needs typing (profile and host names, a host's address, the accent colour, a custom frame rate or resolution) opens a keyboard at the bottom of the screen when you reach it with a controller; the right stick moves it out of the way
 - **Navigation sounds** *(7.0.0+)* — soft sounds for move, confirm and back from the controller and the keyboard, and *(7.0.3+)* from mouse clicks, never a hover; volume and switch in *Settings → Interface*
 - **Controller charge** *(8.7.0+)* — the controllers connected without a cable appear in the top-right corner, beside the time, with their maker's logo over a four-step gauge — amber when one is about to run out, green with a bolt while it charges. Xbox (adapter or Bluetooth), DualSense and DualShock 4, Switch Pro and Joy-Con, Valve's newer controllers; the charge of the original Steam Controller and of the Switch 2 controllers cannot be read yet, as the SDL library does not provide it
@@ -115,17 +115,12 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host
 
-## ✨ What's New in 9.0.0 — Showcase
+## ✨ What's New in 9.1.0 — Switchboard
 
-Works with any host; StreamTweak 10.5.0 finds the games' wallpapers and logos on the host.
+Client-side, works with any host.
 
-- **A new Home** — a large tile framed by the waves: your last game on the host with its wallpaper, logo and **Play again**, the other games you played there lately, the host's dock along the foot and the hosts in a strip at the top
-- **Game wallpapers and logos** — Home, the host page, the game page and the launch curtain stand on the game's own wallpaper; logos only from Steam, and only when truly transparent — otherwise the game's name
-- **The host page rebuilt** — GAMES and APPS as two rows of covers or a **grid**, each section in A–Z, Last launched or your own order; pinned games became the start of your own order
-- **Pages for a game and for a host's profiles** — settings as tiles in rows, one per section, the choices in a small menu beside them
-- **The launch curtain on the game** and **the PIN pad on the host's picture**
-- **A new look** — translucent panels with a thin edge, nearly solid popups, the focus as a thin line in your accent, tabs in rounded strips, **Options** as a menu beside its button, popups that name the action on their button, new navigation sounds
-- **One scale for the whole app**, and **the keyboard one to one with the controller** on every page
+- **Shortcuts on and off** — every hotkey and controller combo has its own Off / On in *Settings → Shortcuts*; off, it keeps its combination for when you turn it back on, and Quit or Pause always stays on
+- **Fixes** — host names no longer vanish from Home's strip after a rename, the controller keeps its place after rebinding a shortcut, and Open and Play work at once after unlocking a host
 
 *Older releases are in [changelog.txt](changelog.txt).*
 

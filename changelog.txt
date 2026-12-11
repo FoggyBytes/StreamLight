@@ -4,6 +4,24 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 
 https://github.com/FoggyBytes/StreamLight
 
+----------------------------------------
+Version 9.1.0 - Switchboard (11/12/2026)
+----------------------------------------
+
+No StreamTweak update required — 9.1.0 is client-side and works with any host. Any shortcut can now be turned off without losing it.
+
+✨ NEW FEATURES:
+• Shortcuts on and off — every keyboard hotkey and controller combo in Settings → Shortcuts has its own Off / On at the end of its row: off, it never fires and its combination stays there, dimmed, for when you turn it back on; Rebind works while it is off, Reset brings back the default and turns it on. Quit session and Pause session are the way out of a stream, so one of the two always stays on, on the keyboard and on the controller
+
+🐛 FIXES:
+• Hosts without a name on Home — after renaming a host, every host in the strip at the top lost its name and showed a grey dot until StreamLight was restarted
+• The controller stuck in Settings → Shortcuts — after Rebind → Save or Reset it could not move any more until the mouse was clicked; the focus now stays on the row you used
+• Clicks lost right after unlocking a host — a late "locked" from the host could put Unlock back on its card, and Open then did nothing; a game started while the Desktop session of the unlock was still closing was dropped too, and now starts as soon as it has closed
+• No click sound on a greyed-out button — Open, StreamTweak and the Options tiles chimed when clicked while unavailable, as if something had happened
+
+🙏 THANKS:
+• Thanks to @JorgeBoscan for both fixes (https://github.com/FoggyBytes/StreamLight/pull/62, https://github.com/FoggyBytes/StreamLight/pull/64) and for the idea of turning shortcuts off (https://github.com/FoggyBytes/StreamLight/pull/61), and to @kayti for reporting the clicks lost after an unlock (https://github.com/FoggyBytes/StreamLight/issues/59)
+
 ---------------------------------------
 Version 9.0.0 - Showcase (11/12/2026)
 ---------------------------------------

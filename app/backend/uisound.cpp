@@ -363,6 +363,14 @@ int UiSound::soundForClick(QObject* grabber, const QPointF& scenePos)
 
     QQuickItem* it = item;
     for (int depth = 0; it != nullptr && depth < ClickDepth; depth++, it = it->parentItem()) {
+        /*
+         * 9.1.0 (#59): a control greyed by our own flag rather than by `enabled` — the dock's
+         * StageButton (`disabled`), the Options tiles and the segments (`_disabled`) — keeps its
+         * MouseArea and its handler, which only checks the flag. The click is taken and does
+         * nothing, so it must not sound as if it did: that was "the sound chimes but nothing
+         * happens".
+         */
+        if (it->property("disabled").toBool() || it->property("_disabled").toBool()) return -1;
         const QVariant explicitSound = it->property("uiSound");
         if (explicitSound.isValid()) {
             const QString s = explicitSound.toString();

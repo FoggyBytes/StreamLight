@@ -888,7 +888,22 @@ FocusScope {
         if (!launchFn) return
         // One at a time: a second A while the first is being checked or unlocked is dropped,
         // as the launch guards drop a second push.
-        if (_lcUuid !== "") return
+        if (_lcUuid !== "") {
+            /*
+             * 9.1.0 (#59): except a launch on the host the card's Unlock has just unlocked. Its
+             * Desktop session is still closing (up to quitWaitTimer), and that unlock has no
+             * launch of its own: this one takes its place and follows the close, exactly as a
+             * launch that found the host locked does — sent now it would go out as a resume of
+             * the Desktop. It used to be dropped, after the click had already sounded.
+             */
+            if (_waitingForQuit && _afterQuit === "launch" && !_lcLaunchFn
+                    && _lcUuid === hostUuidAt(idx)) {
+                console.log("[unlock] launch pressed while the Desktop session closes — it follows the close")
+                _lcLaunchFn = launchFn
+                _lcOwner    = owner || ""
+            }
+            return
+        }
         // A wake has already dealt with the lock — it is past its own LOCKSTATE by the time a
         // launch can be pressed — and the integration off means nobody could answer.
         if (wakeActive || idx < 0 || !computerModel.streamTweakEnabled(idx)) {
@@ -1012,8 +1027,10 @@ FocusScope {
     // left for Home on a stale "locked" in the seconds before LOCKSTATE says so itself.
     function _noteUnlocked(uuid) {
         var p = hostProbes.itemAt(hostIndexOf(uuid))
-        if (p) { p.stLocked = false; p._lockMisses = 0 }
+        if (p) { p.stLocked = false; p._lockMisses = 0; p._unlockedAt = Date.now() }
     }
+    // Longer than quitWaitTimer (8 s), the longest the Desktop session can take to close.
+    readonly property int _unlockGraceMs: 10000
 
     // For AppShell, which leaves the host page when its host is locked.
     signal hostLockChanged(string uuid, bool locked)
@@ -1658,6 +1675,18 @@ FocusScope {
         id: hostProbes
         model: computerModel
 
+        /*
+         * Counts every probe made or destroyed. itemAt() is a plain call, so a binding over it
+         * cannot tell that the probes behind it were replaced — and they all are, whenever the
+         * list is re-sorted (a rename, a host found): the model resets with the same number of
+         * rows, the count does not move, and the tab strip kept the probes that had just been
+         * destroyed, drawing every host as a grey dot with no name. Reading this is what makes
+         * such a binding run again.
+         */
+        property int revision: 0
+        onItemAdded: revision++
+        onItemRemoved: revision++
+
         delegate: Item {
             id: probe
             visible: false
@@ -1696,6 +1725,8 @@ FocusScope {
              */
             property bool   stLocked: false
             property int    _lockMisses: 0
+            // When this client last saw the host unlock (_noteUnlocked), for the grace below.
+            property double _unlockedAt: 0
             onStLockedChanged: homeScreen.hostLockChanged(homeScreen.hostUuidAt(index), stLocked)
             onPOnlineChanged:  if (!pOnline) { stLocked = false; _lockMisses = 0 }
             onStAuthChanged:   if (stAuth !== "authorized") { stLocked = false; _lockMisses = 0 }
@@ -1985,6 +2016,18 @@ FocusScope {
                     if (idx !== index) return
                     if (supported) {
                         probe._lockMisses = 0
+                        /*
+                         * 9.1.0 (#59): a "locked" in the seconds after the unlock is a late
+                         * answer — asked before the PIN, or read by the host before its logon
+                         * screen had gone. It put the card back on Unlock, and Open then started
+                         * an unlock that was dropped in silence while the Desktop session closed.
+                         * The PIN pad itself polled until the host said unlocked, so for a few
+                         * seconds that is what we believe.
+                         */
+                        if (locked && Date.now() - probe._unlockedAt < homeScreen._unlockGraceMs) {
+                            console.log("[unlock] LOCKSTATE says locked right after the unlock — ignored")
+                            return
+                        }
                         probe.stLocked = locked
                         return
                     }
@@ -2397,7 +2440,9 @@ FocusScope {
                     id: tabItem
 
                     readonly property bool _isAdd:    index >= hostProbes.count
-                    readonly property var  _probe:    _isAdd ? null : hostProbes.itemAt(index)
+                    // hostProbes.revision is read for the binding, not for its value: see there.
+                    readonly property var  _probe:    (_isAdd || hostProbes.revision < 0)
+                                                      ? null : hostProbes.itemAt(index)
                     readonly property bool _selected: index === homeScreen.tabIndex
                     readonly property bool _focused:
                         _selected && homeScreen.focusZone === 0 && !homeScreen._pointerMode
