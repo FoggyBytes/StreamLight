@@ -9,7 +9,7 @@ import SdlGamepadKeyNavigation 1.0
 Item {
     id: glyph
 
-    property string buttonKey: ""   // "A","B","X","Y","LB","RB","LT","RT","START","SELECT","LS" (left stick click), "RS" (right stick click), "RSCROLL" (right stick up/down), "RSCROLLX" (left/right), "RSMOVE" (any way)
+    property string buttonKey: ""   // "A","B","X","Y","LB","RB","LT","RT","START","SELECT","LS" (left stick click), "RS" (right stick click), "RSCROLL" (right stick up/down), "RSCROLLX" (left/right), "RSMOVE" (any way), "DPAD_UP"/"DPAD_DOWN"/"DPAD_LEFT"/"DPAD_RIGHT" (9.2.0)
     property string label: ""        // text fallback
     property string glyphSet: SdlGamepadKeyNavigation.controllerType // "xbox"/"ps"/"switch"/"steam"/...
     // Height of a face button. Shoulders and the Select/Start pills are wider than they are
@@ -57,6 +57,11 @@ Item {
         : buttonKey === "RSCROLLX" ? (_ps ? "qrc:/res/pad_ps_r_scroll_h.svg" : _sw ? "qrc:/res/pad_switch_rs_scroll_h.svg" : _st ? "qrc:/res/pad_steam_rs_scroll_h.svg" : "qrc:/res/pad_xbox_rs_scroll_h.svg")
         // 8.0.0: the D-pad left or right (a cursor), the same drawing for every vendor.
         : buttonKey === "DPADX"    ? "qrc:/res/pad_dpad_h.svg"
+        // 9.2.0: one direction lit — the D-pad in a shortcut (LB + RB + up, down, left, right).
+        : buttonKey === "DPAD_UP"    ? "qrc:/res/pad_dpad_up.svg"
+        : buttonKey === "DPAD_DOWN"  ? "qrc:/res/pad_dpad_down.svg"
+        : buttonKey === "DPAD_LEFT"  ? "qrc:/res/pad_dpad_left.svg"
+        : buttonKey === "DPAD_RIGHT" ? "qrc:/res/pad_dpad_right.svg"
         : buttonKey === "RSMOVE"   ? (_ps ? "qrc:/res/pad_ps_r_move.svg"     : _sw ? "qrc:/res/pad_switch_rs_move.svg"     : _st ? "qrc:/res/pad_steam_rs_move.svg"     : "qrc:/res/pad_xbox_rs_move.svg")
         : ""
 

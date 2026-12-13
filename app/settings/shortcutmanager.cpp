@@ -3,9 +3,12 @@
 #include "SDL_compat.h"
 #include <Limelight.h>
 
+#include "streamingpreferences.h"
+
 #include <QSettings>
 #include <QReadWriteLock>
 #include <QChar>
+#include <QMutex>
 
 #define SHORTCUTS_GROUP "shortcuts"
 
@@ -30,7 +33,7 @@ static const KbDefault s_KbDefaults[ShortcutManager::KB_COUNT] = {
     { "Quit session",                     DEF_MODS, SDLK_q, SDL_SCANCODE_Q, "Q" },
     { "Ungrab keyboard / mouse",          DEF_MODS, SDLK_z, SDL_SCANCODE_Z, "Z" },
     { "Toggle fullscreen",                DEF_MODS, SDLK_x, SDL_SCANCODE_X, "X" },
-    { "Toggle performance overlay",       DEF_MODS, SDLK_s, SDL_SCANCODE_S, "S" },
+    { "Show / hide the Card",             DEF_MODS, SDLK_s, SDL_SCANCODE_S, "S" },
     { "Toggle mouse mode",                DEF_MODS, SDLK_m, SDL_SCANCODE_M, "M" },
     { "Show / hide cursor",               DEF_MODS, SDLK_c, SDL_SCANCODE_C, "C" },
     { "Minimize window",                  DEF_MODS, SDLK_d, SDL_SCANCODE_D, "D" },
@@ -38,6 +41,7 @@ static const KbDefault s_KbDefaults[ShortcutManager::KB_COUNT] = {
     { "Lock pointer to window region",    DEF_MODS, SDLK_l, SDL_SCANCODE_L, "L" },
     { "Open stream settings",             DEF_MODS, SDLK_o, SDL_SCANCODE_O, "O" },
     { "Pause session",                    DEF_MODS, SDLK_p, SDL_SCANCODE_P, "P" },
+    { "Show / hide the Bar",              DEF_MODS, SDLK_b, SDL_SCANCODE_B, "B" },
 };
 
 // The order the Settings list shows them in: Pause right under Quit, since the two are the
@@ -47,6 +51,7 @@ static const int s_KbOrder[ShortcutManager::KB_COUNT] = {
     ShortcutManager::KB_PAUSE,
     ShortcutManager::KB_UNGRAB,
     ShortcutManager::KB_FULLSCREEN,
+    ShortcutManager::KB_BAR,
     ShortcutManager::KB_STATS,
     ShortcutManager::KB_MOUSEMODE,
     ShortcutManager::KB_CURSORHIDE,
@@ -71,17 +76,31 @@ struct PadDefault {
 // accident mid-game than the old Select + LB + RB + X. Rebindable in
 // Settings -> Shortcuts, and an existing custom binding is never touched — these
 // are only the values a fresh install starts from.
+//
+// 9.2.0 (§122): the four surfaces of the stream on LB + RB and the D-pad, each the way it sits on
+// the screen — up the Bar, down Stream settings, towards the Card's corner the Card and the other
+// way the Quick menu. The Card's and the Quick menu's masks here are only their place in the
+// table: while they follow the Card (PadBinding::follows) the side comes from followMask().
 static const PadDefault s_PadDefaults[ShortcutManager::PAD_COUNT] = {
     { "Quit session",              LB_FLAG | RB_FLAG | A_FLAG },
-    { "Cycle performance overlay", LB_FLAG | RB_FLAG | X_FLAG },
-    { "Open stream settings",      LB_FLAG | RB_FLAG | B_FLAG },
+    { "Show / hide the Card",      LB_FLAG | RB_FLAG | LEFT_FLAG },
+    { "Open stream settings",      LB_FLAG | RB_FLAG | DOWN_FLAG },
     { "Pause session",             LB_FLAG | RB_FLAG | Y_FLAG },
+    { "Show / hide the Bar",       LB_FLAG | RB_FLAG | UP_FLAG },
+    { "Open the Quick menu",       LB_FLAG | RB_FLAG | RIGHT_FLAG },
 };
 
+// Until 9.1.x: the overlay on X, stream settings on B (migrateOnce()).
+static const int s_OldStatsMask = LB_FLAG | RB_FLAG | X_FLAG;
+static const int s_OldStreamSettingsMask = LB_FLAG | RB_FLAG | B_FLAG;
+
+// The display order: the two ways out, then the four surfaces from the top of the screen down.
 static const int s_PadOrder[ShortcutManager::PAD_COUNT] = {
     ShortcutManager::PAD_QUIT,
     ShortcutManager::PAD_PAUSE,
+    ShortcutManager::PAD_BAR,
     ShortcutManager::PAD_STATS,
+    ShortcutManager::PAD_QUICK_MENU,
     ShortcutManager::PAD_STREAM_SETTINGS,
 };
 
@@ -96,9 +115,10 @@ struct PadButton {
 };
 
 // Essential combo buttons only — every one has a proper vendor glyph. The
-// Guide/PS/Xbox button, touchpad, Share/Capture, D-pad and stick clicks were
+// Guide/PS/Xbox button, touchpad, Share/Capture and stick clicks were
 // intentionally excluded to keep the picker clean (and Guide is often grabbed
-// by the OS/Steam anyway).
+// by the OS/Steam anyway). The D-pad joined in 9.2.0, when the defaults moved onto it:
+// one drawing for every vendor, an arm lit per direction (res/pad_dpad_*.svg).
 static const PadButton s_PadButtons[] = {
     { PLAY_FLAG, "START",  "Start",  true  },
     { BACK_FLAG, "SELECT", "Select", true  },
@@ -108,12 +128,69 @@ static const PadButton s_PadButtons[] = {
     { B_FLAG,    "B",      "B",      false },
     { X_FLAG,    "X",      "X",      false },
     { Y_FLAG,    "Y",      "Y",      false },
+    { UP_FLAG,    "DPAD_UP",    "Up",    false },
+    { DOWN_FLAG,  "DPAD_DOWN",  "Down",  false },
+    { LEFT_FLAG,  "DPAD_LEFT",  "Left",  false },
+    { RIGHT_FLAG, "DPAD_RIGHT", "Right", false },
 };
 static const int s_PadButtonCount = (int)(sizeof(s_PadButtons) / sizeof(s_PadButtons[0]));
 
 ShortcutManager::ShortcutManager(QQmlEngine* qmlEngine)
     : m_QmlEngine(qmlEngine)
 {
+    // Every new set of combinations bumps the revision the QML bindings read (padShortcut).
+    connect(this, &ShortcutManager::shortcutsChanged, this, [this] { m_Revision++; },
+            Qt::DirectConnection);
+    // The Card and the Quick menu follow the Card's corner: moving it in Settings → Overlay
+    // changes their combinations, so the rows and the chips are rebuilt.
+    if (StreamingPreferences* prefs = StreamingPreferences::get()) {
+        connect(prefs, &StreamingPreferences::overlayChanged, this, &ShortcutManager::shortcutsChanged);
+    }
+}
+
+void ShortcutManager::migrateOnce()
+{
+    static QMutex s_Lock;
+    static bool s_Done = false;
+    QMutexLocker lock(&s_Lock);
+    if (s_Done) {
+        return;
+    }
+    s_Done = true;
+
+    QSettings settings;
+    settings.beginGroup(SHORTCUTS_GROUP);
+    if (settings.value(QStringLiteral("padLayout"), 1).toInt() < 2) {
+        /*
+         * ⚠️ Reset wrote the default into the registry (resetGamepad), so a 9.1.x install that
+         * ever pressed it has LB+RB+X saved as if chosen. Exactly the old default goes back to
+         * the new one; anything else was chosen by hand and stays — the Card then stops
+         * following (§122.2).
+         */
+        const QString cardKey = QStringLiteral("pad%1_mask").arg(PAD_STATS);
+        if (settings.contains(cardKey)) {
+            if (settings.value(cardKey).toInt() == s_OldStatsMask) {
+                settings.remove(cardKey);
+            }
+            else {
+                settings.setValue(QStringLiteral("pad%1_follows").arg(PAD_STATS), false);
+            }
+        }
+        const QString settingsKey = QStringLiteral("pad%1_mask").arg(PAD_STREAM_SETTINGS);
+        if (settings.contains(settingsKey) && settings.value(settingsKey).toInt() == s_OldStreamSettingsMask) {
+            settings.remove(settingsKey);
+        }
+        settings.setValue(QStringLiteral("padLayout"), 2);
+    }
+    settings.endGroup();
+}
+
+int ShortcutManager::followMask(int action)
+{
+    const StreamingPreferences* prefs = StreamingPreferences::get();
+    const bool cardRight = prefs != nullptr && prefs->overlayPosition == StreamingPreferences::OVP_TOP_RIGHT;
+    const bool towardsCard = action == PAD_STATS;
+    return LB_FLAG | RB_FLAG | ((towardsCard == cardRight) ? RIGHT_FLAG : LEFT_FLAG);
 }
 
 ShortcutManager* ShortcutManager::get(QQmlEngine* qmlEngine)
@@ -165,10 +242,15 @@ ShortcutManager::PadBinding ShortcutManager::loadPad(int action)
         return b;
     }
 
+    migrateOnce();
+
     QSettings settings;
     settings.beginGroup(SHORTCUTS_GROUP);
-    b.buttonMask = settings.value(QStringLiteral("pad%1_mask").arg(action),
-                                  s_PadDefaults[action].mask).toInt();
+    b.follows    = canFollow(action)
+                   && settings.value(QStringLiteral("pad%1_follows").arg(action), true).toBool();
+    b.buttonMask = b.follows ? followMask(action)
+                             : settings.value(QStringLiteral("pad%1_mask").arg(action),
+                                              s_PadDefaults[action].mask).toInt();
     b.enabled    = settings.value(QStringLiteral("pad%1_enabled").arg(action), true).toBool();
     settings.endGroup();
     return b;
@@ -225,6 +307,7 @@ QVariantList ShortcutManager::gamepadModel()
         row["mask"]    = b.buttonMask;
         row["buttons"] = describeGamepadMask(b.buttonMask);
         row["enabled"] = b.enabled;
+        row["follows"] = b.follows;
         list.append(row);
     }
     return list;
@@ -398,15 +481,39 @@ int ShortcutManager::keyboardConflict(int action, int modifiers, int sdlKey, int
 
 int ShortcutManager::gamepadConflict(int action, int buttonMask)
 {
+    // Its own place: the Card or the Quick menu given back the side it follows to (the capture
+    // dialog opens on it). setGamepadBinding then leaves it following.
+    if (canFollow(action) && buttonMask == followMask(action) && loadPad(action).follows) {
+        return -1;
+    }
     for (int i = 0; i < PAD_COUNT; i++) {
         if (i == action) {
             continue;
         }
-        if (loadPad(i).buttonMask == buttonMask) {
+        const PadBinding b = loadPad(i);
+        if (b.buttonMask == buttonMask) {
+            return i;
+        }
+        // A shortcut that follows the Card owns both sides: moving the Card would otherwise
+        // hand it a combination another action had taken in the meantime.
+        if (b.follows && (buttonMask == (LB_FLAG | RB_FLAG | LEFT_FLAG)
+                          || buttonMask == (LB_FLAG | RB_FLAG | RIGHT_FLAG))) {
             return i;
         }
     }
     return -1;
+}
+
+QVariantMap ShortcutManager::padShortcut(int action)
+{
+    QVariantMap r;
+    if (action < 0 || action >= PAD_COUNT) {
+        return r;
+    }
+    const PadBinding b = loadPad(action);
+    r["enabled"] = b.enabled;
+    r["buttons"] = describeGamepadMask(b.buttonMask);
+    return r;
 }
 
 void ShortcutManager::setKeyboardBinding(int action, int modifiers, int sdlKey, int sdlScan, const QString& label)
@@ -450,9 +557,18 @@ void ShortcutManager::setGamepadBinding(int action, int buttonMask)
     if (action < 0 || action >= PAD_COUNT) {
         return;
     }
+    // Saved on the side it already follows to: nothing was chosen, it keeps following.
+    if (canFollow(action) && buttonMask == followMask(action) && loadPad(action).follows) {
+        emit shortcutsChanged();
+        return;
+    }
     QSettings settings;
     settings.beginGroup(SHORTCUTS_GROUP);
     settings.setValue(QStringLiteral("pad%1_mask").arg(action), buttonMask);
+    // A combination chosen by hand stays where it is when the Card moves (§122.5).
+    if (canFollow(action)) {
+        settings.setValue(QStringLiteral("pad%1_follows").arg(action), false);
+    }
     settings.endGroup();
     emit shortcutsChanged();
 }
@@ -464,7 +580,14 @@ void ShortcutManager::resetGamepad(int action)
     }
     QSettings settings;
     settings.beginGroup(SHORTCUTS_GROUP);
-    settings.setValue(QStringLiteral("pad%1_mask").arg(action), s_PadDefaults[action].mask);
+    if (canFollow(action)) {
+        // Back to following the Card: no combination of its own.
+        settings.remove(QStringLiteral("pad%1_mask").arg(action));
+        settings.setValue(QStringLiteral("pad%1_follows").arg(action), true);
+    }
+    else {
+        settings.setValue(QStringLiteral("pad%1_mask").arg(action), s_PadDefaults[action].mask);
+    }
     settings.setValue(QStringLiteral("pad%1_enabled").arg(action), true);
     settings.endGroup();
     emit shortcutsChanged();

@@ -26,6 +26,8 @@ public:
 
     bool hasTv() const;
     ULONGLONG lastActivity() const { return m_Pipe ? m_Pipe->lastActivity() : 0; }
+    bool hadRequest() const { return m_Pipe && m_Pipe->hadRequest(); }
+    bool handlingRequest() const { return m_Pipe && m_Pipe->handling(); }
 
     void suspending(bool afterSignOut);
     void resumed();

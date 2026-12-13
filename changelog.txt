@@ -5,6 +5,33 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ----------------------------------------
+Version 9.2.0 - Within Reach (13/12/2026)
+----------------------------------------
+
+No StreamTweak update required — 9.2.0 is client-side and works with any host. A Quick menu of Windows commands for the controller, the four in-stream panels each on its own direction of the D-pad, a Home that can leave out the last game, and nothing left running in the background without a TV.
+
+✨ NEW FEATURES:
+• Quick menu — LB + RB and the D-pad away from the Card's corner open a wheel of eight Windows commands for the host, each with the keys it sends: Task view (Win + Tab), Switch window (Alt + Tab), Game Bar (Win + G), Task Manager (Ctrl + Shift + Esc), Close window (Alt + F4), Fullscreen (Alt + Enter), Copy and Paste (Ctrl + C / V); the right stick chooses, A sends, B closes, and the game gets no input while it is open
+• Card and Bar each on its own shortcut — the performance overlay's two shapes no longer share one: LB + RB + Up shows the Bar, LB + RB and the D-pad towards the Card's corner the Card, and asking for one while the other is up swaps them; on the keyboard Ctrl + Alt + Shift + S is the Card and Ctrl + Alt + Shift + B the Bar
+
+✨ IMPROVEMENTS:
+• New controller defaults on the D-pad — LB + RB + Up the Bar, + Down stream settings, + left or right the Card and the Quick menu, following the Card's corner in Settings → Overlay → Position; Quit (+ A) and Pause (+ Y) stay where they were. A combination saved as it was by an earlier Reset moves to the new one, one you chose stays; rebound, the Card or the Quick menu stays put, Reset makes it follow again
+• D-pad in controller shortcuts — up, down, left and right can be part of any combination in Settings → Shortcuts, with their own glyphs
+• Home without the last game — a host's Options → Background → Last played, Off, leaves its tile to the background and the dock: no last game, no Play again, and the Game background is not offered (one chosen before shows the colour until Last played is back On). A game streaming now still shows, with Resume
+• Nothing in the background without a TV — the StreamLight service, there only to keep an LG TV in step with this PC, now stops a few seconds after Windows starts when no TV is paired, instead of running for ten minutes; Settings → TV starts it again when it needs it
+
+🎨 UI:
+• Settings → Overlay in sections — General, Bar and Card, without the Layout row; At stream start picks Off, Card or Bar, and the preview shows the Bar, the Card, the Quick menu and Stream settings together, each with the controller shortcut that opens it
+
+🐛 FIXES:
+• Updates keep what you set in Windows — the setup no longer turns the StreamLight service back to Automatic and starts it, nor enables the StreamLight Update task again, when either was disabled; Settings → TV says when the service is disabled and where to turn it back on
+
+🙏 THANKS:
+• Thanks to @ezreallawnxy-glitch for the idea of a quick menu of Windows commands for the controller (https://github.com/FoggyBytes/StreamLight/issues/58)
+• Thanks to @MrMarvelous234 for asking for a Home without the last game, for hosts used as a desktop, and to @Soladus for backing it (https://github.com/FoggyBytes/StreamLight/issues/60)
+• Thanks to @Soladus for pointing out that every update turned the background parts back on (https://github.com/FoggyBytes/StreamLight/issues/65)
+
+----------------------------------------
 Version 9.1.0 - Switchboard (11/12/2026)
 ----------------------------------------
 

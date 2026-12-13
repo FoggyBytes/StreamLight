@@ -40,6 +40,8 @@
 // ⚠️ "homedim2" since 08/12/2026: Marcello wanted every host back to the new default, 0 % — the
 // values saved under "homedim" are no longer read, and go with the next save of the host list.
 #define SER_HOMEDIM "homedim2"
+// 9.2.0 (issue #60): whether Home shows the last game played on this host. Absent = shown.
+#define SER_LASTPLAYEDHOME "lastplayedhome"
 #define SER_STENABLED "streamtweakenabled"
 #define SER_HELDASLEEP "heldasleep"
 #define SER_WAKEMAC "wakemac"
@@ -78,6 +80,7 @@ NvComputer::NvComputer(QSettings& settings)
     this->stageImagePathLight = settings.value(SER_STAGEIMAGE_LIGHT).toString();
     // Absent on every host saved before 9.0.0: -1, which means "use the default".
     this->homeDim        = settings.value(SER_HOMEDIM, -1).toInt();
+    this->showLastPlayed = settings.value(SER_LASTPLAYEDHOME, true).toBool();
     this->heldAsleep     = settings.value(SER_HELDASLEEP, false).toBool();
 
     // ⚠️ Absence of the key is NOT the same as false, and reading it as false would be a
@@ -214,6 +217,7 @@ void NvComputer::serialize(QSettings& settings, bool serializeApps) const
     if (homeDim >= 0) {
         settings.setValue(SER_HOMEDIM, homeDim);
     }
+    settings.setValue(SER_LASTPLAYEDHOME, showLastPlayed);
     settings.setValue(SER_STENABLED, streamTweakEnabled);
     settings.setValue(SER_HELDASLEEP, heldAsleep);
 
@@ -249,6 +253,7 @@ bool NvComputer::isEqualSerialized(const NvComputer &that) const
            this->stageImagePathLight == that.stageImagePathLight &&
            this->stageImageLightSet == that.stageImageLightSet &&
            this->homeDim == that.homeDim &&
+           this->showLastPlayed == that.showLastPlayed &&
            this->streamTweakEnabled == that.streamTweakEnabled &&
            this->heldAsleep == that.heldAsleep &&
            this->appList == that.appList;

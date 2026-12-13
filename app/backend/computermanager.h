@@ -245,6 +245,8 @@ public:
     // How much the host's picture is darkened on Home, in percent (9.0.0). Stored as given: the
     // range is ComputerModel's to enforce, since it is also what the slider is drawn from.
     bool setHomeDim(QString uuid, int percent);
+    // Whether Home shows the last game played on the host (9.2.0, issue #60).
+    bool setShowLastPlayed(QString uuid, bool shown);
     // A second MAC for Wake-on-LAN (8.1.0, issue #45): six bytes, or empty to clear. Checked
     // by ComputerModel, which parses what the user typed.
     bool setWakeMacAddress(QString uuid, QByteArray mac);

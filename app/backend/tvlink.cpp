@@ -296,8 +296,9 @@ bool TvLink::startService()
     bool ok = true;
     if (QueryServiceStatus(service, &status) && status.dwCurrentState == SERVICE_STOPPED) {
         if (!StartServiceW(service, 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "TvLink: cannot start the service (%lu)", GetLastError());
-            setServiceState(CannotStart);
+            const DWORD error = GetLastError();
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "TvLink: cannot start the service (%lu)", error);
+            setServiceState(error == ERROR_SERVICE_DISABLED ? Disabled : CannotStart);
             ok = false;
         }
         else {

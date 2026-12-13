@@ -78,6 +78,19 @@ bool registerTask(const QString& appDir, const QString& user, QString* error)
     if (!rootFolder(svc, folder, error)) return false;
 
     HRESULT hr;
+
+    // ⚠️ 9.2.0 (issue #65): a task disabled in Task Scheduler stays disabled. Up to 9.1.0 every
+    // install enabled it again. It never runs by itself (no trigger); without it an update from
+    // Settings asks Windows for permission instead (AppUpdate::startUpdater, runas).
+    bool enabled = true;
+    {
+        ComPtr<IRegisteredTask> existing;
+        VARIANT_BOOL wasEnabled = VARIANT_TRUE;
+        if (SUCCEEDED(folder->GetTask(Bstr(k_TaskName), &existing)) && existing
+                && SUCCEEDED(existing->get_Enabled(&wasEnabled)) && wasEnabled == VARIANT_FALSE)
+            enabled = false;
+    }
+
     ComPtr<ITaskDefinition> td;
     if (FAILED(hr = svc->NewTask(0, &td))) { if (error) *error = hrText("NewTask", hr); return false; }
 
@@ -97,7 +110,7 @@ bool registerTask(const QString& appDir, const QString& user, QString* error)
     // ⚠️ As for StreamLight Startup (§66): Task Scheduler's defaults would break this.
     ComPtr<ITaskSettings> settings;
     if (FAILED(hr = td->get_Settings(&settings))) { if (error) *error = hrText("Settings", hr); return false; }
-    settings->put_Enabled(VARIANT_TRUE);
+    settings->put_Enabled(enabled ? VARIANT_TRUE : VARIANT_FALSE);
     settings->put_AllowDemandStart(VARIANT_TRUE);
     settings->put_Hidden(VARIANT_FALSE);
     settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);

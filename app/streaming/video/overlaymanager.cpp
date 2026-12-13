@@ -249,6 +249,14 @@ void OverlayManager::updateOverlayPanel(OverlayType type, const OverlayPanel& pa
     setOverlayTextUpdated(type);
 }
 
+void OverlayManager::updateOverlayWheel(OverlayType type, const OverlayWheel& wheel)
+{
+    m_Overlays[type].kind = KindWheel;
+    m_Wheels[type] = wheel;
+
+    setOverlayTextUpdated(type);
+}
+
 void OverlayManager::updateOverlayBar(OverlayType type, const OverlayBar& bar)
 {
     {
@@ -333,6 +341,13 @@ SDL_Rect OverlayManager::overlayRect(OverlayType type, int viewportWidth, int vi
         r.x = (viewportWidth - surfaceWidth) / 2;
         r.y = viewportHeight - surfaceHeight - qRound(margin * 1.5);
         break;
+    case OverlayQuickMenu:
+        // Opposite the card's corner (§122.2): LB+RB and the D-pad towards it opens the card,
+        // the other way this.
+        r.x = StreamingPreferences::get()->overlayPosition == StreamingPreferences::OVP_TOP_RIGHT
+                ? margin : viewportWidth - surfaceWidth - margin;
+        r.y = (viewportHeight - surfaceHeight) / 2;
+        break;
     case OverlayStatusUpdate:
     default:
         r.x = margin;
@@ -361,6 +376,7 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         case KindPanel: newSurface = buildPanelSurface(type); break;
         case KindBar:   newSurface = buildBarSurface(type);   break;
         case KindCard:  newSurface = buildCardSurface(type);  break;
+        case KindWheel: newSurface = buildWheelSurface(type); break;
         default:        newSurface = buildTextSurface(type);  break;
         }
     }
@@ -414,6 +430,159 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
         drawText(p, f, i == 0 ? kText : kText2, padX, centredBaseline(f, top, h), lines[i]);
         top += h;
     }
+    p.end();
+    return toSurface(img);
+}
+
+/*
+ * The Quick menu (9.2.0, issue #58, §122.3; mockup C «Ruota» in docs/mockups/menu-rapido): eight
+ * tiles on a ring, each the command's name over the keys it sends, the chosen one larger in the
+ * hub with an accent arc on the hub's edge pointing at it. The surfaces of the Stream Settings
+ * panel: its box (popup corners, 24), its tiles (12, the hairline on the faint wash), its cursor
+ * (the focus line outside the tile), its prompts. Always Medium, like the panel: a control.
+ */
+SDL_Surface* OverlayManager::buildWheelSurface(OverlayType type)
+{
+    const OverlayWheel& wheel = m_Wheels[type];
+    const int n = wheel.items.size();
+    if (n == 0) {
+        return nullptr;
+    }
+
+    const double u = unitFor(1.0);
+    const QFont title = sansFont(20 * u, QFont::DemiBold);
+    const QFont chipFont = captionFont(u);
+    const QFont name = sansFont(16 * u, QFont::Medium);
+    const QFont nameSel = sansFont(16 * u, QFont::DemiBold);
+    const QFont hubName = sansFont(20 * u, QFont::DemiBold);
+    const QFont key = monoFont(12 * u);
+    const QFont prompt = sansFont(16 * u, QFont::Medium);
+
+    const double pad = 22 * u, headerH = 30 * u, vgap = 14 * u, footerH = 26 * u, glyph = 22 * u;
+    const double panelR = 24 * u, tileR = 12 * u, ctrlR = 8 * u;
+    const double focusW = 2 * u, focusGap = 3 * u;
+    const double tileW = 152 * u, tileH = 62 * u, ringR = 228 * u, hubR = 88 * u;
+    const double keyH = 20 * u, keyPad = 5 * u, keyGap = 4 * u;
+
+    const double innerW = 2 * ringR + tileW + 16 * u;
+    const double wheelH = 2 * ringR + tileH + 16 * u;
+    const double w = innerW + pad * 2;
+    const double h = pad + headerH + vgap + wheelH + vgap + qMax(1.0, u) + vgap + footerH + pad;
+
+    QImage img = newCanvas(qCeil(w), qCeil(h));
+    QPainter p;
+    beginPaint(img, p);
+    drawBox(p, QRectF(0, 0, img.width(), img.height()), panelR, QColor(0x0f, 0x15, 0x19, 0xF0), u);
+
+    // Header: the title, and the host the keys go to in the chip, as on the card.
+    double y = pad;
+    drawText(p, title, kText, pad, centredBaseline(title, y, headerH), QStringLiteral("Quick menu"));
+    if (!m_HostName.isEmpty()) {
+        const double ch = 26 * u;
+        const double cw = 9 * u + 7 * u + 6 * u + textWidth(chipFont, m_HostName) + 11 * u;
+        const QRectF chip(pad + innerW - cw, y + (headerH - ch) / 2, cw, ch);
+        p.setPen(QPen(QColor(0xf3, 0xf7, 0xf8, 0x42), qMax(1.0, u)));
+        p.setBrush(QColor(0xf3, 0xf7, 0xf8, 0x12));
+        p.drawRoundedRect(chip, ctrlR, ctrlR);
+        drawDot(p, QPointF(chip.left() + 9 * u + 3.5 * u, chip.center().y()), 7 * u, kOnline);
+        drawText(p, chipFont, kText, chip.left() + 9 * u + 7 * u + 6 * u, centredBaseline(chipFont, chip.top(), ch), m_HostName);
+    }
+    y += headerH + vgap;
+
+    const QPointF c(pad + innerW / 2, y + wheelH / 2);
+
+    // A row of key caps centred on cx, its top at top.
+    auto drawKeys = [&](const QStringList& keys, double cx, double top) {
+        double rowW = 0;
+        for (int k = 0; k < keys.size(); k++) {
+            rowW += (k > 0 ? keyGap : 0) + qMax(keyH, textWidth(key, keys[k]) + keyPad * 2);
+        }
+        double x = cx - rowW / 2;
+        for (int k = 0; k < keys.size(); k++) {
+            const double kw = qMax(keyH, textWidth(key, keys[k]) + keyPad * 2);
+            const QRectF cap(x, top, kw, keyH);
+            p.setPen(QPen(QColor(0xf3, 0xf7, 0xf8, 0x2E), qMax(1.0, u)));
+            p.setBrush(QColor(0xf3, 0xf7, 0xf8, 0x12));
+            p.drawRoundedRect(cap.adjusted(0.5, 0.5, -0.5, -0.5), 5 * u, 5 * u);
+            drawText(p, key, kText, x + (kw - textWidth(key, keys[k])) / 2, centredBaseline(key, top, keyH), keys[k]);
+            x += kw + keyGap;
+        }
+    };
+
+    // The ring the tiles sit on.
+    p.setPen(QPen(kLine, qMax(1.0, u)));
+    p.setBrush(QColor(0xf3, 0xf7, 0xf8, 0x08));
+    p.drawEllipse(c, ringR + 30 * u, ringR + 30 * u);
+
+    // The hub, and the stick's direction on its edge.
+    p.setPen(QPen(QColor(0xff, 0xff, 0xff, 0x30), qMax(1.0, u)));
+    p.setBrush(QColor(0x0f, 0x15, 0x19, 0xF5));
+    p.drawEllipse(c, hubR, hubR);
+    {
+        const double sweep = 360.0 / n;
+        const double clockwise = wheel.selected * sweep;       // from the top
+        const double arcR = hubR - 3 * u;
+        p.setPen(QPen(m_Accent, 4 * u, Qt::SolidLine, Qt::RoundCap));
+        p.setBrush(Qt::NoBrush);
+        // QPainter counts anticlockwise from three o'clock, in sixteenths of a degree.
+        p.drawArc(QRectF(c.x() - arcR, c.y() - arcR, arcR * 2, arcR * 2),
+                  qRound((90.0 - clockwise - 16.0) * 16), qRound(32.0 * 16));
+    }
+
+    // The tiles.
+    for (int i = 0; i < n; i++) {
+        const OverlayWheelItem& it = wheel.items[i];
+        const bool sel = i == wheel.selected;
+        const double a = qDegreesToRadians(i * 360.0 / n);
+        const QPointF tc(c.x() + qSin(a) * ringR, c.y() - qCos(a) * ringR);
+        const QRectF tile(tc.x() - tileW / 2, tc.y() - tileH / 2, tileW, tileH);
+
+        const double edge = qMax(1.0, u);
+        p.setPen(QPen(kLine, edge));
+        p.setBrush(QColor(0x14, 0x1b, 0x20, 0xFA));
+        p.drawRoundedRect(tile.adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2), tileR, tileR);
+        if (sel) {
+            const double off = focusGap + focusW / 2;
+            p.setPen(QPen(m_Accent, qMax(1.5, focusW)));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(tile.adjusted(-off, -off, off, off), tileR + off, tileR + off);
+        }
+        const QFont& nf = sel ? nameSel : name;
+        drawText(p, nf, sel ? kText : kText2, tc.x() - textWidth(nf, it.label) / 2,
+                 centredBaseline(nf, tile.top() + 7 * u, 22 * u), it.label);
+        drawKeys(it.keys, tc.x(), tile.bottom() - 9 * u - keyH);
+    }
+
+    // The hub: the chosen command and its keys.
+    if (wheel.selected >= 0 && wheel.selected < n) {
+        const OverlayWheelItem& it = wheel.items[wheel.selected];
+        const double top = c.y() - (26 * u + 10 * u + keyH) / 2;
+        drawText(p, hubName, kText, c.x() - textWidth(hubName, it.label) / 2, centredBaseline(hubName, top, 26 * u), it.label);
+        drawKeys(it.keys, c.x(), top + 26 * u + 10 * u);
+    }
+    y += wheelH + vgap;
+
+    // Rule and prompts, as the panel's.
+    p.setPen(QPen(kLine, qMax(1.0, u)));
+    p.drawLine(QPointF(pad, y), QPointF(pad + innerW, y));
+    y += qMax(1.0, u) + vgap;
+
+    double promptsW = 0;
+    for (int i = 0; i < wheel.footerBadges.size(); i++) {
+        promptsW += (i > 0 ? 20 * u : 0) + glyph + 7 * u + textWidth(prompt, wheel.footerBadges[i].label);
+    }
+    double x = pad + innerW - promptsW;
+    for (int i = 0; i < wheel.footerBadges.size(); i++) {
+        const OverlayBadge& b = wheel.footerBadges[i];
+        if (i > 0) {
+            x += 20 * u;
+        }
+        drawSvg(p, b.iconPath, QRectF(x, y + (footerH - glyph) / 2, glyph, glyph));
+        x += glyph + 7 * u;
+        drawText(p, prompt, kText, x, centredBaseline(prompt, y, footerH), b.label);
+        x += textWidth(prompt, b.label);
+    }
+
     p.end();
     return toSurface(img);
 }

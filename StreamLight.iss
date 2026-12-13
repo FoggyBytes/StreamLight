@@ -1,4 +1,4 @@
-; StreamLight 9.1.0 — Moonlight fork with StreamTweak integration.
+; StreamLight 9.2.0 — Moonlight fork with StreamTweak integration.
 ; SourceDir is the self-contained runtime built by build-arch.bat +
 ; manual windeployqt (see CLAUDE.md §3).
 #define AppName "StreamLight"
@@ -11,7 +11,7 @@
 ; Reading version.txt from here was considered and left alone: that file carries a UTF-8
 ; BOM and no trailing newline, so an ISPP FileRead would have to skip three bytes by
 ; position, which is a more fragile thing than one line to remember at release time.
-#define AppVersion "9.1.0"
+#define AppVersion "9.2.0"
 #define AppPublisher "FoggyBytes"
 #define AppURL "https://github.com/FoggyBytes/StreamLight"
 #define AppExeName "StreamLight.exe"
@@ -493,9 +493,12 @@ end;
 // StreamLightService.exe keeps an LG TV in step with this PC, from boot on (StreamLight/service/).
 // It runs as LOCAL SERVICE, not LocalSystem: talking to a TV on the LAN needs nothing more.
 // Stopped before the files are replaced (it holds its exe and Qt6Core.dll open), registered or
-// re-pointed after, removed at uninstall. With no TV paired it stops by itself after ten minutes,
-// and StreamLight starts it again when Settings → TV needs it — which the signed-in user may do
-// because of the service's own permissions below (RP = start, for INTERACTIVE).
+// re-pointed after, removed at uninstall. With no TV paired it stops by itself (since 9.2.0 within
+// seconds of boot, before that after ten minutes), and StreamLight starts it again when Settings →
+// TV needs it — which the signed-in user may do because of the service's own permissions below
+// (RP = start, for INTERACTIVE).
+// ⚠️ 9.2.0 (issue #65): an update keeps the start type set in Windows (Services). Up to 9.1.0 every
+// install wrote start= auto and started it, undoing a Disabled or Manual chosen by the user.
 const
   TvServiceName = 'StreamLight';
   // Windows' default service permissions, plus RP (start) for the signed-in user.
@@ -516,9 +519,30 @@ begin
   RunHidden(ExpandConstant('{sys}\net.exe'), 'stop ' + TvServiceName);
 end;
 
+// The service's start type as sc.exe spells it: what Windows has now, or auto for a new service.
+function TvServiceStartType: String;
+var
+  Key: String;
+  Start, Delayed: Cardinal;
+begin
+  Result := 'auto';
+  Key := 'SYSTEM\CurrentControlSet\Services\' + TvServiceName;
+  if not RegQueryDWordValue(HKLM, Key, 'Start', Start) then
+    Exit;
+  case Start of
+    2: begin
+         if RegQueryDWordValue(HKLM, Key, 'DelayedAutostart', Delayed) and (Delayed = 1) then
+           Result := 'delayed-auto';
+       end;
+    3: Result := 'demand';
+    4: Result := 'disabled';
+  end;
+  Log('TV service: start type kept, ' + Result);
+end;
+
 procedure RegisterTvService;
 var
-  Exe, DataDir, LogDir, Common, AppDir, Icacls: String;
+  Exe, DataDir, LogDir, Common, AppDir, Icacls, StartType: String;
 begin
   Exe := ExpandConstant('{app}\StreamLightService.exe');
   Icacls := ExpandConstant('{sys}\icacls.exe');
@@ -535,7 +559,8 @@ begin
                       ' *S-1-5-32-545:(OI)(CI)RX *S-1-15-2-1:(OI)(CI)RX /C /Q');
     RunHidden(Icacls, '"' + AppDir + '\*" /reset /T /C /Q');
   end;
-  Common := 'binPath= "\"' + Exe + '\"" obj= "NT AUTHORITY\LocalService" start= auto';
+  StartType := TvServiceStartType;
+  Common := 'binPath= "\"' + Exe + '\"" obj= "NT AUTHORITY\LocalService" start= ' + StartType;
   if RunHidden(ExpandConstant('{sys}\sc.exe'), 'query ' + TvServiceName) = ERROR_SERVICE_DOES_NOT_EXIST then
     RunHidden(ExpandConstant('{sys}\sc.exe'), 'create ' + TvServiceName + ' ' + Common + ' DisplayName= "StreamLight"')
   else
@@ -571,8 +596,10 @@ begin
   DeleteFile(DataDir + '\service.log');
   DeleteFile(DataDir + '\service.log.1');
 
-  // Started now so a TV already paired is followed from this moment, not from the next boot.
-  RunHidden(ExpandConstant('{sys}\sc.exe'), 'start ' + TvServiceName);
+  // Started now so a TV already paired is followed from this moment, not from the next boot —
+  // only when it starts with Windows: Manual or Disabled was the user's choice (9.2.0).
+  if (StartType = 'auto') or (StartType = 'delayed-auto') then
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'start ' + TvServiceName);
 end;
 
 // ── The updater (8.6.0) ──────────────────────────────────────────────────────

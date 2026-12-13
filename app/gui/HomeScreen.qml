@@ -1834,6 +1834,7 @@ FocusScope {
                     streamOverride:    stOverride,
                     stageImage:        model.stageImage,
                     homeDim:           model.homeDim,
+                    showLastPlayed:    model.showLastPlayed,
                     auth:              stAuth,
                     clockSkew:         stClockSkew,
                     stEnabled:         stEnabled,
@@ -1891,7 +1892,7 @@ FocusScope {
                 model.tailscaleAddress, model.hasTailscale, model.tailscaleActive,
                 model.gpuModel, model.profileCount, model.activeProfileSlot,
                 model.activeProfileName, model.stageImage,
-                model.homeDim, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion, stClockSkew,
+                model.homeDim, model.showLastPlayed, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion, stClockSkew,
                 willSwitchLink, cantSwitchLink, stLastPlayed, stMatchLink,
                 stLinkChanging, stSwitched, stAllowsLink, stSessionActive, stLocked,
                 // What _runningFor() reads to hide the PIN unlock's own session (6.0.0).
@@ -2622,7 +2623,10 @@ FocusScope {
         justReadyText:     homeScreen._restoredHere && homeScreen.linkRestoreSpeed.length > 0
                                ? qsTr("Link back to %1").arg(homeScreen.linkRestoreSpeed)
                                : qsTr("Ready")
-        lastPlayed:        (_h && _h.lastPlayed) ? _h.lastPlayed : ({})
+        // 9.2.0 (issue #60): Options → Background → Last played off hands the stage no last game —
+        // no logo or name, no "Last played …", no Play again. A game streaming now still shows.
+        readonly property bool _lastShown: !_h || _h.showLastPlayed !== false
+        lastPlayed:        (_h && _h.lastPlayed && _lastShown) ? _h.lastPlayed : ({})
         // Read again whenever the record moves (the comma keeps lastPlayed as a dependency).
         runningApp:        (_h && _h.runningApp) ? _h.runningApp : ({})
 
@@ -2630,7 +2634,7 @@ FocusScope {
         // changes — GameArt looks a game up once, so asking again costs nothing — and read
         // through `revision`, which moves when a picture arrives.
         readonly property string _continueGame: _h && _h.runningApp && _h.runningApp.name ? _h.runningApp.name
-                                              : _h && _h.lastPlayed && _h.lastPlayed.name ? _h.lastPlayed.name : ""
+                                              : _h && _lastShown && _h.lastPlayed && _h.lastPlayed.name ? _h.lastPlayed.name : ""
         gameLogo: GameArt.revision >= 0 && _continueGame !== "" ? GameArt.logo(_continueGame) : ""
         function _askArt() {
             if (_continueGame !== "" && homeScreen._selectedUuid !== "" && homeScreen.computerModel)
@@ -2789,6 +2793,7 @@ FocusScope {
             stageBackgroundDialog.currentImage      = homeScreen.computerModel.hostStageImageFor(h.index, false)
             stageBackgroundDialog.currentImageLight = homeScreen.computerModel.hostStageImageFor(h.index, true)
             stageBackgroundDialog.currentShared     = homeScreen.computerModel.hostStageShared(h.index)
+            stageBackgroundDialog.currentLastPlayed = h.showLastPlayed !== false
             stageBackgroundDialog.gameImage    = homeScreen.continueHero
             stageBackgroundDialog.dimMax     = homeScreen.computerModel.homeDimMax
             stageBackgroundDialog.currentDim = h.homeDim !== undefined ? h.homeDim
@@ -3037,6 +3042,11 @@ FocusScope {
         onSharedChosen: function(shared) {
             if (pcIndex < 0) return
             homeScreen.computerModel.setHostStageShared(pcIndex, shared)
+        }
+        // 9.2.0 (issue #60): applied at once, like the rest — Home behind is the preview.
+        onLastPlayedChosen: function(shown) {
+            if (pcIndex < 0) return
+            homeScreen.computerModel.setHostShowLastPlayed(pcIndex, shown)
         }
         // Applied as it moves: Home behind the dialog is the preview.
         onDimChosen: function(percent) {

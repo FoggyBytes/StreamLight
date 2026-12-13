@@ -1365,6 +1365,34 @@ bool ComputerManager::setStageBackgroundShared(QString uuid, bool shared)
     return true;
 }
 
+bool ComputerManager::setShowLastPlayed(QString uuid, bool shown)
+{
+    if (uuid.isEmpty()) {
+        return false;
+    }
+
+    NvComputer* computer = nullptr;
+    {
+        QReadLocker lock(&m_Lock);
+        computer = m_KnownHosts.value(uuid);
+    }
+    if (computer == nullptr) {
+        return false;
+    }
+
+    {
+        QWriteLocker cLock(&computer->lock);
+        if (computer->showLastPlayed == shown) {
+            return true;
+        }
+        computer->showLastPlayed = shown;
+    }
+
+    saveHost(computer);
+    emit computerStateChanged(computer);
+    return true;
+}
+
 bool ComputerManager::setHomeDim(QString uuid, int percent)
 {
     if (uuid.isEmpty()) {

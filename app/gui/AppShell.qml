@@ -663,10 +663,12 @@ FocusScope {
         // ⚠️ 08/12/2026 (Marcello): the tile no longer changes with the focus. Options → Background
         // holds one of three: the colour (""), a picture from this PC, or "@game" — the wallpaper of
         // the game Play again would start, the colour while there is none.
+        // 9.2.0 (issue #60): with Last played off "@game" is the colour, even while a game streams.
         readonly property string _stage: appShell._homeHost && appShell._homeHost.stageImage
                                          ? appShell._homeHost.stageImage : ""
+        readonly property bool _lastShown: !appShell._homeHost || appShell._homeHost.showLastPlayed !== false
         picture: !homeLoader.item || homeLoader.item.addTabSelected ? ""
-                 : _stage === "@game" ? homeLoader.item.continueHero
+                 : _stage === "@game" ? (_lastShown ? homeLoader.item.continueHero : "")
                  : _stage
         dim: (appShell._homeHost && appShell._homeHost.homeDim !== undefined
               ? appShell._homeHost.homeDim : 30) / 100

@@ -8,6 +8,12 @@ import Theme 1.0
 import SdlGamepadKeyNavigation 1.0
 
 /*
+ * ⚠️ 12/12/2026 (9.2.0, issue #60; Marcello, variant A of docs/mockups/last-played): «Last played»
+ * Off/On is the first row, per host and the same in both themes. Off: Home's tile shows the
+ * background and the dock only (HomeScreen hands the stage no last game), the Game tile leaves the
+ * row and the cursor skips it, and a stored "@game" stays stored but reads as the colour — here
+ * (the Colour tile ticked, Darkness off) and on Home (AppShell). On again brings it back as it was.
+ *
  * ⚠️ 10/12/2026 (Marcello, variant B of docs/mockups/sfondo-tema): «Same in Light and Dark» at the
  * top. On (a host that never had a Light picture of its own): one row, "Picture", and Light shows
  * what Dark shows. Off: two rows, "Dark theme" and "Light theme", each with its own tick, each
@@ -71,6 +77,8 @@ Popup {
     property string currentImage: ""
     property string currentImageLight: ""
     property bool currentShared: true
+    // Whether Home shows the last game played on this host (9.2.0, issue #60).
+    property bool currentLastPlayed: true
     // How dark the picture is drawn on Home, in percent (9.0.0), and the slider's end.
     property int currentDim: 30
     property int dimMax: 60
@@ -86,11 +94,15 @@ Popup {
     signal chosen(string imagePath, bool lightTheme)
     signal sharedChosen(bool shared)
     signal dimChosen(int percent)
+    signal lastPlayedChosen(bool shown)
 
     // What each theme shows now, and whether they share one.
     property string _selDark: ""
     property string _selLight: ""
     property bool _shared: true
+    property bool _lastPlayed: true
+    // What a choice shows on Home: "@game" is the colour while Last played is off.
+    function _shownAs(image) { return image === "@game" && !dlg._lastPlayed ? "" : image }
     property var _recent: []
     // The row the file dialog was opened from.
     property bool _fileForLight: false
@@ -123,7 +135,10 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     padding: dlg._px(24)
     // At least 420, wider when the row of pictures needs it (five tiles with three recent ones).
-    width: Math.max(dlg._px(420), darkRow.implicitWidth + 2 * dlg.padding + Math.round(24 * Theme.k))
+    // The Game tile counts even while Last played hides it (9.2.0): the popup does not narrow
+    // under the cursor as the switch moves.
+    width: Math.max(dlg._px(420), darkRow.implicitWidth + 2 * dlg.padding + Math.round(24 * Theme.k)
+                                  + (dlg._lastPlayed ? 0 : dlg._px(80) + Math.round(24 * Theme.k)))
 
     /*
      * ⚠️ 10/12/2026 (Marcello: «non mi piace il posizionamento… rendilo più armonico»): it stands
@@ -218,15 +233,27 @@ Popup {
         lightRow.cursor = darkRow.cursor
     }
 
+    function _setLastPlayed(shown) {
+        if (shown === dlg._lastPlayed) return
+        dlg._lastPlayed = shown
+        dlg.lastPlayedChosen(shown)
+        // Off takes the Game tile away: a cursor on it goes to the colour, which is what it shows.
+        if (!shown) {
+            if (darkRow.cursor === 1) darkRow.cursor = 0
+            if (lightRow.cursor === 1) lightRow.cursor = 0
+        }
+    }
+
     function _cursorFor(image) {
         var i = dlg._recent.indexOf(image)
-        return i >= 0 ? i + 3 : image === "" ? 0 : image === "@game" ? 1 : 2
+        return i >= 0 ? i + 3 : dlg._shownAs(image) === "" ? 0 : image === "@game" ? 1 : 2
     }
 
     onOpened: {
         // The window may have changed size while the popup was sliding in.
         dlg._place()
         dlg._shared = dlg.currentShared
+        dlg._lastPlayed = dlg.currentLastPlayed
         dlg._selDark = dlg.currentImage
         dlg._selLight = dlg.currentShared ? dlg.currentImage : dlg.currentImageLight
         dlg._recent = computerModel ? computerModel.recentStagePictures() : []
@@ -348,8 +375,16 @@ Popup {
         id: prow
         property bool lightTheme: false
         property string selected: ""
+        // What it shows: "@game" reads as the colour while Last played is off (9.2.0).
+        readonly property string _shown: dlg._shownAs(selected)
         property int cursor: 0
         readonly property int count: 3 + dlg._recent.length
+        // The Game tile (1) is not there while Last played is off: the cursor steps over it.
+        function _step(d) {
+            var c = cursor + d
+            if (c === 1 && !dlg._lastPlayed) c += d
+            if (c >= 0 && c < count) cursor = c
+        }
         // Where the cursor goes from the ends of the row (Up / Down).
         property var above: null
         property var below: null
@@ -396,12 +431,12 @@ Popup {
                     }
                     Label {
                         anchors.centerIn: parent
-                        text: prow.selected === "" ? "✓" : qsTr("Colour")
+                        text: prow._shown === "" ? "✓" : qsTr("Colour")
                         color: "#ffffff"
                         style: Text.Outline
                         styleColor: Qt.rgba(0, 0, 0, 0.5)
                         font.family: Theme.family
-                        font.pixelSize: prow.selected === "" ? Theme.pxTitle : Theme.pxCaption
+                        font.pixelSize: prow._shown === "" ? Theme.pxTitle : Theme.pxCaption
                         font.bold: true
                     }
                 }
@@ -414,8 +449,10 @@ Popup {
                 }
             }
             // The game Play again would start: its wallpaper, whichever game that is
-            // (08/12/2026). Without one yet, the colour shows on Home.
+            // (08/12/2026). Without one yet, the colour shows on Home. Not offered while Last
+            // played is off (9.2.0).
             Choice {
+                visible: dlg._lastPlayed
                 image: dlg.gameImage
                 cursor: prow.activeFocus && prow.cursor === 1
                 current: prow.selected === "@game"
@@ -469,8 +506,8 @@ Popup {
                 }
             }
         }
-        Keys.onLeftPressed:  function(e) { if (cursor > 0) cursor--; e.accepted = true }
-        Keys.onRightPressed: function(e) { if (cursor < count - 1) cursor++; e.accepted = true }
+        Keys.onLeftPressed:  function(e) { _step(-1); e.accepted = true }
+        Keys.onRightPressed: function(e) { _step(1); e.accepted = true }
         Keys.onUpPressed:    function(e) { if (above) above.forceActiveFocus(); e.accepted = true }
         Keys.onDownPressed:  function(e) { if (below) below.forceActiveFocus(); e.accepted = true }
         Keys.onReturnPressed: accept()
@@ -555,6 +592,39 @@ Popup {
             Layout.fillWidth: true
         }
 
+        // ── The last game on Home, or the background only (9.2.0, issue #60) ─
+        RowLayout {
+            spacing: dlg._px(10)
+            Layout.fillWidth: true
+            ColumnLayout {
+                spacing: 0
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Last played")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxBody
+                    font.bold: true
+                    color: Theme.text
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: dlg._lastPlayed ? qsTr("Your last game and Play again · this host")
+                                          : qsTr("Only the background · this host")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxCaption
+                    color: Theme.text2
+                }
+            }
+            OnOffSelector {
+                id: lastPlayedSelector
+                checked: dlg._lastPlayed
+                onToggled: function(v) { dlg._setLastPlayed(v) }
+                Keys.onUpPressed: function(e) { e.accepted = true }
+                Keys.onDownPressed: function(e) { sharedSelector.forceActiveFocus(); e.accepted = true }
+            }
+        }
+
         // ── One background for both themes, or one each (10/12/2026) ─────────
         RowLayout {
             spacing: dlg._px(10)
@@ -582,7 +652,7 @@ Popup {
                 id: sharedSelector
                 checked: dlg._shared
                 onToggled: function(v) { dlg._setShared(v) }
-                Keys.onUpPressed: function(e) { e.accepted = true }
+                Keys.onUpPressed: function(e) { lastPlayedSelector.forceActiveFocus(); e.accepted = true }
                 Keys.onDownPressed: function(e) { darkRow.forceActiveFocus(); e.accepted = true }
             }
         }
@@ -617,7 +687,9 @@ Popup {
             id: dimRow
             label: qsTr("Darkness")
             // A picture's: Nebbia is not darkened.
-            slider.enabled: dlg._selDark !== "" || (!dlg._shared && dlg._selLight !== "")
+            // "@game" with Last played off is the colour too (9.2.0).
+            slider.enabled: dlg._shownAs(dlg._selDark) !== ""
+                            || (!dlg._shared && dlg._shownAs(dlg._selLight) !== "")
             onStepUp: dlg._lastRow.forceActiveFocus()
             onStepDown: colourSelector.forceActiveFocus()
         }

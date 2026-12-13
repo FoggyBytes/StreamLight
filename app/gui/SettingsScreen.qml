@@ -293,7 +293,7 @@ FocusScope {
                 if (tvSetupBtn && tvSetupBtn.visible)      tvSetupBtn.forceActiveFocus()
                 else if (tvPowerBtn && tvPowerBtn.visible) tvPowerBtn.forceActiveFocus()
                 break
-            case "overlay":     if (perfOverlaySwitch)     perfOverlaySwitch.forceActiveFocus();     break
+            case "overlay":     if (startShowSelector)     startShowSelector.forceActiveFocus();     break
             case "shortcuts":
                 if (padComboRepeater.count > 0) padComboRepeater.itemAt(0).firstControl.forceActiveFocus()
                 break
@@ -681,10 +681,6 @@ FocusScope {
     function devClearDialog(kind) {
         if (kind === "covers") clearCoversDialog.open()
         else clearLogsDialog.open()
-    }
-    // S40: the Overlay tab drawn as "card" or "bar" (or "saved" again) — nothing is saved.
-    function devOverlayLayout(shape) {
-        overlayTab._devLayout = shape === "bar" ? 1 : shape === "card" ? 0 : -1
     }
     // S52: the page scrolled to its end, where the Overlay tab's preview is — the focus stays put.
     function devScrollEnd(unused) {
@@ -4518,6 +4514,7 @@ FocusScope {
                 readonly property bool _ready: TvLink.serviceState === TvLink.Running
                 readonly property bool _noService: TvLink.serviceState === TvLink.NotInstalled
                                                    || TvLink.serviceState === TvLink.CannotStart
+                                                   || TvLink.serviceState === TvLink.Disabled
                 // "PC · 1", "LG Soundbar · 2" — the TV's own names, with the number they stand for.
                 readonly property var _inputLabels: TvLink.inputs.map(function(label, i) {
                     return label === "HDMI " + (i + 1) ? label : label + " · " + (i + 1)
@@ -4577,7 +4574,10 @@ FocusScope {
                                   ? qsTr("The StreamLight service is missing · install StreamLight again")
                                   : TvLink.serviceState === TvLink.CannotStart
                                     ? qsTr("The StreamLight service could not start")
-                                    : qsTr("Starting the StreamLight service…")
+                                    // 9.2.0 (#65): the setup keeps a Disabled set in Windows.
+                                    : TvLink.serviceState === TvLink.Disabled
+                                      ? qsTr("The StreamLight service is disabled in Windows · set it to Automatic in Services to use the TV")
+                                      : qsTr("Starting the StreamLight service…")
                             font.family: Theme.family
                             font.pixelSize: Theme.pxBody
                             color: tvTab._noService ? Theme.danger : settingsScreen._textDim
@@ -4968,13 +4968,17 @@ FocusScope {
                 // binding: a binding that only calls a function registers no dependency, so the
                 // preview would keep the colours it happened to be built with. Same trap as
                 // PadGlyph's resolver — see its comment.
-                // The lines of the layout on show: the card and the bar keep their own choice
-                // (8.3.0), so every switch, preset and the bitrate peak write the active one.
-                readonly property int   _itemMask: _isBar ? StreamingPreferences.overlayBarItems
-                                                          : StreamingPreferences.overlayItems
-                function _setMask(mask) {
-                    if (_isBar) StreamingPreferences.overlayBarItems = mask
-                    else        StreamingPreferences.overlayItems = mask
+                // The card and the bar keep their own choice of lines (8.3.0). Since 9.2.0 both are
+                // set on this page at once — there is no Layout to say which one is being edited
+                // (§122.4): the card's lines in the card, the bar's figures in the bar.
+                readonly property int   _cardMask: StreamingPreferences.overlayItems
+                readonly property int   _barMask: StreamingPreferences.overlayBarItems
+                function _setCardMask(mask) {
+                    StreamingPreferences.overlayItems = mask
+                    StreamingPreferences.save()
+                }
+                function _setBarMask(mask) {
+                    StreamingPreferences.overlayBarItems = mask
                     StreamingPreferences.save()
                 }
                 readonly property int   _transpSel: StreamingPreferences.overlayTransparency
@@ -4985,15 +4989,9 @@ FocusScope {
                 readonly property real  _sizeFactor: overlayTab._sizeSel >= 0
                                                      ? StreamingPreferences.overlaySizeFactor() : 1
 
-                // Which top corner the card takes (the in-stream settings open at the bottom centre).
+                // Which top corner the card takes; the Quick menu takes the other side (9.2.0).
                 readonly property bool _statsRight:
                     StreamingPreferences.overlayPosition === StreamingPreferences.OVP_TOP_RIGHT
-
-                // Layout = Bar (8.3.0, issue #47): one line at the top centre instead of the card.
-                // S40: the capture scripts draw the other shape without saving it (devOverlayLayout).
-                property int _devLayout: -1
-                readonly property bool _isBar: _devLayout >= 0 ? _devLayout === 1
-                    : StreamingPreferences.overlayLayout === StreamingPreferences.OVL_BAR
 
                 // What the bar shows for one item — label, value, unit — with illustrative numbers
                 // in step with the card's rows below; buildOverlayBar in ffmpeg.cpp is the
@@ -5004,7 +5002,7 @@ FocusScope {
                     if (bit === StreamingPreferences.OI_VIDEO)
                         return [["", settingsScreen._pyroWave ? "1080p60 PyroWave" : "1080p60 HEVC", ""]]
                     if (bit === StreamingPreferences.OI_BITRATE)
-                        return [["Bandwidth", (_itemMask & StreamingPreferences.OI_BITRATE_PEAK)
+                        return [["Bandwidth", (_barMask & StreamingPreferences.OI_BITRATE_PEAK)
                                               ? "41.2 / 58.4" : "41.2", "Mbps"]]
                     if (bit === StreamingPreferences.OI_FRAMERATES)   return [["FPS", "60.0", ""]]
                     if (bit === StreamingPreferences.OI_HOST_LATENCY) return [["Host", "2.1", "ms"]]
@@ -5135,7 +5133,7 @@ FocusScope {
                 function rowsFor(defIndex) {
                     var d = itemDefs[defIndex]
                     var pyro = settingsScreen._pyroWave
-                    if (d.bit === StreamingPreferences.OI_BITRATE && (_itemMask & StreamingPreferences.OI_BITRATE_PEAK)) {
+                    if (d.bit === StreamingPreferences.OI_BITRATE && (_cardMask & StreamingPreferences.OI_BITRATE_PEAK)) {
                         return [["Bandwidth", "41.2 · peak 58.4 Mbps"]]
                     }
                     if (pyro && d.bit === StreamingPreferences.OI_VIDEO)
@@ -5150,9 +5148,8 @@ FocusScope {
                     return d.rows
                 }
 
-                // The three ready-made sets of the layout on show. Anything else is Custom, which
-                // is reported beside the group rather than offered inside it — see the Preset row.
-                readonly property var presetMasks: _isBar ? barPresetMasks : cardPresetMasks
+                // The three ready-made sets of each shape. Anything else is Custom, which is
+                // reported beside the group rather than offered inside it — see PresetRow.
 
                 // The bar's own (8.3.0), on the premise that a bar is chosen to show less:
                 // Minimal = is it smooth, does the network answer, is anything lost; Default = the
@@ -5181,20 +5178,156 @@ FocusScope {
                     StreamingPreferences.OI_ALL
                 ]
 
-                // -1 means Custom: no preset matches, so nothing in the group is highlighted.
-                readonly property int presetIndex: {
-                    var m = overlayTab._itemMask
-                    for (var i = 0; i < overlayTab.presetMasks.length; i++) {
-                        if (overlayTab.presetMasks[i] === m) return i
-                    }
-                    return -1
-                }
 
                 // What the status line under the box is saying, driven by whatever has focus.
                 property string focusedDesc: ""
 
-                // S40 (08/12/2026): no title on the first card — «Overlay» only repeated the tab.
+                /*
+                 * 9.2.0 (§122.4, mockup A «Sezioni» in docs/mockups/menu-rapido). The Card and the
+                 * Bar each have a shortcut of their own, so the Layout row went and the page is in
+                 * sections — General, Bar, Card — over a preview with all four surfaces of the
+                 * stream, each beside the pad shortcut that opens it. The Quick menu has nothing to
+                 * set: it is only in the preview.
+                 */
 
+                // The pad shortcut that opens one of the surfaces, as Settings → Shortcuts has it
+                // now: the side the Card and the Quick menu follow, a rebind, an Off.
+                component ComboGlyphs: Row {
+                    id: cg
+                    property int action: -1
+                    property int size: settingsScreen._px(22)
+                    property color offColor: settingsScreen._textDim
+                    property int offPixelSize: Theme.pxSmall
+                    // `revision` in the binding: a call alone registers no dependency.
+                    readonly property var _sc: {
+                        var r = ShortcutManager.revision
+                        return cg.action >= 0 ? ShortcutManager.padShortcut(cg.action) : ({})
+                    }
+                    spacing: Math.round(size * 0.22)
+                    Repeater {
+                        model: cg._sc.enabled ? cg._sc.buttons : []
+                        delegate: PadGlyph {
+                            buttonKey: modelData.key
+                            label: modelData.label
+                            size: cg.size
+                            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                        }
+                    }
+                    Label {
+                        visible: cg._sc.enabled === false
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Off · set in Shortcuts")
+                        font.family: Theme.family
+                        font.pixelSize: cg.offPixelSize
+                        color: cg.offColor
+                    }
+                }
+
+                // A section's title, the shortcut that opens its surface beside the words.
+                component OverlaySectionTitle: Label {
+                    id: ost
+                    property int padAction: -1
+                    // Named so SettingsCardGlass takes it into the card below (S33).
+                    objectName: "sectionTitle"
+                    height: implicitHeight - settingsScreen._px(10)
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxSmall
+                    font.bold: true
+                    color: settingsScreen._textMut
+                    leftPadding: settingsScreen._px(18)
+                    topPadding: settingsScreen._px(12)
+                    z: 1
+                    ComboGlyphs {
+                        visible: ost.padAction >= 0
+                        action: ost.padAction
+                        size: settingsScreen._px(20)
+                        x: ost.leftPadding + ost.contentWidth + settingsScreen._px(12)
+                        y: ost.topPadding + (ost.contentHeight - height) / 2
+                    }
+                }
+
+                // A shape's Preset: three ready-made sets, and Custom beside them — not a fourth
+                // choice, what the selection is called once it stops matching any of the three.
+                component PresetRow: Item {
+                    id: pr
+                    property var masks: []
+                    property int mask: 0
+                    property string desc: ""
+                    signal picked(int newMask)
+                    // -1 means Custom: no preset matches, so nothing in the group is highlighted.
+                    readonly property int presetIndex: {
+                        for (var i = 0; i < pr.masks.length; i++) {
+                            if (pr.masks[i] === pr.mask) return i
+                        }
+                        return -1
+                    }
+                    width: parent ? parent.width : 0
+                    height: settingsScreen._rowHeightTall
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: settingsScreen._px(16)
+                        // ⚠️ prRow, not the selector inside it: QML drops an anchor to a
+                        // non-sibling in silence, and the column folds over itself.
+                        anchors.right: prRow.left
+                        anchors.rightMargin: settingsScreen._px(16)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: settingsScreen._px(3)
+                        Label {
+                            text: qsTr("Preset")
+                            font.family: Theme.family
+                            font.pixelSize: Theme.pxBody
+                            font.bold: true
+                            color: settingsScreen._text
+                        }
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: pr.desc
+                            font.family: Theme.family
+                            font.pixelSize: Theme.pxSmall
+                            color: settingsScreen._textDim
+                        }
+                    }
+
+                    Row {
+                        id: prRow
+                        anchors.right: parent.right
+                        anchors.rightMargin: settingsScreen._px(16)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: settingsScreen._px(10)
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: pr.presetIndex < 0
+                            width: prCustom.implicitWidth + settingsScreen._px(22)
+                            height: settingsScreen._px(30)
+                            radius: settingsScreen._px(5)
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                            border.color: Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, 0.55)
+                            border.width: 1
+                            Label {
+                                id: prCustom
+                                anchors.centerIn: parent
+                                text: qsTr("Custom")
+                                font.family: Theme.family
+                                font.pixelSize: Theme.pxSmall
+                                font.bold: true
+                                color: Theme.inkText
+                            }
+                        }
+
+                        SegmentedSelector {
+                            anchors.verticalCenter: parent.verticalCenter
+                            labels: [qsTr("Minimal"), qsTr("Default"), qsTr("Full")]
+                            Binding on currentIndex { value: pr.presetIndex }
+                            onActivated: function(idx) { pr.picked(pr.masks[idx]) }
+                        }
+                    }
+                }
+
+                // ── General ───────────────────────────────────────────────────
+                OverlaySectionTitle { text: qsTr("General") }
                 Rectangle {
                     width: parent.width
                     color: "transparent"
@@ -5211,7 +5344,10 @@ FocusScope {
                         anchors.topMargin: settingsScreen._px(4)
                         spacing: 0
 
-                        // ── Master switch ─────────────────────────────────────
+                        // ── At stream start ───────────────────────────────────
+                        // Was the Off/On of "Performance overlay" and, until 9.1.x, the Layout row
+                        // beside it. The in-stream shortcuts write the same two preferences, so this
+                        // says what was on screen when the last stream ended.
                         Item {
                             width: parent.width
                             height: settingsScreen._rowHeightTall
@@ -5219,139 +5355,7 @@ FocusScope {
                             Column {
                                 anchors.left: parent.left
                                 anchors.leftMargin: settingsScreen._px(16)
-                                anchors.right: perfOverlaySwitch.left
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Label {
-                                    text: qsTr("Performance overlay")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxBody
-                                    font.bold: true
-                                    color: settingsScreen._text
-                                }
-                                Label {
-                                    width: parent.width
-                                    wrapMode: Text.WordWrap
-                                    text: qsTr("Real-time stats while streaming · its shortcut shows and hides it")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxSmall
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            OnOffSelector {
-                                id: perfOverlaySwitch
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: StreamingPreferences.showPerfOverlay
-                                onToggled: function(v) { StreamingPreferences.showPerfOverlay = v; StreamingPreferences.save() }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Preset ────────────────────────────────────────────
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
-
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                // ⚠️ presetRow, not overlayPresetSelector: the selector lives
-                                // INSIDE that Row now, so it is no longer a sibling of this
-                                // Column, and QML drops an anchor to a non-sibling in silence.
-                                // The result is a column with no right edge — the description
-                                // wraps to nothing and the whole card folds over itself.
-                                anchors.right: presetRow.left
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Label {
-                                    text: qsTr("Preset")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxBody
-                                    font.bold: true
-                                    color: settingsScreen._text
-                                }
-                                Label {
-                                    width: parent.width
-                                    wrapMode: Text.WordWrap
-                                    text: qsTr("A starting point for the lines below · change one and it reads Custom")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxSmall
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            Row {
-                                id: presetRow
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(10)
-
-                                /*
-                                 * Custom stands outside the group on purpose. It is not a fourth
-                                 * choice — it is what the selection is called once it stops
-                                 * matching any of the three — so putting it in the block would
-                                 * have made it look pickable, and it isn't. Out here it appears
-                                 * only when it is true, and the block simply shows nothing
-                                 * selected, which is the honest state.
-                                 */
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: overlayTab.presetIndex < 0
-                                    width: customLabel.implicitWidth + settingsScreen._px(22)
-                                    height: settingsScreen._px(30)
-                                    radius: settingsScreen._px(5)
-                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                    border.color: Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, 0.55)
-                                    border.width: 1
-
-                                    Label {
-                                        id: customLabel
-                                        anchors.centerIn: parent
-                                        text: qsTr("Custom")
-                                        font.family: Theme.family
-                                        font.pixelSize: Theme.pxSmall
-                                        font.bold: true
-                                        color: Theme.inkText
-                                    }
-                                }
-
-                                SegmentedSelector {
-                                    id: overlayPresetSelector
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    labels: [qsTr("Minimal"), qsTr("Default"), qsTr("Full")]
-
-                                    // -1 when the items match no preset: no pill is highlighted,
-                                    // and the bubble beside it says why.
-                                    Binding on currentIndex { value: overlayTab.presetIndex }
-
-                                    onActivated: function(idx) {
-                                        overlayTab._setMask(overlayTab.presetMasks[idx])
-                                    }
-                                }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Layout (8.3.0, issue #47) ─────────────────────────
-                        // The card in a corner, or the bar at the top centre. A shape and not a
-                        // third Position: the corners keep their meaning for the card.
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
-
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.right: overlayLayoutSelector.left
+                                anchors.right: startShowSelector.left
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: settingsScreen._px(3)
@@ -5359,18 +5363,18 @@ FocusScope {
                                 Row {
                                     spacing: settingsScreen._px(8)
                                     Label {
-                                        text: qsTr("Layout")
+                                        text: qsTr("At stream start")
                                         font.family: Theme.family
                                         font.pixelSize: Theme.pxBody
                                         font.bold: true
                                         color: settingsScreen._text
                                     }
-                                    NewBadge { since: "8.3.0"; anchors.verticalCenter: parent.verticalCenter }
+                                    NewBadge { since: "9.2.0"; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: qsTr("A box in a corner, or one line at the top centre")
+                                    text: qsTr("Which performance overlay is up when a stream begins · while streaming, its shortcut shows and hides it")
                                     font.family: Theme.family
                                     font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
@@ -5378,90 +5382,25 @@ FocusScope {
                             }
 
                             SegmentedSelector {
-                                id: overlayLayoutSelector
+                                id: startShowSelector
                                 anchors.right: parent.right
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
 
-                                labels: [qsTr("Card"), qsTr("Bar")]
-                                property var _values: [
-                                    StreamingPreferences.OVL_CARD,
-                                    StreamingPreferences.OVL_BAR
-                                ]
-
+                                labels: [qsTr("Off"), qsTr("Card"), qsTr("Bar")]
                                 Binding on currentIndex {
-                                    value: overlayTab._isBar ? 1 : 0
+                                    value: !StreamingPreferences.showPerfOverlay ? 0
+                                         : StreamingPreferences.overlayLayout === StreamingPreferences.OVL_BAR ? 2 : 1
                                 }
                                 onActivated: function(idx) {
-                                    StreamingPreferences.overlayLayout = _values[idx]
-                                    StreamingPreferences.save()
-                                }
-                            }
-                        }
-                        RowSeparator { }
-
-                        // ── Position ──────────────────────────────────────────
-                        // Top edge only. The bottom is where games put their own HUD and where
-                        // subtitles live, so a corner down there is the one place a stats box
-                        // is guaranteed to be in the way.
-                        Item {
-                            width: parent.width
-                            height: settingsScreen._rowHeightTall
-
-                            Column {
-                                anchors.left: parent.left
-                                anchors.leftMargin: settingsScreen._px(16)
-                                anchors.right: overlayPositionSelector.left
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: settingsScreen._px(3)
-
-                                Label {
-                                    text: qsTr("Position")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxBody
-                                    font.bold: true
-                                    color: settingsScreen._text
-                                }
-                                Label {
-                                    width: parent.width
-                                    wrapMode: Text.WordWrap
-                                    // 8.3.0: the in-stream settings no longer take the other
-                                    // corner — they open at the bottom centre, clear of both.
-                                    text: overlayTab._isBar
-                                          ? qsTr("The bar sits at the top centre")
-                                          : qsTr("The card's corner · stream settings open at the bottom centre")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.pxSmall
-                                    color: settingsScreen._textDim
-                                }
-                            }
-
-                            SegmentedSelector {
-                                id: overlayPositionSelector
-                                anchors.right: parent.right
-                                anchors.rightMargin: settingsScreen._px(16)
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                labels: [qsTr("Top left"), qsTr("Top right")]
-                                // The bar has one place; the corner stays saved for the card.
-                                disabledIndices: overlayTab._isBar ? [0, 1] : []
-                                property var _values: [
-                                    StreamingPreferences.OVP_TOP_LEFT,
-                                    StreamingPreferences.OVP_TOP_RIGHT
-                                ]
-
-                                Binding on currentIndex {
-                                    value: {
-                                        var v = StreamingPreferences.overlayPosition
-                                        for (var i = 0; i < overlayPositionSelector._values.length; i++) {
-                                            if (overlayPositionSelector._values[i] === v) return i
-                                        }
-                                        return 0
+                                    if (idx === 0) {
+                                        StreamingPreferences.showPerfOverlay = false
                                     }
-                                }
-                                onActivated: function(idx) {
-                                    StreamingPreferences.overlayPosition = _values[idx]
+                                    else {
+                                        StreamingPreferences.overlayLayout = idx === 2 ? StreamingPreferences.OVL_BAR
+                                                                                       : StreamingPreferences.OVL_CARD
+                                        StreamingPreferences.showPerfOverlay = true
+                                    }
                                     StreamingPreferences.save()
                                 }
                             }
@@ -5473,17 +5412,32 @@ FocusScope {
                         // three sizes look the same at 1080p and at 4K (they were pixels).
                         Item {
                             width: parent.width
-                            height: settingsScreen._rowHeight
+                            height: settingsScreen._rowHeightTall
 
-                            Label {
-                                text: qsTr("Size")
-                                font.family: Theme.family
-                                font.pixelSize: Theme.pxBody
-                                font.bold: true
-                                color: settingsScreen._text
+                            Column {
                                 anchors.left: parent.left
                                 anchors.leftMargin: settingsScreen._px(16)
+                                anchors.right: overlaySizeSelector.left
+                                anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
+                                spacing: settingsScreen._px(3)
+
+                                Label {
+                                    text: qsTr("Size")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxBody
+                                    font.bold: true
+                                    color: settingsScreen._text
+                                }
+                                Label {
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
+                                    // The Quick menu and Stream settings are controls, always Medium.
+                                    text: qsTr("The Card and the Bar")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxSmall
+                                    color: settingsScreen._textDim
+                                }
                             }
 
                             SegmentedSelector {
@@ -5516,10 +5470,6 @@ FocusScope {
                         }
                         RowSeparator { }
 
-                        // (Text colour was here until 8.2.0. The redesigned overlays draw in the
-                        // theme's own text colours and the app's accent, so the five colours had
-                        // nowhere left to go; the preference went with the row.)
-
                         // ── Transparency ──────────────────────────────────────
                         // Five steps rather than a slider: a slider is the one control on this
                         // page that needs its own hold-to-accelerate code to be usable with a
@@ -5546,9 +5496,7 @@ FocusScope {
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: overlayTab._isBar
-                                          ? qsTr("How much of the game shows through the bar")
-                                          : qsTr("How much of the game shows through the box behind the text")
+                                    text: qsTr("How much of the game shows through the Card and the Bar")
                                     font.family: Theme.family
                                     font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
@@ -5582,13 +5530,13 @@ FocusScope {
                         RowSeparator { }
 
                         // ── Bitrate peak ──────────────────────────────────────
-                        // Here and not in the box below, because it is not a line: it appends
-                        // the windowed peak to the bitrate line. Greyed when that line is off,
-                        // since there is then nothing for it to be the peak of.
+                        // Not a line: it appends the windowed peak to the bandwidth. 9.2.0: one
+                        // switch for both shapes, written into both their masks; greyed when
+                        // neither shows the bandwidth.
                         Item {
                             width: parent.width
                             height: settingsScreen._rowHeightTall
-                            enabled: (overlayTab._itemMask & StreamingPreferences.OI_BITRATE) !== 0
+                            enabled: ((overlayTab._cardMask | overlayTab._barMask) & StreamingPreferences.OI_BITRATE) !== 0
                             opacity: enabled ? 1.0 : 0.4
 
                             Column {
@@ -5609,9 +5557,7 @@ FocusScope {
                                 Label {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    text: overlayTab._isBar
-                                          ? qsTr("Adds the highest of the last few seconds to the bitrate")
-                                          : qsTr("Adds the highest of the last few seconds to the bitrate line")
+                                    text: qsTr("Adds the highest of the last few seconds to the bandwidth")
                                     font.family: Theme.family
                                     font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
@@ -5623,45 +5569,155 @@ FocusScope {
                                 anchors.right: parent.right
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                checked: (overlayTab._itemMask & StreamingPreferences.OI_BITRATE_PEAK) !== 0
+                                // On when both shapes add it; a mix (from before 9.2.0) reads Off, and On
+                                // then gives it to both.
+                                checked: (overlayTab._cardMask & overlayTab._barMask & StreamingPreferences.OI_BITRATE_PEAK) !== 0
                                 onToggled: function(v) {
-                                    overlayTab._setMask(v
-                                            ? (overlayTab._itemMask | StreamingPreferences.OI_BITRATE_PEAK)
-                                            : (overlayTab._itemMask & ~StreamingPreferences.OI_BITRATE_PEAK))
+                                    var peak = StreamingPreferences.OI_BITRATE_PEAK
+                                    StreamingPreferences.overlayItems = v ? (overlayTab._cardMask | peak) : (overlayTab._cardMask & ~peak)
+                                    StreamingPreferences.overlayBarItems = v ? (overlayTab._barMask | peak) : (overlayTab._barMask & ~peak)
+                                    StreamingPreferences.save()
                                 }
                             }
                         }
-
                     }
                 }
 
+                // ── Bar ───────────────────────────────────────────────────────
+                OverlaySectionTitle { text: qsTr("Bar"); padAction: ShortcutManager.PAD_BAR }
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: barSecCol.implicitHeight + settingsScreen._px(8)
 
+                    Column {
+                        id: barSecCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
 
-                // ── LINES ─────────────────────────────────────────────────────
+                        PresetRow {
+                            masks: overlayTab.barPresetMasks
+                            mask: overlayTab._barMask
+                            desc: qsTr("One line at the top centre · then switch figures on and off in the preview")
+                            onPicked: function(m) { overlayTab._setBarMask(m) }
+                        }
+                    }
+                }
+
+                // ── Card ──────────────────────────────────────────────────────
+                OverlaySectionTitle { text: qsTr("Card"); padAction: ShortcutManager.PAD_STATS }
+                Rectangle {
+                    width: parent.width
+                    color: "transparent"
+                    radius: settingsScreen._px(8)
+                    SettingsCardGlass {}
+                    implicitHeight: cardSecCol.implicitHeight + settingsScreen._px(8)
+
+                    Column {
+                        id: cardSecCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: settingsScreen._px(4)
+                        spacing: 0
+
+                        PresetRow {
+                            masks: overlayTab.cardPresetMasks
+                            mask: overlayTab._cardMask
+                            desc: qsTr("A box in a top corner · then switch lines on and off in the preview")
+                            onPicked: function(m) { overlayTab._setCardMask(m) }
+                        }
+                        RowSeparator { }
+
+                        // ── Position ──────────────────────────────────────────
+                        // Top edge only: the bottom is where games put their HUD and subtitles.
+                        // 9.2.0: the corner also decides the D-pad — towards it the Card, the
+                        // other way the Quick menu, which opens on that side.
+                        Item {
+                            width: parent.width
+                            height: settingsScreen._rowHeightTall
+
+                            Column {
+                                anchors.left: parent.left
+                                anchors.leftMargin: settingsScreen._px(16)
+                                anchors.right: overlayPositionSelector.left
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: settingsScreen._px(3)
+
+                                Label {
+                                    text: qsTr("Position")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxBody
+                                    font.bold: true
+                                    color: settingsScreen._text
+                                }
+                                Label {
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
+                                    text: qsTr("The Card's corner · the Quick menu opens on the other side")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.pxSmall
+                                    color: settingsScreen._textDim
+                                }
+                            }
+
+                            SegmentedSelector {
+                                id: overlayPositionSelector
+                                anchors.right: parent.right
+                                anchors.rightMargin: settingsScreen._px(16)
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                labels: [qsTr("Top left"), qsTr("Top right")]
+                                property var _values: [
+                                    StreamingPreferences.OVP_TOP_LEFT,
+                                    StreamingPreferences.OVP_TOP_RIGHT
+                                ]
+
+                                Binding on currentIndex {
+                                    value: {
+                                        var v = StreamingPreferences.overlayPosition
+                                        for (var i = 0; i < overlayPositionSelector._values.length; i++) {
+                                            if (overlayPositionSelector._values[i] === v) return i
+                                        }
+                                        return 0
+                                    }
+                                }
+                                onActivated: function(idx) {
+                                    StreamingPreferences.overlayPosition = _values[idx]
+                                    StreamingPreferences.save()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Preview ───────────────────────────────────────────────────
                 Label {
-                    // S40: in sentence case; «Figures» with the bar, where the entries are figures.
-                    text: overlayTab._isBar ? qsTr("Figures") : qsTr("Lines")
+                    text: qsTr("Preview")
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
                     color: settingsScreen._textMut
                     leftPadding: settingsScreen._px(18)
-                    // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
                     z: 1
                 }
 
-                // What the row under the cursor is — where the per-item descriptions went when
-                // the switches did. Above the box and not below it: it is read on the way in,
-                // and a caption under a tall box is the thing nobody scrolls back up from.
+                // What the line or figure under the cursor is. Above the box and not below it: it
+                // is read on the way in.
                 Label {
                     width: parent.width
                     leftPadding: settingsScreen._px(14)
                     wrapMode: Text.WordWrap
                     text: overlayTab.focusedDesc.length > 0
                           ? overlayTab.focusedDesc
-                          : overlayTab._isBar ? qsTr("Select a figure to switch it on or off")
-                                              : qsTr("Select a line to switch it on or off")
+                          : qsTr("Select a line of the Card or a figure of the Bar to switch it on or off")
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     color: settingsScreen._textDim
@@ -5681,10 +5737,11 @@ FocusScope {
                  * are off stay where they are, dimmed: nothing jumps as you work, and you turn one
                  * back on where you left it.
                  *
-                 * 8.3.0: drawn as the redesigned overlays, on a 1080p screen in small — the card
-                 * in its corner or the bar at the top centre, and the Stream Settings panel at the
-                 * bottom centre, where it opens in the stream. The overlays' unit is one pixel of
-                 * that screen, so Small / Medium / Large keep their real proportions here.
+                 * 8.3.0: drawn as the redesigned overlays, on a 1080p screen in small. 9.2.0: all four
+                 * surfaces at once — the bar at the top, the card and the Quick menu in the band under
+                 * it, the Stream Settings panel at the bottom — each with the pad shortcut that opens
+                 * it. The overlays' unit is one pixel of that screen, so Small / Medium / Large keep
+                 * their real proportions here.
                  */
                 Rectangle {
                     id: itemsStrip
@@ -5720,200 +5777,20 @@ FocusScope {
                         x: itemsStrip._inset
                         y: itemsStrip._inset
                         width: 1920
-                        height: 24 + (overlayTab._isBar ? barPreview.height * barPreview.scale : statsCard.height)
-                                + 48 + panelCard.height + 36
+                        // 9.2.0: all four at once (§122.4). The Bar at the top; under its chip the
+                        // band of the Card and the Quick menu — in the stream the Card sits at the top
+                        // and the menu in the middle, but never with the Bar or the panel, so here they
+                        // move to keep clear; then Stream settings under them, at the bottom.
+                        readonly property real _bandTop: 24 + barPreview.height * barPreview.scale + 80
+                        readonly property real _panelTop: Math.max(statsCard.y + statsCard.height,
+                                                                   menuPreview.y + menuPreview.height) + 80 + 64
+                        height: _panelTop + panelCard.height + 36
                         transformOrigin: Item.TopLeft
                         scale: itemsStrip._scale
 
-                        // ── The card (OverlayManager::buildCardSurface) ─────────────────
-                        Rectangle {
-                            id: statsCard
-                            visible: !overlayTab._isBar
-                            readonly property real u: overlayTab._sizeFactor
-                            x: overlayTab._statsRight ? overlayScreen.width - width - 24 : 24
-                            y: 24
-                            width: cardCol.width + 36 * u
-                            height: cardCol.implicitHeight + 36 * u
-                            // As the overlay draws it (drawBox): rounder since 9.0.0, the light edge
-                            // back since 26/11/2026.
-                            // A panel's corners (G8 D5, S52).
-                            radius: 16 * u
-                            color: overlayTab._boxColor
-                            border.color: overlayTab._oFrame
-                            border.width: Math.max(1, 1.25 * u)
-
-                            Column {
-                                id: cardCol
-                                x: 18 * statsCard.u
-                                y: 18 * statsCard.u
-                                width: 330 * statsCard.u
-
-                                Item {
-                                    width: parent.width
-                                    height: 26 * statsCard.u
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: "Performance"
-                                        color: overlayTab._oText2
-                                        font.family: overlayTab._sans
-                                        font.pixelSize: overlayTab._opx(13 * statsCard.u)
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Rectangle {
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        height: 24 * statsCard.u
-                                        width: chipRow.implicitWidth + 18 * statsCard.u
-                                        radius: 8 * statsCard.u
-                                        color: "transparent"
-                                        border.color: "#30ffffff"
-                                        border.width: Math.max(1, statsCard.u)
-                                        Row {
-                                            id: chipRow
-                                            anchors.centerIn: parent
-                                            spacing: 6 * statsCard.u
-                                            Rectangle {
-                                                width: 7 * statsCard.u; height: width; radius: width / 2
-                                                color: overlayTab._oOnline
-                                                anchors.verticalCenter: parent.verticalCenter
-                                            }
-                                            Text {
-                                                // The stream writes the host's name here.
-                                                text: "Host"
-                                                color: overlayTab._oText
-                                                font.family: overlayTab._sans
-                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
-                                                font.weight: Font.Medium
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Repeater {
-                                    model: overlayTab.cardSections
-                                    delegate: Column {
-                                        id: secCol
-                                        width: cardCol.width
-                                        readonly property var _sec: modelData
-
-                                        Item { width: 1; height: 5 * statsCard.u }
-                                        Rectangle { width: parent.width; height: Math.max(1, statsCard.u); color: overlayTab._oLine }
-                                        Item {
-                                            width: parent.width
-                                            height: 30 * statsCard.u
-                                            Text {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                anchors.verticalCenterOffset: 2 * statsCard.u
-                                                text: secCol._sec.host === true
-                                                      && (overlayTab._itemMask & StreamingPreferences.OI_HOST_METRICS)
-                                                      ? "Host · StreamTweak" : secCol._sec.title
-                                                color: overlayTab._oText3
-                                                font.family: overlayTab._sans
-                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
-                                                font.weight: Font.Medium
-                                            }
-                                        }
-
-                                        Repeater {
-                                            model: secCol._sec.items
-                                            delegate: Item {
-                                                id: lineRow
-                                                width: secCol.width
-                                                height: rowsCol.implicitHeight
-
-                                                // Landing on any item should bring the whole box into
-                                                // view, not just the one item: the point of the block is
-                                                // that you see the shape change as you switch items on and
-                                                // off. See contentFlick's handler.
-                                                readonly property Item revealTarget: itemsStrip
-
-                                                readonly property int _di: modelData
-                                                readonly property var _def: overlayTab.itemDefs[_di]
-                                                readonly property bool _on: (overlayTab._itemMask & _def.bit) !== 0
-
-                                                activeFocusOnTab: true
-                                                onActiveFocusChanged: if (activeFocus) overlayTab.focusedDesc = _def.desc
-
-                                                function _toggle() {
-                                                    overlayTab._setMask(_on ? (overlayTab._itemMask & ~_def.bit)
-                                                                            : (overlayTab._itemMask | _def.bit))
-                                                }
-
-                                                Keys.onReturnPressed: function(event) { _toggle(); event.accepted = true }
-                                                Keys.onEnterPressed:  function(event) { _toggle(); event.accepted = true }
-                                                Keys.onSpacePressed:  function(event) { _toggle(); event.accepted = true }
-
-                                                HoverState { id: lineHov }
-
-                                                Rectangle {
-                                                    anchors.fill: parent
-                                                    anchors.margins: -4 * statsCard.u
-                                                    radius: 6 * statsCard.u
-                                                    visible: lineHov.keyFocused
-                                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                                                    border.color: Theme.ink
-                                                    border.width: 1
-                                                }
-
-                                                // A row inside the preview box is a filled shape with no
-                                                // border of its own, so the pointer washes it, the same way
-                                                // a SegmentedSelector pill does.
-                                                Rectangle {
-                                                    anchors.fill: parent
-                                                    anchors.margins: -4 * statsCard.u
-                                                    radius: 6 * statsCard.u
-                                                    color: Qt.rgba(1, 1, 1, 0.05)
-                                                    opacity: lineHov.active ? 1 : 0
-
-                                                    Behavior on opacity {
-                                                        enabled: !Theme.reduceAnimations
-                                                        NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
-                                                    }
-                                                }
-
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    // cursorShape belongs to HoverState now.
-                                                    onClicked: { lineRow.forceActiveFocus(); lineRow._toggle() }
-                                                }
-
-                                                Column {
-                                                    id: rowsCol
-                                                    width: parent.width
-                                                    // Off: the item faded, in place.
-                                                    opacity: lineRow._on ? 1.0 : 0.28
-
-                                                    Repeater {
-                                                        model: overlayTab.rowsFor(lineRow._di)
-                                                        delegate: Item {
-                                                            width: rowsCol.width
-                                                            height: 26 * statsCard.u
-                                                            Text {
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: modelData[0]
-                                                                color: overlayTab._oText2
-                                                                font.family: overlayTab._sans
-                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
-                                                            }
-                                                            Text {
-                                                                anchors.right: parent.right
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                text: modelData[1]
-                                                                color: overlayTab._oText
-                                                                font.family: overlayTab._mono
-                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
-                                                                font.weight: Font.Medium
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
+                        // ⚠️ The Bar before the Card in this tree (9.2.0): the D-pad's down is Tab here,
+                        // and Tab walks the tree — so the figures at the top of the screen come first,
+                        // then the card's lines under them, as the eye reads it.
                         // ── The bar (OverlayManager::buildBarSurface) ───────────────────
                         // Every figure, in the bar's order; off ones faded in place, Presentation
                         // cadence greyed to say it stays in the card. Wider than the bar may be
@@ -5923,7 +5800,6 @@ FocusScope {
                         // what the size added, and Small, Medium and Large looked the same (30/10/2026).
                         Rectangle {
                             id: barPreview
-                            visible: overlayTab._isBar
                             readonly property real u: overlayTab._sizeFactor
                             width: barRow.implicitWidth + 32 * u
                             height: 44 * u
@@ -5965,6 +5841,7 @@ FocusScope {
 
                                         Item {
                                             id: barItem
+                                            objectName: "barFigure " + _def.name
                                             width: barSegs.implicitWidth
                                             height: 30 * barPreview.u
                                             anchors.verticalCenter: parent.verticalCenter
@@ -5977,15 +5854,15 @@ FocusScope {
                                             readonly property bool _usable:
                                                 overlayTab.barPartsFor(barEntry._di) !== null
                                             readonly property bool _on: _usable
-                                                && (overlayTab._itemMask & _def.bit) !== 0
+                                                && (overlayTab._barMask & _def.bit) !== 0
 
                                             activeFocusOnTab: _usable
                                             onActiveFocusChanged: if (activeFocus) overlayTab.focusedDesc = _def.desc
 
                                             function _toggle() {
                                                 if (!_usable) return
-                                                overlayTab._setMask(_on ? (overlayTab._itemMask & ~_def.bit)
-                                                                        : (overlayTab._itemMask | _def.bit))
+                                                overlayTab._setBarMask(_on ? (overlayTab._barMask & ~_def.bit)
+                                                                           : (overlayTab._barMask | _def.bit))
                                             }
 
                                             Keys.onReturnPressed: function(event) { _toggle(); event.accepted = true }
@@ -6096,6 +5973,196 @@ FocusScope {
                             }
                         }
 
+                        // ── The card (OverlayManager::buildCardSurface) ─────────────────
+                        Rectangle {
+                            id: statsCard
+                            readonly property real u: overlayTab._sizeFactor
+                            x: overlayTab._statsRight ? overlayScreen.width - width - 24 : 24
+                            y: overlayScreen._bandTop
+                            width: cardCol.width + 36 * u
+                            height: cardCol.implicitHeight + 36 * u
+                            // As the overlay draws it (drawBox): rounder since 9.0.0, the light edge
+                            // back since 26/11/2026.
+                            // A panel's corners (G8 D5, S52).
+                            radius: 16 * u
+                            color: overlayTab._boxColor
+                            border.color: overlayTab._oFrame
+                            border.width: Math.max(1, 1.25 * u)
+
+                            Column {
+                                id: cardCol
+                                x: 18 * statsCard.u
+                                y: 18 * statsCard.u
+                                width: 330 * statsCard.u
+
+                                Item {
+                                    width: parent.width
+                                    height: 26 * statsCard.u
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "Performance"
+                                        color: overlayTab._oText2
+                                        font.family: overlayTab._sans
+                                        font.pixelSize: overlayTab._opx(13 * statsCard.u)
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Rectangle {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        height: 24 * statsCard.u
+                                        width: chipRow.implicitWidth + 18 * statsCard.u
+                                        radius: 8 * statsCard.u
+                                        color: "transparent"
+                                        border.color: "#30ffffff"
+                                        border.width: Math.max(1, statsCard.u)
+                                        Row {
+                                            id: chipRow
+                                            anchors.centerIn: parent
+                                            spacing: 6 * statsCard.u
+                                            Rectangle {
+                                                width: 7 * statsCard.u; height: width; radius: width / 2
+                                                color: overlayTab._oOnline
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                // The stream writes the host's name here.
+                                                text: "Host"
+                                                color: overlayTab._oText
+                                                font.family: overlayTab._sans
+                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
+                                                font.weight: Font.Medium
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Repeater {
+                                    model: overlayTab.cardSections
+                                    delegate: Column {
+                                        id: secCol
+                                        width: cardCol.width
+                                        readonly property var _sec: modelData
+
+                                        Item { width: 1; height: 5 * statsCard.u }
+                                        Rectangle { width: parent.width; height: Math.max(1, statsCard.u); color: overlayTab._oLine }
+                                        Item {
+                                            width: parent.width
+                                            height: 30 * statsCard.u
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.verticalCenterOffset: 2 * statsCard.u
+                                                text: secCol._sec.host === true
+                                                      && (overlayTab._cardMask & StreamingPreferences.OI_HOST_METRICS)
+                                                      ? "Host · StreamTweak" : secCol._sec.title
+                                                color: overlayTab._oText3
+                                                font.family: overlayTab._sans
+                                                font.pixelSize: overlayTab._opx(13 * statsCard.u)
+                                                font.weight: Font.Medium
+                                            }
+                                        }
+
+                                        Repeater {
+                                            model: secCol._sec.items
+                                            delegate: Item {
+                                                id: lineRow
+                                                // Named for the capture tool's focus log (9.2.0).
+                                                objectName: "cardLine " + _def.name
+                                                width: secCol.width
+                                                height: rowsCol.implicitHeight
+
+                                                // Landing on any item should bring the whole box into
+                                                // view, not just the one item: the point of the block is
+                                                // that you see the shape change as you switch items on and
+                                                // off. See contentFlick's handler.
+                                                readonly property Item revealTarget: itemsStrip
+
+                                                readonly property int _di: modelData
+                                                readonly property var _def: overlayTab.itemDefs[_di]
+                                                readonly property bool _on: (overlayTab._cardMask & _def.bit) !== 0
+
+                                                activeFocusOnTab: true
+                                                onActiveFocusChanged: if (activeFocus) overlayTab.focusedDesc = _def.desc
+
+                                                function _toggle() {
+                                                    overlayTab._setCardMask(_on ? (overlayTab._cardMask & ~_def.bit)
+                                                                                : (overlayTab._cardMask | _def.bit))
+                                                }
+
+                                                Keys.onReturnPressed: function(event) { _toggle(); event.accepted = true }
+                                                Keys.onEnterPressed:  function(event) { _toggle(); event.accepted = true }
+                                                Keys.onSpacePressed:  function(event) { _toggle(); event.accepted = true }
+
+                                                HoverState { id: lineHov }
+
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    anchors.margins: -4 * statsCard.u
+                                                    radius: 6 * statsCard.u
+                                                    visible: lineHov.keyFocused
+                                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                                    border.color: Theme.ink
+                                                    border.width: 1
+                                                }
+
+                                                // A row inside the preview box is a filled shape with no
+                                                // border of its own, so the pointer washes it, the same way
+                                                // a SegmentedSelector pill does.
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    anchors.margins: -4 * statsCard.u
+                                                    radius: 6 * statsCard.u
+                                                    color: Qt.rgba(1, 1, 1, 0.05)
+                                                    opacity: lineHov.active ? 1 : 0
+
+                                                    Behavior on opacity {
+                                                        enabled: !Theme.reduceAnimations
+                                                        NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    // cursorShape belongs to HoverState now.
+                                                    onClicked: { lineRow.forceActiveFocus(); lineRow._toggle() }
+                                                }
+
+                                                Column {
+                                                    id: rowsCol
+                                                    width: parent.width
+                                                    // Off: the item faded, in place.
+                                                    opacity: lineRow._on ? 1.0 : 0.28
+
+                                                    Repeater {
+                                                        model: overlayTab.rowsFor(lineRow._di)
+                                                        delegate: Item {
+                                                            width: rowsCol.width
+                                                            height: 26 * statsCard.u
+                                                            Text {
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                text: modelData[0]
+                                                                color: overlayTab._oText2
+                                                                font.family: overlayTab._sans
+                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
+                                                            }
+                                                            Text {
+                                                                anchors.right: parent.right
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                text: modelData[1]
+                                                                color: overlayTab._oText
+                                                                font.family: overlayTab._mono
+                                                                font.pixelSize: overlayTab._opx(16 * statsCard.u)
+                                                                font.weight: Font.Medium
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         /*
                          * ── The Stream Settings panel (OverlayManager::buildPanelSurface) ──
                          *
@@ -6152,7 +6219,7 @@ FocusScope {
                             ]
 
                             x: (overlayScreen.width - width) / 2
-                            y: overlayScreen.height - height - 36
+                            y: overlayScreen._panelTop
                             width: tilesRow.implicitWidth + 44
                             height: panelCol.implicitHeight + 44
                             radius: 24
@@ -6370,6 +6437,195 @@ FocusScope {
                                 }
                             }
                         }
+
+                        /*
+                         * ── The Quick menu (OverlayManager::buildWheelSurface, 9.2.0) ──
+                         *
+                         * On the side away from the card's corner, as in the stream. Only shown:
+                         * the eight commands are fixed (§122.3). Always Medium, like the panel.
+                         * In the stream it is centred top to bottom and never up with the panel;
+                         * here it stands in the card's band so the four fit one screen.
+                         */
+                        Rectangle {
+                            id: menuPreview
+                            // ⚠️ The same eight, in the same order, as k_Commands in
+                            // streaming/video/quickmenuoverlay.cpp: a change there goes here too.
+                            readonly property var _items: [
+                                ["Task view", ["Win", "Tab"]], ["Switch window", ["Alt", "Tab"]],
+                                ["Game Bar", ["Win", "G"]], ["Task Manager", ["Ctrl", "Shift", "Esc"]],
+                                ["Close window", ["Alt", "F4"]], ["Fullscreen", ["Alt", "Enter"]],
+                                ["Copy", ["Ctrl", "C"]], ["Paste", ["Ctrl", "V"]]
+                            ]
+                            readonly property real _ringR: 228
+                            readonly property real _tileW: 152
+                            readonly property real _tileH: 62
+                            readonly property real _wheelH: 2 * _ringR + _tileH + 16
+                            x: overlayTab._statsRight ? 24 : overlayScreen.width - width - 24
+                            y: overlayScreen._bandTop
+                            width: 2 * _ringR + _tileW + 16 + 44
+                            // The stream adds its prompts under the wheel; the preview leaves them out.
+                            height: 22 + 30 + 14 + _wheelH + 22
+                            radius: 24
+                            color: "#f00f1519"
+                            border.color: overlayTab._oFrame
+                            border.width: 1.25
+
+                            component WheelKeys: Row {
+                                property var keys: []
+                                spacing: 4
+                                Repeater {
+                                    model: parent.keys
+                                    delegate: Rectangle {
+                                        height: 20
+                                        width: Math.max(20, wkT.implicitWidth + 10)
+                                        radius: 5
+                                        color: "#12f3f7f8"
+                                        border.color: "#2ef3f7f8"
+                                        border.width: 1
+                                        Text {
+                                            id: wkT
+                                            anchors.centerIn: parent
+                                            text: modelData
+                                            color: overlayTab._oText
+                                            font.family: overlayTab._mono
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                x: 22; y: 22
+                                height: 30
+                                verticalAlignment: Text.AlignVCenter
+                                text: "Quick menu"
+                                color: overlayTab._oText
+                                font.family: overlayTab._sans
+                                font.pixelSize: 20
+                                font.weight: Font.DemiBold
+                            }
+
+                            Item {
+                                id: wheelArea
+                                x: 22; y: 22 + 30 + 14
+                                width: parent.width - 44
+                                height: menuPreview._wheelH
+                                readonly property real cx: width / 2
+                                readonly property real cy: height / 2
+
+                                Rectangle {
+                                    x: wheelArea.cx - width / 2; y: wheelArea.cy - height / 2
+                                    width: (menuPreview._ringR + 30) * 2; height: width; radius: width / 2
+                                    color: "#08f3f7f8"
+                                    border.color: overlayTab._oLine
+                                    border.width: 1
+                                }
+                                Rectangle {
+                                    x: wheelArea.cx - width / 2; y: wheelArea.cy - height / 2
+                                    width: 176; height: width; radius: width / 2
+                                    color: "#f50f1519"
+                                    border.color: "#30ffffff"
+                                    border.width: 1
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: 10
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: menuPreview._items[0][0]
+                                            color: overlayTab._oText
+                                            font.family: overlayTab._sans
+                                            font.pixelSize: 20
+                                            font.weight: Font.DemiBold
+                                        }
+                                        WheelKeys { anchors.horizontalCenter: parent.horizontalCenter; keys: menuPreview._items[0][1] }
+                                    }
+                                }
+                                Repeater {
+                                    model: menuPreview._items
+                                    delegate: Rectangle {
+                                        readonly property real _a: index / menuPreview._items.length * 2 * Math.PI
+                                        x: wheelArea.cx + Math.sin(_a) * menuPreview._ringR - width / 2
+                                        y: wheelArea.cy - Math.cos(_a) * menuPreview._ringR - height / 2
+                                        width: menuPreview._tileW
+                                        height: menuPreview._tileH
+                                        radius: 12
+                                        color: "#fa141b20"
+                                        border.color: overlayTab._oLine
+                                        border.width: 1
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            y: 7
+                                            height: 22
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: modelData[0]
+                                            color: index === 0 ? overlayTab._oText : overlayTab._oText2
+                                            font.family: overlayTab._sans
+                                            font.pixelSize: 16
+                                            font.weight: index === 0 ? Font.DemiBold : Font.Medium
+                                        }
+                                        WheelKeys {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            y: parent.height - 9 - 20
+                                            keys: modelData[1]
+                                        }
+                                        // The first one chosen, as the stream opens it: the focus line
+                                        // outside the tile.
+                                        Rectangle {
+                                            visible: index === 0
+                                            anchors.fill: parent
+                                            anchors.margins: -4
+                                            radius: 16
+                                            color: "transparent"
+                                            border.color: overlayTab._oAccent
+                                            border.width: 2
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Each surface's pad shortcut, as Settings → Shortcuts has it now (§122.5).
+                        component OverlayChip: Rectangle {
+                            id: och
+                            property Item target
+                            property int action: -1
+                            property string title: ""
+                            property bool above: false
+                            readonly property real _tw: target ? target.width * target.scale : 0
+                            readonly property real _th: target ? target.height * target.scale : 0
+                            x: target ? target.x + (_tw - width) / 2 : 0
+                            y: target ? (above ? target.y - height - 16 : target.y + _th + 16) : 0
+                            height: 48
+                            width: ochRow.implicitWidth + 32
+                            radius: 12
+                            color: "#e60f1519"
+                            border.color: overlayTab._oFrame
+                            border.width: 1.25
+                            Row {
+                                id: ochRow
+                                anchors.centerIn: parent
+                                spacing: 12
+                                ComboGlyphs {
+                                    action: och.action
+                                    size: 28
+                                    offColor: overlayTab._oText2
+                                    offPixelSize: 18
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: och.title
+                                    color: overlayTab._oText
+                                    font.family: overlayTab._sans
+                                    font.pixelSize: 20
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                        OverlayChip { target: barPreview; action: ShortcutManager.PAD_BAR; title: qsTr("Bar") }
+                        OverlayChip { target: statsCard; action: ShortcutManager.PAD_STATS; title: qsTr("Card") }
+                        OverlayChip { target: menuPreview; action: ShortcutManager.PAD_QUICK_MENU; title: qsTr("Quick menu") }
+                        OverlayChip { target: panelCard; action: ShortcutManager.PAD_STREAM_SETTINGS; title: qsTr("Stream settings"); above: true }
                     }
                 }
 
@@ -7007,7 +7263,7 @@ FocusScope {
                             model: shortcutsTab.padModel
                             delegate: Item {
                                 width: padCol.width
-                                height: settingsScreen._px(56)
+                                height: settingsScreen._px(rd.follows === true ? 64 : 56)
                                 property var rd: modelData
                                 // Where focus lands on entering the tab (focusFirstControl).
                                 readonly property Item firstControl: padRebindBtn
@@ -7015,14 +7271,28 @@ FocusScope {
                                     return slot === "reset" ? padResetBtn
                                          : slot === "toggle" ? padOnOff : padRebindBtn
                                 }
-                                Label {
+                                Column {
                                     anchors.left: parent.left; anchors.leftMargin: settingsScreen._px(16)
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width * 0.40
-                                    text: rd.name
-                                    elide: Text.ElideRight
-                                    font.family: Theme.family; font.pixelSize: Theme.pxBody
-                                    color: settingsScreen._text
+                                    spacing: settingsScreen._px(2)
+                                    Label {
+                                        width: parent.width
+                                        text: rd.name
+                                        elide: Text.ElideRight
+                                        font.family: Theme.family; font.pixelSize: Theme.pxBody
+                                        color: settingsScreen._text
+                                    }
+                                    // 9.2.0 (§122.5): the Card and the Quick menu take the D-pad
+                                    // towards the Card's corner and the other way, until rebound.
+                                    Label {
+                                        visible: rd.follows === true
+                                        width: parent.width
+                                        text: qsTr("Follows the Card's corner · Settings → Overlay")
+                                        elide: Text.ElideRight
+                                        font.family: Theme.family; font.pixelSize: Theme.pxSmall
+                                        color: settingsScreen._textDim
+                                    }
                                 }
                                 Row {
                                     anchors.right: parent.right; anchors.rightMargin: settingsScreen._px(16)

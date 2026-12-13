@@ -1820,7 +1820,7 @@ QString FFmpegVideoDecoder::vrrSummary(const VIDEO_STATS& stats, bool detail)
 }
 
 /*
- * The overlay as a bar (Settings > Overlay > Layout = Bar, 8.3.0, issue #47): the items the
+ * The overlay as a bar (8.3.0, issue #47; since 9.2.0 on its own shortcut, LB+RB+Up): the items the
  * user switched on for the bar (overlayBarItems — the bar keeps its own choice), each as a
  * short entry: a label in small capitals, the value, its unit — FPS 60.0 | BANDWIDTH 41.2 Mbps |
  * NETWORK 11 ms | DECODE 3.2 ms | FRAME LOSS 0.10 %. Same windows (the last two seconds, as the

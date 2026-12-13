@@ -85,7 +85,7 @@ void StreamSettingsOverlay::rebuildRows()
 // The family of a pad's buttons, as SdlGamepadKeyNavigation::updateControllerType() reads it
 // for the rest of the app: Valve's own pads have no SDL type and are told by vendor, after the
 // Xbox cases, so Steam's virtual pad (Valve, typed Xbox 360) keeps the Xbox glyphs.
-static StreamingPreferences::GlyphSet glyphsFor(SDL_GameController* pad)
+StreamingPreferences::GlyphSet StreamSettingsOverlay::glyphsFor(SDL_GameController* pad)
 {
     if (pad == nullptr) {
         return StreamingPreferences::GS_XBOX;
@@ -447,10 +447,18 @@ static QString aspectRatio(int w, int h)
 }
 
 // Resource path of the self-contained vendor button glyph for an SDL position
-// ('s' = south/confirm, 'e' = east/cancel, 'n' = north/save), for a family resolved by
-// open() — never GS_AUTO.
-static QString padIcon(StreamingPreferences::GlyphSet gs, char pos)
+// ('s' = south/confirm, 'e' = east/cancel, 'n' = north/save; 'r' = the right stick pushed any
+// way, 9.2.0), for a family resolved by open() — never GS_AUTO.
+QString StreamSettingsOverlay::padIcon(StreamingPreferences::GlyphSet gs, char pos)
 {
+    if (pos == 'r') {
+        switch (gs) {
+        case StreamingPreferences::GS_PLAYSTATION: return QStringLiteral(":/res/pad_ps_r_move.svg");
+        case StreamingPreferences::GS_NINTENDO:    return QStringLiteral(":/res/pad_switch_rs_move.svg");
+        case StreamingPreferences::GS_STEAM:       return QStringLiteral(":/res/pad_steam_rs_move.svg");
+        default:                                   return QStringLiteral(":/res/pad_xbox_rs_move.svg");
+        }
+    }
     switch (gs) {
     case StreamingPreferences::GS_PLAYSTATION:
         return pos == 's' ? QStringLiteral(":/res/pad_ps_cross.svg")

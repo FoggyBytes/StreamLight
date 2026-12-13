@@ -177,6 +177,7 @@ private:
         KeyComboTogglePointerRegionLock,
         KeyComboStreamSettings,
         KeyComboPause,          // = ShortcutManager::KB_PAUSE, appended there too
+        KeyComboToggleBar,      // = ShortcutManager::KB_BAR (9.2.0); KeyComboToggleStatsOverlay is the Card's
         KeyComboMax
     };
 
@@ -258,12 +259,20 @@ private:
     // User-configurable gamepad combos (held-button masks). 0 = disabled.
     int m_PadQuitMask;
     int m_PadPauseMask;
-    int m_PadStatsMask;
+    int m_PadStatsMask;                 // the Card (9.2.0)
     int m_PadStreamSettingsMask;
+    int m_PadBarMask;                   // 9.2.0
+    int m_PadQuickMenuMask;             // 9.2.0
 
     // In-stream live "Stream Settings" overlay (4.4.0). While active, keyboard
     // and controller input drive the panel instead of being forwarded to the host.
     class StreamSettingsOverlay* m_StreamSettings;
+
+    // The Quick menu (9.2.0, issue #58): while open, the pad's buttons and its sticks drive the
+    // wheel instead of the host. m_QuickMenuHeld = the buttons pressed since it opened, so the
+    // combination that opened it closes it again.
+    class QuickMenuOverlay* m_QuickMenu;
+    int m_QuickMenuHeld;
 
     SDL_TouchFingerEvent m_LastTouchDownEvent;
     SDL_TouchFingerEvent m_LastTouchUpEvent;

@@ -252,15 +252,31 @@ public:
     // thing there was to choose. Since the content is picked line by line in Settings,
     // three levels would be three answers to a question the user has already answered, so
     // the key does the one thing left: shows it or hides it.
-    void togglePerfOverlay()
+    //
+    // 9.2.0 (§122.2): the Card and the Bar each on their own shortcut, one at a time. Asking for
+    // the one on screen hides it; asking for the other swaps them. What was last shown is what
+    // Settings → Overlay → At stream start says, as before.
+    void togglePerfOverlay(StreamingPreferences::OverlayLayout layout)
     {
-        const bool show = !m_Preferences->showPerfOverlay;
+        auto* global = StreamingPreferences::get();
+        const bool wasOn = m_Preferences->showPerfOverlay;
+        const bool same = global->overlayLayout == layout;
+        const bool show = !(wasOn && same);
+
+        // A swap: off first, so the other shape's last reading never shows in the new place —
+        // the decoder fills the new one within a second (OverlayManager empties on disable).
+        if (wasOn && !same) {
+            m_OverlayManager.setOverlayState(Overlay::OverlayDebug, false);
+        }
+        if (show) {
+            global->overlayLayout = layout;
+            m_Preferences->overlayLayout = layout;
+        }
         // Apply to the live session preferences (which may be a per-game clone).
         m_Preferences->showPerfOverlay = show;
         // Persist on the GLOBAL singleton — not the session clone — so Settings >
         // Overlay stays in sync and we never write per-game overrides to the
         // global store.
-        auto* global = StreamingPreferences::get();
         global->showPerfOverlay = show;
         global->save();
         m_OverlayManager.setOverlayState(Overlay::OverlayDebug, show);

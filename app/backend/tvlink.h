@@ -29,7 +29,9 @@ class TvLink : public QObject
     Q_OBJECT
 
 public:
-    enum ServiceState { Unknown, Running, Starting, NotInstalled, CannotStart };
+    // Disabled (9.2.0, issue #65): set to Disabled in Windows' Services, which the setup no
+    // longer undoes — only the user can turn it back on there.
+    enum ServiceState { Unknown, Running, Starting, NotInstalled, CannotStart, Disabled };
     Q_ENUM(ServiceState)
 
     enum PairState { PairIdle, PairConnecting, PairPrompt, PairDone, PairFailed };

@@ -246,6 +246,7 @@ SOURCES += \
     gui/sdlgamepadkeynavigation.cpp \
     streaming/video/overlaymanager.cpp \
     streaming/video/streamsettingsoverlay.cpp \
+    streaming/video/quickmenuoverlay.cpp \
     streaming/vrrratepolicy.cpp \
     backend/systemproperties.cpp \
     backend/appupdate.cpp \
@@ -330,6 +331,7 @@ HEADERS += \
     gui/sdlgamepadkeynavigation.h \
     streaming/video/overlaymanager.h \
     streaming/video/streamsettingsoverlay.h \
+    streaming/video/quickmenuoverlay.h \
     backend/systemproperties.h \
     windowsvblankvirtualization.h \
     backend/networkbuffers.h \

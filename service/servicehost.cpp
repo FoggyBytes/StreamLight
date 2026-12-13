@@ -12,9 +12,15 @@
 namespace
 {
 
-// With no TV paired the service has nothing to do: it stops after this long without a request
-// from StreamLight, which starts it again when it needs it.
-constexpr ULONGLONG k_IdleWithoutTvMs = 10 * 60 * 1000;
+// With no TV paired the service has nothing to do: it stops, and StreamLight starts it again when
+// it needs it (TvLink, while Settings → TV is open). ⚠️ 9.2.0 (issue #65, Soladus: «I don't use
+// them»): the 10 minutes after every boot of 8.4.0-9.1.0 were a service running for nobody.
+// Now: started by Windows and never asked anything, it stops after k_NoRequestMs — TvLink, which
+// starts it and tries the pipe for 12 × 700 ms, is long in by then; once asked, it stays until
+// k_IdleWithoutTvMs after the last answer, never during a request (a pairing waits on the TV).
+constexpr ULONGLONG k_NoRequestMs = 15 * 1000;
+constexpr ULONGLONG k_IdleWithoutTvMs = 60 * 1000;
+constexpr DWORD k_IdleCheckMs = 5000;
 
 // The core the power notices go to. The lock keeps a notice from running into its teardown.
 std::mutex s_CoreLock;
@@ -147,10 +153,14 @@ void WINAPI serviceMain(DWORD, LPWSTR*)
     attach(&core);
     report(SERVICE_RUNNING);
     for (;;) {
-        if (WaitForSingleObject(s_StopEvent, 30000) == WAIT_OBJECT_0)
+        if (WaitForSingleObject(s_StopEvent, k_IdleCheckMs) == WAIT_OBJECT_0)
             break;
-        if (!core.hasTv() && GetTickCount64() - core.lastActivity() > k_IdleWithoutTvMs) {
-            ServiceLog::write(QStringLiteral("service: no TV paired and nothing asked for 10 minutes, stopping"));
+        if (core.handlingRequest() || core.hasTv())
+            continue;
+        const bool asked = core.hadRequest();
+        if (GetTickCount64() - core.lastActivity() > (asked ? k_IdleWithoutTvMs : k_NoRequestMs)) {
+            ServiceLog::write(asked ? QStringLiteral("service: no TV paired and nothing asked for a minute, stopping")
+                                    : QStringLiteral("service: no TV paired, stopping"));
             break;
         }
     }

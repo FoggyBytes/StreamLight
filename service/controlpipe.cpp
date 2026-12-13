@@ -111,6 +111,7 @@ void ControlPipe::run()
                 if (line.isEmpty())
                     continue;
                 m_LastActivity = GetTickCount64();
+                m_HadRequest = true;
                 QJsonParseError parseError;
                 const QJsonDocument document = QJsonDocument::fromJson(line, &parseError);
                 QJsonObject reply;
@@ -118,7 +119,11 @@ void ControlPipe::run()
                     reply = { { QStringLiteral("ok"), false }, { QStringLiteral("error"), QStringLiteral("not JSON") } };
                 }
                 else {
+                    // 9.2.0: a pairing waits for the TV's prompt and may outlast the idle stop.
+                    m_Handling = true;
                     reply = m_Handler(document.object(), [this](const QJsonObject& event) { writeLine(event); });
+                    m_Handling = false;
+                    m_LastActivity = GetTickCount64();
                     if (!reply.contains(QStringLiteral("ok")))
                         reply.insert(QStringLiteral("ok"), true);
                 }

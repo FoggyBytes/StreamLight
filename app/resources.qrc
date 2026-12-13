@@ -91,6 +91,10 @@
         <file>res/pad_switch_rs_move.svg</file>
         <file>res/pad_steam_rs_move.svg</file>
         <file>res/pad_dpad_h.svg</file>
+        <file>res/pad_dpad_up.svg</file>
+        <file>res/pad_dpad_down.svg</file>
+        <file>res/pad_dpad_left.svg</file>
+        <file>res/pad_dpad_right.svg</file>
         <file>res/pad_ps_r3.svg</file>
         <file>res/pad_switch_rs.svg</file>
         <file>res/pad_steam_a.svg</file>

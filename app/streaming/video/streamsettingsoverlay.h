@@ -32,6 +32,12 @@ public:
 
     bool isActive() const { return m_Active; }
 
+    // The family of a pad's buttons, and the resource of one of its glyphs ('s' south / confirm,
+    // 'e' east / cancel, 'n' north / save, 'r' the right stick pushed any way). 9.2.0: shared
+    // with the Quick menu, so its prompts are the panel's.
+    static StreamingPreferences::GlyphSet glyphsFor(SDL_GameController* pad);
+    static QString padIcon(StreamingPreferences::GlyphSet gs, char pos);
+
     // Seed from current prefs, show the panel. `pad` is the controller that opened it (or the
     // first connected one, from the keyboard): with the glyph set on Auto, the prompts are drawn
     // for that pad's family, as the app does outside the stream. Null = Xbox.

@@ -54,6 +54,7 @@ class ComputerModel : public QAbstractListModel
         ActiveProfileNameRole,
         StageImageRole,
         HomeDimRole,
+        ShowLastPlayedRole, // Home shows the last game played on this host (9.2.0, #60)
         StreamTweakEnabledRole,
         AsleepRole,         // put to sleep by this client, not polled until Wake (6.2.0)
         PyroWaveTestRole,   // 0 no PyroWave · 1 PyroWave, host too old for the test · 2 testable (7.0.0)
@@ -232,6 +233,12 @@ public:
      * [0, HomeDimMax]. Stored on the host with the rest of its backdrop.
      */
     Q_INVOKABLE void setHostHomeDim(int computerIndex, int percent);
+
+    /**
+     * Whether Home shows the last game played on this host (9.2.0, issue #60; Options →
+     * Background). Read through the showLastPlayed role.
+     */
+    Q_INVOKABLE void setHostShowLastPlayed(int computerIndex, bool shown);
 
     /**
      * Wake-on-LAN (8.1.0, issue #45): { reported, extra } as "AA:BB:CC:DD:EE:FF" strings, empty

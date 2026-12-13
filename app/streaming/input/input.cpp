@@ -5,6 +5,7 @@
 #include "settings/mappingmanager.h"
 #include "settings/shortcutmanager.h"
 #include "streaming/video/streamsettingsoverlay.h"
+#include "streaming/video/quickmenuoverlay.h"
 #include "path.h"
 #include "utils.h"
 
@@ -119,9 +120,13 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_PadPauseMask = padMask(ShortcutManager::PAD_PAUSE);
     m_PadStatsMask = padMask(ShortcutManager::PAD_STATS);
     m_PadStreamSettingsMask = padMask(ShortcutManager::PAD_STREAM_SETTINGS);
+    m_PadBarMask = padMask(ShortcutManager::PAD_BAR);
+    m_PadQuickMenuMask = padMask(ShortcutManager::PAD_QUICK_MENU);
 
     // Live "Stream Settings" overlay (seeded from the session's preferences).
     m_StreamSettings = new StreamSettingsOverlay(&prefs, this);
+    m_QuickMenu = new QuickMenuOverlay();
+    m_QuickMenuHeld = 0;
 
     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
@@ -272,6 +277,7 @@ void SdlInputHandler::setGamepadMouse(bool on)
 SdlInputHandler::~SdlInputHandler()
 {
     delete m_StreamSettings;
+    delete m_QuickMenu;
 
     for (int i = 0; i < MAX_GAMEPADS; i++) {
         if (m_GamepadState[i].mouseEmulationTimer != 0) {

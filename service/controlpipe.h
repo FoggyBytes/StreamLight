@@ -31,8 +31,12 @@ public:
     bool start();
     void stop();
 
-    // When the last request arrived (GetTickCount64), for the service's idle stop without a TV.
+    // When the last request arrived or was answered (GetTickCount64), for the service's idle stop
+    // without a TV; whether any request has arrived since the pipe opened, and whether one is
+    // being handled now (9.2.0).
     ULONGLONG lastActivity() const { return m_LastActivity; }
+    bool hadRequest() const { return m_HadRequest; }
+    bool handling() const { return m_Handling; }
 
     // The client of the request being handled has hung up — for a long request (pairing) to give up.
     bool clientGone() const;
@@ -46,4 +50,6 @@ private:
     std::thread m_Thread;
     std::atomic<bool> m_Stop { false };
     std::atomic<ULONGLONG> m_LastActivity { 0 };
+    std::atomic<bool> m_HadRequest { false };
+    std::atomic<bool> m_Handling { false };
 };

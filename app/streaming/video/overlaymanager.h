@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QMutex>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include "SDL_compat.h"
@@ -14,6 +15,7 @@ enum OverlayType {
     OverlayDebug,
     OverlayStatusUpdate,
     OverlayStreamSettings,
+    OverlayQuickMenu,          // 9.2.0, the wheel of Windows commands (issue #58)
     OverlayMax
 };
 
@@ -85,6 +87,18 @@ struct OverlayCard {
     QVector<OverlayCardSection> sections;
 };
 
+// The Quick menu (9.2.0, issue #58, §122): a wheel of commands, each with the keys it sends.
+struct OverlayWheelItem {
+    QString label;
+    QStringList keys;                          // "Win", "Tab" — drawn as key caps
+};
+
+struct OverlayWheel {
+    QVector<OverlayWheelItem> items;           // clockwise from the top
+    int selected = 0;
+    QVector<OverlayBadge> footerBadges;
+};
+
 class IOverlayRenderer
 {
 public:
@@ -104,9 +118,12 @@ public:
     void updateOverlayText(OverlayType type, const char* text);
     // The Stream Settings panel.
     void updateOverlayPanel(OverlayType type, const OverlayPanel& panel);
-    // The performance overlay as a bar (Settings > Overlay > Layout = Bar) or as the card.
+    // The performance overlay as the bar or as the card — one at a time, each on its own shortcut
+    // since 9.2.0 (Session::togglePerfOverlay).
     void updateOverlayBar(OverlayType type, const OverlayBar& bar);
     void updateOverlayCard(OverlayType type, const OverlayCard& card);
+    // The Quick menu's wheel (9.2.0).
+    void updateOverlayWheel(OverlayType type, const OverlayWheel& wheel);
     void setOverlayTextUpdated(OverlayType type);
     void setOverlayState(OverlayType type, bool enabled);
     SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
@@ -123,6 +140,7 @@ public:
      *  - the card: the top corner the user chose (Settings > Overlay > Position);
      *  - the bar: the top centre;
      *  - the Stream Settings panel: always the bottom centre, so it never meets either;
+     *  - the Quick menu (9.2.0): the side away from the card's corner, centred top to bottom;
      *  - the notices: the bottom left.
      * The margin follows the viewport's height, like every other measure of the overlays.
      */
@@ -143,8 +161,9 @@ private:
     SDL_Surface* buildPanelSurface(OverlayType type);
     SDL_Surface* buildBarSurface(OverlayType type);
     SDL_Surface* buildCardSurface(OverlayType type);
+    SDL_Surface* buildWheelSurface(OverlayType type);
 
-    enum Kind { KindText, KindPanel, KindBar, KindCard };
+    enum Kind { KindText, KindPanel, KindBar, KindCard, KindWheel };
 
     // POD only — this array is memset-zeroed in the constructor. The structured content lives
     // in the arrays below.
@@ -157,6 +176,7 @@ private:
         SDL_Surface* surface;
     } m_Overlays[OverlayMax];
     OverlayPanel m_Panels[OverlayMax];
+    OverlayWheel m_Wheels[OverlayMax];
     // ⚠️ Bars and cards under m_ContentLock: the decoder thread writes them every second, and
     // the overlay hotkey rebuilds the surface from the main thread when it switches the
     // overlay back on.

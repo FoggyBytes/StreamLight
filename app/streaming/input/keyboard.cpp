@@ -1,6 +1,7 @@
 #include "streaming/session.h"
 #include "settings/shortcutmanager.h"
 #include "streaming/video/streamsettingsoverlay.h"
+#include "streaming/video/quickmenuoverlay.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -67,10 +68,18 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
     case KeyComboToggleStatsOverlay:
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Detected stats toggle combo");
+                    "Detected card toggle combo");
 
-        // Show or hide the stats overlay (what it shows is chosen in Settings > Overlay)
-        Session::get()->togglePerfOverlay();
+        // Show or hide the Card; the Bar gives way to it (9.2.0, §122.2).
+        Session::get()->togglePerfOverlay(StreamingPreferences::OVL_CARD);
+        break;
+
+    case KeyComboToggleBar:
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected bar toggle combo");
+
+        // Show or hide the Bar; the Card gives way to it.
+        Session::get()->togglePerfOverlay(StreamingPreferences::OVL_BAR);
         break;
 
     case KeyComboToggleMouseMode:
@@ -160,6 +169,10 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
         // Open the live Stream Settings overlay (input captured while open).
         // Its prompts are for the first pad connected, if any: it is driven with one either way.
         if (m_StreamSettings != nullptr && !m_StreamSettings->isActive()) {
+            // One of the two that take the pad at a time (§122.2).
+            if (m_QuickMenu != nullptr) {
+                m_QuickMenu->close();
+            }
             SDL_GameController* pad = nullptr;
             for (int i = 0; i < MAX_GAMEPADS && pad == nullptr; i++) {
                 pad = m_GamepadState[i].controller;

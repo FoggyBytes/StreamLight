@@ -34,6 +34,8 @@ public:
         // Appended, never inserted: stored bindings are keyed by this number ("kb<N>_").
         // The Settings list shows it right under Quit session — see s_KbOrder.
         KB_PAUSE,
+        // 9.2.0: the Bar on its own key (Ctrl+Alt+Shift+B). KB_STATS is the Card's since then.
+        KB_BAR,
         KB_COUNT
     };
     Q_ENUM(KbAction)
@@ -50,11 +52,19 @@ public:
     };
     Q_ENUM(Modifier)
 
+    /*
+     * 9.2.0 (§122): the four surfaces of the stream on LB+RB and the D-pad — ↑ the Bar, ↓ Stream
+     * settings, and towards the Card's corner the Card, the other way the Quick menu. PAD_STATS is
+     * the Card's since then (it used to show whichever of Card and Bar Settings had picked).
+     * Appended, never inserted: stored bindings are keyed by this number ("pad<N>_").
+     */
     enum PadAction {
         PAD_QUIT,
-        PAD_STATS,
+        PAD_STATS,          // the Card
         PAD_STREAM_SETTINGS,
         PAD_PAUSE,          // appended for the same reason as KB_PAUSE
+        PAD_BAR,
+        PAD_QUICK_MENU,
         PAD_COUNT
     };
     Q_ENUM(PadAction)
@@ -67,10 +77,16 @@ public:
         bool enabled;
     };
     struct PadBinding {
-        int buttonMask;  // OR of Limelight *_FLAG values; 0 = disabled
+        // OR of Limelight *_FLAG values — the EFFECTIVE one: for the Card and the Quick menu
+        // while they follow the Card's corner, the side worked out from Settings → Overlay.
+        int buttonMask;
         // 9.1.0: the Off/On of Settings → Shortcuts. Off keeps buttonMask, so On brings the
         // same combination back; the session reads an Off combo as 0 (SdlInputHandler).
         bool enabled;
+        // 9.2.0: the Card and the Quick menu, while on their default, take the D-pad towards the
+        // Card's corner and the other way (Marcello, 12/12/2026). A rebound one stops following,
+        // Reset makes it follow again.
+        bool follows;
     };
     static KbBinding  loadKb(int action);
     static PadBinding loadPad(int action);
@@ -116,11 +132,27 @@ public:
 
     Q_INVOKABLE void resetAll();
 
+    /*
+     * 9.2.0: one pad shortcut as Settings → Overlay shows it beside its surface —
+     * { enabled, buttons: [{key, label}] } on the effective combination. Read with
+     * `revision` in the binding, so the chips follow a rebind and a move of the Card.
+     */
+    Q_INVOKABLE QVariantMap padShortcut(int action);
+    Q_PROPERTY(int revision READ revision NOTIFY shortcutsChanged)
+    int revision() const { return m_Revision; }
+
 signals:
     void shortcutsChanged();
 
 private:
     explicit ShortcutManager(QQmlEngine* qmlEngine);
 
+    // 9.2.0: the stored bindings of 9.1.x carried onto the D-pad combinations once (§122.2).
+    static void migrateOnce();
+    // The D-pad side a following Card / Quick menu takes now.
+    static int followMask(int action);
+    static bool canFollow(int action) { return action == PAD_STATS || action == PAD_QUICK_MENU; }
+
     QQmlEngine* m_QmlEngine;
+    int m_Revision = 0;
 };

@@ -162,6 +162,8 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
     case HomeDimRole:
         // -1 is "never set" — every host saved before 9.0.0 — and reads as the default.
         return computer->homeDim >= 0 ? qBound(0, computer->homeDim, int(HomeDimMax)) : HomeDimDefault;
+    case ShowLastPlayedRole:
+        return computer->showLastPlayed;
     case StreamTweakEnabledRole:
         return computer->streamTweakEnabled;
     case AsleepRole:
@@ -255,6 +257,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[ActiveProfileNameRole] = "activeProfileName";
     names[StageImageRole] = "stageImage";
     names[HomeDimRole] = "homeDim";
+    names[ShowLastPlayedRole] = "showLastPlayed";
     names[StreamTweakEnabledRole] = "streamTweakEnabled";
     names[AsleepRole] = "asleep";
     names[PyroWaveTestRole] = "pyroWaveTest";
@@ -895,6 +898,25 @@ QStringList ComputerModel::recentStagePictures() const
         if (QFileInfo::exists(p)) out.append(p);
     }
     return out;
+}
+
+void ComputerModel::setHostShowLastPlayed(int computerIndex, bool shown)
+{
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return;
+
+    NvComputer* computer = m_Computers[computerIndex];
+    QString uuid;
+    {
+        QReadLocker lock(&computer->lock);
+        uuid = computer->uuid;
+    }
+    if (uuid.isEmpty()) return;
+
+    m_ComputerManager->setShowLastPlayed(uuid, shown);
+
+    // Home behind Options → Background is the preview: it follows the switch now.
+    QModelIndex idx = createIndex(computerIndex, 0);
+    emit dataChanged(idx, idx, { ShowLastPlayedRole });
 }
 
 void ComputerModel::setHostHomeDim(int computerIndex, int percent)

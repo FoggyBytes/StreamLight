@@ -8,6 +8,7 @@
 #include "settings/mappingmanager.h"
 #include "utils.h"
 #include "streaming/video/streamsettingsoverlay.h"
+#include "streaming/video/quickmenuoverlay.h"
 
 #include <QtMath>
 #include <QCoreApplication>
@@ -175,6 +176,12 @@ Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param
 {
     auto gamepad = reinterpret_cast<GamepadState*>(param);
 
+    // 9.2.0: while the Quick menu is open the right stick chooses on its wheel — the host's pointer
+    // stays where it is.
+    if (QuickMenuOverlay::anyOpen()) {
+        return interval;
+    }
+
     int rawX;
     int rawY;
 
@@ -285,6 +292,14 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
         SDL_PeepEvents(&nextEvent, 1, SDL_GETEVENT, SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERAXISMOTION);
     }
 
+    // The Quick menu (9.2.0): while it is open the right stick chooses on the wheel, and the pad
+    // stays where the opening combination left it on the host — neutral — until it closes.
+    if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
+        // rsY is stored with up positive; the menu takes SDL's, down positive.
+        m_QuickMenu->pointStick(state->rsX, -state->rsY);
+        return;
+    }
+
     // Only send the gamepad state to the host if it's not in mouse emulation mode
     if (state->mouseEmulationTimer == 0 && dirty) {
         sendGamepadState(state);
@@ -302,6 +317,32 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
 
     GamepadState* state = findStateForGamepad(event->which);
     if (state == NULL) {
+        return;
+    }
+
+    // The Quick menu (9.2.0, issue #58): while open, the D-pad points, A sends, B closes, and
+    // nothing reaches the host. Raw (pre-swap) buttons, as for the panel below. The combination
+    // that opened it closes it too, counting only the buttons pressed since.
+    if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
+        if (event->state == SDL_PRESSED) {
+            m_QuickMenuHeld |= k_ButtonMap[event->button];
+            switch (event->button) {
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:    m_QuickMenu->pointDpad(0); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: m_QuickMenu->pointDpad(1); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  m_QuickMenu->pointDpad(2); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  m_QuickMenu->pointDpad(3); break;
+            case SDL_CONTROLLER_BUTTON_A:          m_QuickMenu->send();       break;
+            case SDL_CONTROLLER_BUTTON_B:          m_QuickMenu->close();      break;
+            default: break;
+            }
+            if (m_PadQuickMenuMask != 0 && m_QuickMenuHeld == m_PadQuickMenuMask) {
+                m_QuickMenu->close();
+            }
+        }
+        else {
+            m_QuickMenuHeld &= ~k_ButtonMap[event->button];
+        }
+        state->buttons &= ~k_ButtonMap[event->button];
         return;
     }
 
@@ -451,21 +492,42 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         return;
     }
 
-    // Handle the configurable overlay combo (default Select+L1+R1+X)
+    // 9.2.0 (§122.2): the Bar (default LB+RB+Up) and the Card (LB+RB towards its corner), one at
+    // a time — the one asked for takes the other's place.
+    if (m_PadBarMask != 0 && state->buttons == m_PadBarMask) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected bar toggle gamepad combo");
+        Session::get()->togglePerfOverlay(StreamingPreferences::OVL_BAR);
+        LiSendMultiControllerEvent(state->index, m_GamepadMask,
+                                   0, 0, 0, 0, 0, 0, 0);
+        return;
+    }
     if (m_PadStatsMask != 0 && state->buttons == m_PadStatsMask) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Detected stats toggle gamepad combo");
-
-        // Show or hide the stats overlay (what it shows is chosen in Settings > Overlay)
-        Session::get()->togglePerfOverlay();
-
-        // Clear buttons down on this gamepad
+                    "Detected card toggle gamepad combo");
+        Session::get()->togglePerfOverlay(StreamingPreferences::OVL_CARD);
         LiSendMultiControllerEvent(state->index, m_GamepadMask,
                                    0, 0, 0, 0, 0, 0, 0);
         return;
     }
 
-    // Handle the configurable stream-settings combo (default Select+L1+R1+B)
+    // The Quick menu (default LB+RB away from the Card's corner). It and the panel each take the
+    // pad while open, so neither can open over the other from the pad.
+    if (m_PadQuickMenuMask != 0 && state->buttons == m_PadQuickMenuMask &&
+            m_QuickMenu != nullptr && !m_QuickMenu->isActive() &&
+            (m_StreamSettings == nullptr || !m_StreamSettings->isActive())) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected quick menu gamepad combo");
+        m_QuickMenuHeld = 0;
+        m_QuickMenu->open(state->controller);
+
+        // Clear buttons down on this gamepad: the host keeps a neutral pad while the menu is open.
+        LiSendMultiControllerEvent(state->index, m_GamepadMask,
+                                   0, 0, 0, 0, 0, 0, 0);
+        return;
+    }
+
+    // Handle the configurable stream-settings combo (default LB+RB+Down since 9.2.0)
     if (m_PadStreamSettingsMask != 0 && state->buttons == m_PadStreamSettingsMask &&
             m_StreamSettings != nullptr && !m_StreamSettings->isActive()) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
