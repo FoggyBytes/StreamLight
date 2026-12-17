@@ -497,6 +497,11 @@ private:
     // Hue Sync (8.4.0): the automatic take-back's check, and when Hue Sync was last restarted.
     QTimer m_HueWatchTimer;
     qint64 m_HueTakenBackMs = 0;
+    // 9.2.1: starts of a Hue Sync that was not running, and restarts of one that ran without
+    // syncing, made by the watch in this run — each capped, so a Hue Sync that never syncs here
+    // is not restarted every minute for as long as StreamLight is open.
+    int m_HueStarts = 0;
+    int m_HueIdleRestarts = 0;
     void watchHueLights();
 
     QVector<NvComputer*> m_Computers;

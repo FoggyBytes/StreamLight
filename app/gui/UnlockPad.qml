@@ -50,6 +50,9 @@ Item {
 
     // "entry" | "checking" | "wrong" | "mute" | "blocked"
     property string state_ : "entry"
+    // 9.2.1: opened without StreamTweak, whose start after the sign-in is the only answer —
+    // so "mute" there is not the host going quiet but StreamTweak not up yet.
+    property bool withoutStreamTweak : false
 
     readonly property bool _busy : state_ === "checking" || state_ === "blocked"
 
@@ -289,7 +292,8 @@ Item {
                 // blip — and the old code concluded "wrong" from it, so a correct PIN could be
                 // rejected three times over a hiccup and end at "Too many attempts".
                 text: root.state_ === "checking" ? qsTr("Checking…")
-                    : root.state_ === "mute"     ? qsTr("The host stopped answering · try again")
+                    : root.state_ === "mute"     ? (root.withoutStreamTweak ? qsTr("StreamTweak has not answered yet · try again")
+                                                                            : qsTr("The host stopped answering · try again"))
                     : root.state_ === "wrong"    ? qsTr("Wrong PIN · %1 of %2").arg(root.attempt).arg(root.maxAttempts)
                     : root.state_ === "blocked"  ? qsTr("Too many attempts")
                     : ""

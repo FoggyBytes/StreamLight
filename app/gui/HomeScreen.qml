@@ -258,6 +258,14 @@ FocusScope {
     property string wakeHostName : ""
     property int    wakeStep : 0        // mirrors WakeDialog's step rows
     property bool   wakeActive : false
+    // 9.2.1: the PIN pad without StreamTweak. A restart Windows made itself (an update, on
+    // 15/12/2026) can leave the host at its sign-in screen with nobody signed in: the streaming
+    // server answers, StreamTweak — which starts with the sign-in — never does, and the wake
+    // used to count to its two minutes while the only way on was walking to the host. After
+    // 20 s of the host online and StreamTweak silent the pad opens anyway, once per wake;
+    // `_wakeBlind` is that attempt under way, `_wakeBlindTried` that it has had its turn.
+    property bool   _wakeBlind : false
+    property bool   _wakeBlindTried : false
 
     /*
      * 8.8.2: the per-host probes (STATUS, NETINFO, LOCKSTATE, the access state) stop while
@@ -456,6 +464,8 @@ FocusScope {
         wakeDetail    = ""
         wakeActive    = true
         wakeUnlocking = false
+        _wakeBlind      = false
+        _wakeBlindTried = false
         _wakeWaitsForStreamTweak = computerModel.streamTweakEnabled(idx)
         appListWaitTimer.tries = 0
         appListWaitTimer.stop()
@@ -507,6 +517,7 @@ FocusScope {
         }
         wakeActive     = false
         wakeUnlocking  = false
+        _wakeBlind     = false
         _waitingForQuit = false
         _afterQuit     = ""
         wakeUuid       = ""
@@ -732,7 +743,8 @@ FocusScope {
      * dialog there, before the push, so the focus the popup hands back lands on nothing that
      * matters and the segue takes it afterwards.
      */
-    function _openUnlockPad(uuid, hostName, resultFn, beforePush, rejoin) {
+    // `blind` (9.2.1): StreamTweak has not answered — see _wakeBlind.
+    function _openUnlockPad(uuid, hostName, resultFn, beforePush, rejoin, blind) {
         var idx = hostIndexOf(uuid)
         if (idx < 0) return qsTr("Could not open the PIN pad")
 
@@ -783,7 +795,8 @@ FocusScope {
             "computerModel":  computerModel,
             "pcIndex":        Qt.binding(function() { return homeScreen.hostIndexOf(uuid) }),
             "hostName":       hostName,
-            "onUnlockResultFn": resultFn
+            "onUnlockResultFn": resultFn,
+            "unlockBlind":    !!blind
         })
         if (Window.window) Window.window.markStreamLaunching()
 
@@ -794,11 +807,12 @@ FocusScope {
 
     function _wakeStartUnlock() {
         var r = _openUnlockPad(wakeUuid, wakeHostName,
-                               function (ok) { homeScreen._wakeUnlockDone(ok) },
+                               function (ok, neverOpened) { homeScreen._wakeUnlockDone(ok, neverOpened) },
                                function () {
                                    homeScreen.wakeUnlocking = true
                                    wakeDialog.close()
-                               })
+                               },
+                               false, _wakeBlind)
         if (r === "") return
 
         // The list may not be here yet. The poller fetches it only once the host is online and
@@ -812,14 +826,40 @@ FocusScope {
                 return
             }
             console.warn("[unlock] no Desktop app on this host after waiting for the app list")
+            if (_wakeBlind) { _wakeResumeWait(); return }
             wakeDetail = qsTr("This host has no Desktop entry")
             return
         }
+        if (_wakeBlind) { _wakeResumeWait(); return }
         wakeDetail = r
     }
 
-    function _wakeUnlockDone(ok) {
+    // 9.2.1: a blind attempt that could not reach the pad — the session did not open, or there
+    // was no Desktop to open. Back to waiting for StreamTweak where the wait was, the two
+    // counters kept (a restart would zero them), the dialog up again. Never a second blind try.
+    function _wakeResumeWait() {
+        _wakeBlind = false
+        if (!wakeActive) return
+        console.log("[unlock] the PIN pad could not open without StreamTweak — waiting for it again")
+        var on = wakeWaitTimer.onlineFor
+        var el = wakeWaitTimer.elapsed
+        wakeWaitTimer.restart()
+        wakeWaitTimer.onlineFor = on
+        wakeWaitTimer.elapsed   = el
+        if (!wakeDialog.visible) wakeDialog.open()
+    }
+
+    // `neverOpened` (9.2.1): the unlock session ended before the pad was on screen.
+    function _wakeUnlockDone(ok, neverOpened) {
         wakeUnlocking = false
+        if (!ok && neverOpened && _wakeBlind) {
+            // Closed like any other carrier, then the wait goes on: the host's server answered
+            // but could not give us its sign-in screen, and StreamTweak may still come.
+            unlockAppModel.quitUnlockSession()
+            _wakeResumeWait()
+            return
+        }
+        _wakeBlind = false
         if (!ok) {
             // ⚠️ 26/11/2026 (the SER9's log): a pad closed without unlocking — B, Esc, the host
             // dropping us — left the Desktop carrier running on the host. The card's Unlock then
@@ -1204,6 +1244,21 @@ FocusScope {
             }
 
             onlineFor += 1
+
+            // 9.2.1: 20 s of the host online and StreamTweak silent — open the pad without it
+            // (see _wakeBlind). Once per wake; if the session does not open, the wait resumes.
+            // 20 s, not the 30 first written (17/12/2026): on a normal sign-in StreamTweak answers
+            // 10-19 s after the streaming server starts (FOGGY, 13-17/12), and a pad opened a little
+            // early costs nothing — the declaration made at StreamTweak's first answer covers it.
+            if (onlineFor === 20 && !homeScreen._wakeBlindTried) {
+                homeScreen._wakeBlindTried = true
+                homeScreen._wakeBlind = true
+                console.log("[unlock] StreamTweak has not answered in 20 s of the host being online — "
+                            + "opening the PIN pad without it")
+                stop()
+                homeScreen._wakeStartUnlock()
+                return
+            }
 
             // Two minutes, and one number rather than two. This used to be 120 for a host we
             // had watched run StreamTweak and 60 for one we had never been able to ask, which

@@ -5,6 +5,7 @@
 #include "backend/linkmatcher.h"
 #include "../TailscaleManager.h"
 #include "backend/huesyncclient.h"
+#include "backend/signinlaunch.h"
 #include "settings/appsettings.h"
 #include "settings/playtime.h"
 #include "settings/streamingpreferences.h"
@@ -33,6 +34,8 @@ ComputerModel::ComputerModel(QObject* object)
     m_HueWatchTimer.setInterval(20000);
     connect(&m_HueWatchTimer, &QTimer::timeout, this, &ComputerModel::watchHueLights);
     m_HueWatchTimer.start();
+    // 9.2.1: the first look 5 s after the start, not 20 — the lights are taken when StreamLight opens.
+    QTimer::singleShot(5000, this, &ComputerModel::watchHueLights);
     connect(&m_BoxArtManager, &BoxArtManager::boxArtLoadComplete, this,
             [this](NvComputer* computer, NvApp, QUrl) {
                 int index = m_Computers.indexOf(computer);
@@ -741,13 +744,31 @@ void ComputerModel::setHueAutoTakeBack(int computerIndex, bool on)
  * "Take them back by itself": while Hue Sync runs here, ask each host that has the option on who
  * holds the bridge; if another device does, restart Hue Sync here once. A minute between two
  * restarts, so two devices with the option on cannot pass the lights to and fro every 20 s.
+ *
+ * 9.2.1 (Marcello, 15/12/2026): the lights stay with this device from the moment StreamLight opens
+ * to the moment it closes, in use on the host or not. Up to 9.2.0 the watch acted only on a Hue
+ * Sync already running here while another device streamed — never at StreamLight's start, never on
+ * a Hue Sync not yet started, never on one running without syncing (displaced earlier: it does not
+ * resume by itself) with the lights free. Now, 5 s after the start and every 20 s: no Hue Sync
+ * here → it is started; lights free while it runs here → it is restarted, which makes it sync.
+ * Both capped per run (m_HueStarts, m_HueIdleRestarts): a Hue Sync that never syncs is left alone.
+ * StreamTweak 10.5.1 gives way to a device still talking to it, so the host does not fight back.
  */
 void ComputerModel::watchHueLights()
 {
     if (QDateTime::currentMSecsSinceEpoch() - m_HueTakenBackMs < 60000) return;
+    // Nothing before the choice at a sign-in launch (8.2.0): the user may pick the desktop.
+    if (SignInLaunch::get()->holding()) return;
     bool any = false;
     for (int i = 0; i < m_Computers.count() && !any; i++) any = hueAutoTakeBack(i);
-    if (!any || !HueSyncClient::running()) return;
+    if (!any || !hueClientInstalled()) return;
+    if (!HueSyncClient::running()) {
+        if (m_HueStarts >= 2) return;
+        m_HueStarts++;
+        qInfo() << "Hue Sync: not running on this device — starting it to take the lights";
+        hueTakeBack();
+        return;
+    }
 
     const QString me = QSysInfo::machineHostName();
     for (int i = 0; i < m_Computers.count(); i++) {
@@ -761,17 +782,39 @@ void ComputerModel::watchHueLights()
         if (address.isEmpty()) continue;
         m_streamTweakBridge.requestHostSection(address, QStringLiteral("HUESYNC"), [this, me](const QString& reply) {
             const QJsonObject o = QJsonDocument::fromJson(reply.toUtf8()).object();
-            for (const QJsonValue& v : o.value(QStringLiteral("areas")).toArray()) {
+            const QJsonArray areas = o.value(QStringLiteral("areas")).toArray();
+            bool anyActive = false;
+            for (const QJsonValue& v : areas) {
                 const QJsonObject a = v.toObject();
+                if (!a.value(QStringLiteral("active")).toBool()) continue;
+                anyActive = true;
                 const QString device = a.value(QStringLiteral("device")).toString();
-                if (!a.value(QStringLiteral("active")).toBool() || device.isEmpty()
-                        || device.compare(me, Qt::CaseInsensitive) == 0)
-                    continue;
+                if (device.compare(me, Qt::CaseInsensitive) == 0) {
+                    m_HueIdleRestarts = 0;     // syncing here: the cap starts over
+                    return;
+                }
+                // A stream whose device the bridge does not name is not fought over.
+                if (device.isEmpty()) continue;
                 if (QDateTime::currentMSecsSinceEpoch() - m_HueTakenBackMs < 60000) return;
                 qInfo() << "Hue Sync: the lights went to" << device << "— taking them back";
                 hueTakeBack();
                 return;
             }
+            // 9.2.1: nobody streams, yet Hue Sync runs here — not syncing. Only on a bridge the host
+            // reads, with areas to sync to; an unreadable one says nothing about who streams.
+            const QJsonObject bridge = o.value(QStringLiteral("bridge")).toObject();
+            if (anyActive || areas.isEmpty() || !bridge.value(QStringLiteral("paired")).toBool()
+                    || !bridge.value(QStringLiteral("readable")).toBool(true))
+                return;
+            if (QDateTime::currentMSecsSinceEpoch() - m_HueTakenBackMs < 60000) return;
+            if (m_HueIdleRestarts >= 2) {
+                if (m_HueIdleRestarts++ == 2)
+                    qInfo() << "Hue Sync: runs here without syncing after two restarts — left alone";
+                return;
+            }
+            m_HueIdleRestarts++;
+            qInfo() << "Hue Sync: runs here but nobody is syncing — restarting it to take the lights";
+            hueTakeBack();
         });
     }
 }

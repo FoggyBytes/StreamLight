@@ -5,6 +5,17 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ----------------------------------------
+Version 9.2.1 - On Cue (17/12/2026)
+----------------------------------------
+
+Works with any host; with StreamTweak 10.5.1 the host also stops taking the lights back. The lights stay on this device while StreamLight is open, a closer record of how an LG TV comes on, and the PIN pad after a Wake even before StreamTweak is up.
+
+✨ IMPROVEMENTS:
+• Hue Sync keeps the lights while StreamLight is open — the StreamTweak section's Hue Sync tab now has Keep them on this device: from StreamLight's start until it closes, Hue Sync is started here if it is not running, restarted if it runs without syncing, and the lights are taken back from any other device; up to 9.2.0 it acted only when another device took them from a Hue Sync already syncing here
+• The TV in the log, step by step — the TV service's log now says when the TV answers after a Wake-on-LAN, what it is showing then, and how each try at switching it to this PC's input went
+• The PIN pad without StreamTweak — a host that restarted by itself (a Windows update) and was left at its sign-in screen kept a Wake counting until someone signed in at the host: once the host has answered for 20 s with StreamTweak still silent, the PIN pad opens anyway, and the PIN is confirmed when StreamTweak starts with the sign-in, which with StreamTweak 10.5.1 also keeps that unlock out of the host's history
+
+----------------------------------------
 Version 9.2.0 - Within Reach (13/12/2026)
 ----------------------------------------
 

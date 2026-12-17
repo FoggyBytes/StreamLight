@@ -69,6 +69,18 @@ Item {
     // last badge. Handed in by the launcher, which reads it from the host; the Session does not know it.
     property var  hostBadge : null
     property var  onUnlockResultFn : null
+    // 9.2.1: the pad opened without StreamTweak (a wake where the host's streaming server has
+    // answered for 20 s and StreamTweak never has — a restart Windows made, nobody signed in).
+    // Nothing on the host can say whether it is locked until someone signs in, and StreamTweak
+    // starts with that sign-in: so the PIN is judged by StreamTweak turning up and answering
+    // "unlocked", which takes longer than the usual check, and is also watched while the pad
+    // simply waits (someone may sign in at the host itself).
+    property bool unlockBlind : false
+    // The pad was on screen at least once. A blind attempt whose session never got that far
+    // goes back to the wait instead of ending it (onUnlockResultFn's second argument).
+    property bool _unlockPadShown : false
+    // The unlock declared again at StreamTweak's first answer (see onLockStateReceived).
+    property bool _blindDeclared : false
 
     property int  _unlockAttempt : 0
     property int  _unlockPolls : 0
@@ -81,11 +93,12 @@ Item {
         if (_unlockFinished) return
         _unlockFinished = true
         lockPollTimer.stop()
+        blindWatchTimer.stop()
 
         // Tidy up the host's pending declaration. Safe at any point: it clears only the
         // mark waiting to be consumed, never the suppression of a session already running.
         if (computerModel && pcIndex >= 0) computerModel.markUnlockSession(pcIndex, false)
-        if (onUnlockResultFn) onUnlockResultFn(ok)
+        if (onUnlockResultFn) onUnlockResultFn(ok, false)
         if (session) session.interrupt()
     }
 
@@ -467,9 +480,16 @@ Item {
         if (unlockMode && !_unlockFinished) {
             _unlockFinished = true
             lockPollTimer.stop()
+            blindWatchTimer.stop()
             if (computerModel && pcIndex >= 0) computerModel.markUnlockSession(pcIndex, false)
-            if (onUnlockResultFn) onUnlockResultFn(false)
+            // true = the session never reached the pad. Only a blind attempt acts on it.
+            if (onUnlockResultFn) onUnlockResultFn(false, !_unlockPadShown)
         }
+
+        // 9.2.1: a blind attempt that never reached the pad says nothing here — the wake goes
+        // back to waiting for StreamTweak, and an error over it would be about a try the user
+        // did not ask for.
+        if (unlockMode && unlockBlind && !_unlockPadShown) _clearError()
 
         // Past every early return above, so this is a genuine end — not a live-settings
         // reconfigure and not a no-video retry, both of which come straight back.
@@ -590,6 +610,7 @@ Item {
             "pcIndex":          pcIndex,
             "hostName":         hostName,
             "onUnlockResultFn": onUnlockResultFn,
+            "unlockBlind":      unlockBlind,
             "entrance":       "cross"
         })
         if (Window.window) Window.window.markStreamLaunching()
@@ -699,6 +720,13 @@ Item {
         onTriggered: {
             if (!session) return
             session.unlockClick()          // dismiss the shade
+            // 9.2.1: nobody signed in on the host — settle Vibeshine's keyboard before the PIN
+            // (Session::unlockWarmUp). Twice, a second apart: the switch it triggers is checked
+            // at most once a second, and keys sent in the middle of it are dropped.
+            if (unlockBlind) {
+                session.unlockWarmUp()
+                blindWarmUpTimer.start()
+            }
             // 8.5.0: the pad's keys reach only the window Windows has active — the controller's
             // presses go to the focused Qt window, and an inactive one has no item with the
             // focus. The hidden stream window or the wake popup closing must not leave it so.
@@ -712,6 +740,11 @@ Item {
             // off that key — leaving the arrows with nothing to move.
             unlockPad.visible = true
             _contentShown = false
+            _unlockPadShown = true
+            if (unlockBlind) {
+                console.info("[unlock] PIN pad shown without StreamTweak — the PIN is checked when it starts")
+                blindWatchTimer.start()
+            }
             // Where the focus landed, for the log: the one thing a controller on the pad needs.
             Qt.callLater(function() {
                 var win = streamSegue.Window.window
@@ -731,7 +764,11 @@ Item {
         onTriggered: {
             if (!computerModel || pcIndex < 0) return
             _unlockPolls++
-            if (_unlockPolls > 8) {
+            // Blind (9.2.1): until StreamTweak has answered once, the answer is its start after
+            // the sign-in — seven seconds after it on FOGGY (15/12/2026), plus its bridge — so
+            // about 30 s. Once it has answered, the usual eight checks are the measure again.
+            var limit = unlockBlind && !_unlockHostAnswered ? 43 : 8
+            if (_unlockPolls > limit) {
                 lockPollTimer.stop()
 
                 // ⚠️ Running out of checks is not evidence of a wrong PIN. If NOT ONE of the
@@ -769,7 +806,34 @@ Item {
         target: unlockMode && computerModel ? computerModel : null
 
         function onLockStateReceived(index, supported, locked) {
-            if (index !== pcIndex || !lockPollTimer.running) return
+            if (index !== pcIndex) return
+            // Blind: StreamTweak's first answer. The declaration made when the pad opened went to
+            // nobody, so it is made again now; StreamTweak 10.5.1 holds a stream it found running
+            // at its start for 10 s waiting for exactly this, and keeps it out of the history.
+            // ⚠️ When the host is already unlocked, the finish (which clears the declaration that
+            // is still pending) waits a second, so the two commands reach the host in order — the
+            // other way round, the declaration would outlive the unlock and swallow the next start.
+            if (unlockBlind && supported && !_blindDeclared && !_unlockFinished) {
+                _blindDeclared = true
+                _unlockHostAnswered = true
+                console.info("[unlock] StreamTweak answers — declaring this session a PIN unlock")
+                computerModel.markUnlockSession(pcIndex, true)
+                if (!locked) {
+                    lockPollTimer.stop()
+                    blindWatchTimer.stop()
+                    blindFinishTimer.start()
+                }
+                return
+            }
+            // Blind, between checks: someone may have signed in at the host, or a PIN whose
+            // checks ran out was right after all and StreamTweak has only now come up.
+            if (!lockPollTimer.running) {
+                if (unlockBlind && blindWatchTimer.running && supported && !locked) {
+                    console.info("[unlock] StreamTweak answers: the host is unlocked")
+                    _unlockFinish(true)
+                }
+                return
+            }
             // supported=false here means the host stopped answering mid-check — treat it as
             // "not yet", never as success: unlocking is the one thing we must be sure of.
             //
@@ -777,6 +841,35 @@ Item {
             // between "your PIN was wrong" and "the host went quiet" when the checks run out.
             if (supported) _unlockHostAnswered = true
             if (supported && !locked) _unlockFinish(true)
+        }
+    }
+
+    Timer {
+        id: blindWarmUpTimer
+        interval: 1000
+        onTriggered: if (session && !_unlockFinished) session.unlockWarmUp()
+    }
+
+    Timer {
+        id: blindFinishTimer
+        interval: 1000
+        onTriggered: {
+            if (_unlockFinished) return     // the session ended in the meantime
+            console.info("[unlock] StreamTweak answers: the host is unlocked")
+            _unlockFinish(true)
+        }
+    }
+
+    // 9.2.1: a blind pad asks every 2 s while nobody is checking a PIN, so a sign-in made any
+    // other way — at the host's own keyboard, as on 15/12/2026 — ends the wait too.
+    Timer {
+        id: blindWatchTimer
+        interval: 2000
+        repeat: true
+        onTriggered: {
+            if (_unlockFinished) { stop(); return }
+            if (lockPollTimer.running || !computerModel || pcIndex < 0) return
+            computerModel.requestLockState(pcIndex)
         }
     }
 
@@ -1212,6 +1305,7 @@ Item {
         anchors.fill: parent
         visible: false
         hostName: streamSegue.hostName
+        withoutStreamTweak: streamSegue.unlockBlind
         onPicture: pinBackdrop.showingPicture
 
         onDigitPressed: function (digit) {

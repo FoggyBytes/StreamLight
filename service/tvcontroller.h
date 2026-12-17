@@ -63,10 +63,15 @@ private:
     void run();
     bool doTurnOn(const Job& job);
     bool doTurnOff(const Job& job);
+    // 9.2.1: puts the TV on this PC's input, trying for up to budgetMs. Short tries, the launcher
+    // and switchInput in turn, and the foreground subscription as the proof: right after a wake
+    // webOS may leave a request unanswered while it obeys it, or not obey it at all.
+    bool switchToPc(int input, int budgetMs);
     void idle();
 
     // A registered session with the TV. False when it is off (in standby the TV accepts the
     // connection but closes it on register) or not on the network.
+    // m_PortAnswered then says whether the TV at least answered on its port (9.2.1, for the log).
     bool ensureSession(int timeoutMs, bool allowSsdp);
     bool pressPower();
     // Sleeps up to ms, waking early when a newer request arrives or the controller stops.
@@ -80,6 +85,7 @@ private:
     mutable std::mutex m_ShowingLock;
     QString m_Showing;      // m_Foreground's copy for other threads
     QElapsedTimer m_LastCheck;
+    bool m_PortAnswered = false;    // worker thread only: set by ensureSession
 
     std::thread m_Worker;
     std::mutex m_Lock;

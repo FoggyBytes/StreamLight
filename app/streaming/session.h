@@ -400,6 +400,14 @@ public:
      */
     Q_INVOKABLE void unlockClick();
 
+    /*
+     * 9.2.1: a tap of Shift, which types nothing. For the pad opened without StreamTweak, where
+     * nobody is signed in on the host: there Vibeshine's virtual keyboard (VHF) stops working on
+     * the first input, and the keys that arrive while it switches to SendInput are dropped — the
+     * PIN, on 17/12/2026. Sent before the user can type, so the switch is over by then.
+     */
+    Q_INVOKABLE void unlockWarmUp();
+
     /**
      * The PIN is buffered here and not sent digit by digit, so a mistake can be taken back
      * with unlockBackspace() instead of becoming a failed attempt. It lives in a plain byte

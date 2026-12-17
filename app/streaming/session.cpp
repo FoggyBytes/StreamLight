@@ -2831,6 +2831,15 @@ void Session::unlockClick()
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
 }
 
+void Session::unlockWarmUp()
+{
+    // VK_SHIFT with the 0x8000 virtual-key mark, as in unlockSubmitPin().
+    const short vk = static_cast<short>(0x8000 | 0x10);
+    LiSendKeyboardEvent(vk, KEY_ACTION_DOWN, 0);
+    LiSendKeyboardEvent(vk, KEY_ACTION_UP, 0);
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "[unlock] Shift sent to settle the host's keyboard");
+}
+
 void Session::unlockDigit(int digit)
 {
     if (digit < 0 || digit > 9) return;
@@ -2861,6 +2870,8 @@ void Session::unlockSubmitPin()
         LiSendKeyboardEvent(vk, KEY_ACTION_DOWN, 0);
         LiSendKeyboardEvent(vk, KEY_ACTION_UP, 0);
     }
+    // When, and how long — never the digits.
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "[unlock] PIN sent (%d digits)", m_UnlockPinLen);
 
     wipeUnlockPin();
 }

@@ -1362,8 +1362,9 @@ FocusScope {
 
                     // This device's own half: alive on any host.
                     SwitchRow {
-                        title: qsTr("Take them back by itself")
-                        hint: root._hueOk ? qsTr("When another device takes the lights while Hue Sync runs here")
+                        // 9.2.1: kept from StreamLight's start to its close (ComputerModel::watchHueLights).
+                        title: qsTr("Keep them on this device")
+                        hint: root._hueOk ? qsTr("While StreamLight is open: Hue Sync started here, the lights taken back from any other device")
                                           : qsTr("Needs StreamTweak 10.1 on %1, which tells this device who has the lights").arg(root.hostName)
                         checked: huePage._autoBack && root._hueOk
                         live: root._hueOk && huePage._installed

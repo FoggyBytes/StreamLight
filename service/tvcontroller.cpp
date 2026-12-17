@@ -10,6 +10,12 @@ namespace
 constexpr int k_TurnOnMs = 45000;
 constexpr int k_WolEveryMs = 1500;
 constexpr int k_IdleCheckMs = 30000;
+// 9.2.1: putting the TV on this PC's input after a wake. Up to 9.2.0 a try waited 6 s for the
+// launcher and 6 s more for switchInput; on 14/12/2026 both went unanswered and the third request,
+// 12 s later, took 2.3 s — the TV stayed on its last source meanwhile. Short tries, more of them.
+// ⚠️ Measured on 15/12: from live TV it still took 11.5 s (try 5) — the wait is the TV's, not ours.
+constexpr int k_SwitchMs = 20000;
+constexpr int k_SwitchTryMs = 2500;
 
 }
 
@@ -140,6 +146,7 @@ bool TvController::ensureSession(int timeoutMs, bool allowSsdp)
     if (m_Session.isOpen())
         return true;
 
+    m_PortAnswered = false;
     QElapsedTimer clock;
     clock.start();
     QStringList candidates;
@@ -165,6 +172,7 @@ bool TvController::ensureSession(int timeoutMs, bool allowSsdp)
         // The address must still belong to the TV: DHCP may have given it to something else.
         if (!TvNetwork::sameMac(TvNetwork::arpResolve(ip), m_Tv.mac))
             continue;
+        m_PortAnswered = true;
         QString error;
         bool certChanged = false;
         if (!m_Session.connect(ip, qMax(left, 1000), &error, m_Tv.cert, &certChanged)) {
@@ -235,6 +243,11 @@ bool TvController::doTurnOn(const Job& job)
     QString lastState;
     int packets = 0;
     int attempts = 0;
+    // 9.2.1: two moments the log could not tell apart — the TV answering on its port while it
+    // still refuses a connection, and the connection taken — so the wait for a wake reads as the
+    // TV's own start-up or as ours.
+    bool portLogged = false;
+    bool connectLogged = m_Session.isOpen();    // open already: the TV was on
     for (;;) {
         if (cancelled())
             return false;
@@ -245,6 +258,11 @@ bool TvController::doTurnOn(const Job& job)
         }
         // SSDP every fifth round: the TV may have a new address the ARP cache does not know yet.
         if (!m_Session.isOpen() && !ensureSession(2000, ++attempts % 5 == 0)) {
+            if (m_PortAnswered && !portLogged) {
+                portLogged = true;
+                ServiceLog::write(QStringLiteral("tv: the TV answers %1 ms into turning on, not taking a connection yet")
+                                          .arg(clock.elapsed()));
+            }
             const int sent = TvNetwork::sendWakeOnLan(m_Tv.mac);
             // 8.5.0: with no network up yet nothing goes out at all, silently — say when it does.
             if (sent > 0 && packets == 0)
@@ -255,15 +273,23 @@ bool TvController::doTurnOn(const Job& job)
                 return false;
             continue;
         }
+        if (!connectLogged) {
+            connectLogged = true;
+            ServiceLog::write(QStringLiteral("tv: connected %1 ms into turning on, showing %2")
+                                      .arg(clock.elapsed())
+                                      .arg(m_Foreground.isEmpty() ? QStringLiteral("nothing yet") : m_Foreground));
+        }
         const WebOsTv::Reply power = m_Session.request(QString::fromLatin1(Ssap::PowerState), QJsonObject(), 3000);
         if (!power.ok) {
             m_Session.close();
             continue;
         }
         const QString state = power.payload.value(QStringLiteral("state")).toString();
-        if (state != lastState) {
-            ServiceLog::write(QStringLiteral("tv: power state %1").arg(state));
-            lastState = state;
+        const QString processing = power.payload.value(QStringLiteral("processing")).toString();
+        const QString shown = processing.isEmpty() ? state : QStringLiteral("%1 (%2)").arg(state, processing);
+        if (shown != lastState) {
+            ServiceLog::write(QStringLiteral("tv: power state %1").arg(shown));
+            lastState = shown;
         }
         if (state == QLatin1String("Active") && !power.payload.contains(QStringLiteral("processing")))
             break;
@@ -282,26 +308,60 @@ bool TvController::doTurnOn(const Job& job)
         ServiceLog::write(QStringLiteral("tv: this PC's input is not known; left on %1").arg(m_Foreground));
         return true;
     }
-    const QString ours = Ssap::hdmiAppId(input);
     m_Session.pump(0);
-    if (m_Foreground == ours) {
+    if (m_Foreground == Ssap::hdmiAppId(input)) {
         ServiceLog::write(QStringLiteral("tv: already on HDMI %1").arg(input));
         return true;
     }
-    // Right after a wake webOS can refuse the first launch while it finishes starting: try twice.
-    for (int i = 0; i < 2 && !cancelled(); i++) {
-        WebOsTv::Reply reply = m_Session.request(QString::fromLatin1(Ssap::Launch), { { QStringLiteral("id"), ours } }, 6000);
-        if (!reply.ok)
-            reply = m_Session.request(QString::fromLatin1(Ssap::SwitchInput),
-                                      { { QStringLiteral("inputId"), Ssap::hdmiInputId(input) } }, 6000);
-        if (reply.ok) {
-            ServiceLog::write(QStringLiteral("tv: switched to HDMI %1 (was %2)").arg(input).arg(m_Foreground));
+    // ⚠️ Not HOME first (tried and removed on 15/12/2026): the TV took the key in 0.6 s and showed
+    // its Home at once, but the change of input was still refused for ~10 s from there — one more
+    // screen on the way to this PC, not a quicker one.
+    return switchToPc(input, k_SwitchMs);
+}
+
+bool TvController::switchToPc(int input, int budgetMs)
+{
+    const QString ours = Ssap::hdmiAppId(input);
+    const QString was = m_Foreground.isEmpty() ? QStringLiteral("unknown") : m_Foreground;
+    QElapsedTimer clock;
+    clock.start();
+    int tries = 0;
+    QString lastError;
+    while (!cancelled() && clock.elapsed() < budgetMs) {
+        if (!m_Session.isOpen() && !ensureSession(2000, false)) {
+            lastError = QStringLiteral("connection lost");
+            if (!pause(500))
+                return false;
+            continue;
+        }
+        // The launcher first, as up to 9.2.0, then switchInput, in turn.
+        const bool viaLaunch = tries++ % 2 == 0;
+        const WebOsTv::Reply reply = viaLaunch
+                ? m_Session.request(QString::fromLatin1(Ssap::Launch), { { QStringLiteral("id"), ours } }, k_SwitchTryMs)
+                : m_Session.request(QString::fromLatin1(Ssap::SwitchInput),
+                                    { { QStringLiteral("inputId"), Ssap::hdmiInputId(input) } }, k_SwitchTryMs);
+        // A reply can be lost while the TV obeys: the foreground subscription has the last word.
+        if (!reply.ok && m_Session.isOpen())
+            m_Session.pump(500);
+        if (reply.ok || m_Foreground == ours) {
+            ServiceLog::write(QStringLiteral("tv: switched to HDMI %1 (was %2) after %3 ms, try %4 (%5)")
+                                      .arg(input).arg(was).arg(clock.elapsed()).arg(tries)
+                                      .arg(reply.ok ? (viaLaunch ? QStringLiteral("launcher") : QStringLiteral("switchInput"))
+                                                    : QStringLiteral("seen on the TV")));
             return true;
         }
-        ServiceLog::write(QStringLiteral("tv: switch to HDMI %1 failed: %2").arg(input).arg(reply.error));
-        if (!pause(1000))
-            return false;
+        lastError = reply.error;
+        // 9.2.1: each try that does not take — whether the TV says no or says nothing (a timeout)
+        // is what tells its start-up apart from a refusal.
+        ServiceLog::write(QStringLiteral("tv: try %1 (%2) not taken after %3 ms: %4")
+                                  .arg(tries)
+                                  .arg(viaLaunch ? QStringLiteral("launcher") : QStringLiteral("switchInput"))
+                                  .arg(clock.elapsed())
+                                  .arg(reply.error.isEmpty() ? QStringLiteral("no reason given") : reply.error));
     }
+    if (!cancelled())
+        ServiceLog::write(QStringLiteral("tv: switch to HDMI %1 failed after %2 ms, %3 tries: %4")
+                                  .arg(input).arg(clock.elapsed()).arg(tries).arg(lastError));
     return false;
 }
 
