@@ -18,7 +18,8 @@ import InputHints 1.0
  *
  *   • CONTINUE, on the left, straight on the background — the game to get back into: its logo
  *     (phase 4, GameArt) or, without one, the name large, its cover beside it, one line of facts, and
- *     Play again (or Resume while the host streams). Before the first game, one line saying so.
+ *     Play again (or Resume while the host streams). Beside it Desktop (9.3.0), which connects to
+ *     the host's desktop without the library; alone, in Play again's place, with no last game.
  *   • the DOCK, a glass panel along the bottom — the host: name, active profile with LT/RT, state,
  *     the next launch's settings, the link, Tailscale, the addresses; on the right Open (or Wake,
  *     Unlock, Pair), Profiles, StreamTweak, Options.
@@ -127,6 +128,12 @@ Item {
         !addMode && runningApp && runningApp.name !== undefined && runningApp.name !== ""
     readonly property bool _hasPanel: _hasRunning || _hasLastPlayed
 
+    // ── Desktop (9.3.0, «Accanto», docs/mockups/desktop) ─────────────────────
+    // The host lists a Desktop entry. Not while it streams: the server runs one app at a time, so
+    // Resume stands alone.
+    property bool hasDesktop: false
+    readonly property bool _desktopShown: !addMode && hasDesktop && !_hasRunning
+
     // ── "Add a host" mode ────────────────────────────────────────────────────
     property bool addMode: false
     property bool discovering: false
@@ -196,11 +203,17 @@ Item {
         || (_hasLastPlayed && lastPlayed.available !== false)
     // (The row of recent covers under Continue went on 01/12/2026, Marcello: Continue is the last
     // game only.)
-    readonly property int _maxActionIndex: actions.length - (_panelActionReachable ? 0 : 1)
     readonly property string _panelActionKind: _hasRunning ? "resume" : "continue"
-    readonly property bool _panelActionEnabled:
-        _panelActionReachable && online && paired && !statusUnknown && !linkChanging
+    readonly property bool _hostReady: online && paired && !statusUnknown && !linkChanging
+    readonly property bool _panelActionEnabled: _panelActionReachable && _hostReady
     readonly property bool _onContinue: actionIndex === actions.length
+    // Desktop's place is always the one after Continue's, drawn or not.
+    readonly property int  _desktopIndex: actions.length + 1
+    readonly property bool _onDesktop: actionIndex === _desktopIndex
+    // The focus starts on Desktop when it is alone — not on a host known to be off, whose first
+    // step is Wake.
+    readonly property bool _desktopFirst: _desktopShown && !_panelActionReachable
+                                          && (statusUnknown || (online && paired))
     // S1 (01/12/2026): the profile chip is a stop of the focus too, left of the first button — A on
     // it opens the profile list (G1 D2.1). Its index is -1.
     readonly property bool _onChip: actionIndex === -1
@@ -208,13 +221,20 @@ Item {
     readonly property string focusedLabel:
           _onChip ? qsTr("Profile list")
         : _onContinue ? (_hasRunning ? qsTr("Resume") : qsTr("Play again"))
+        : _onDesktop ? qsTr("Desktop")
         : (actionIndex >= 0 && actionIndex < actions.length ? actions[actionIndex].label : "")
 
-    on_MaxActionIndexChanged: if (actionIndex > _maxActionIndex)
-                                  actionIndex = Math.max(0, _maxActionIndex)
-    onActionsChanged: if (actionIndex > _maxActionIndex) actionIndex = Math.max(0, _maxActionIndex)
+    // The focused button went away (a stream started or ended, Last played switched off): the focus
+    // starts again.
+    readonly property bool _focusValid: actionIndex < actions.length
+                                        || (_onContinue && _panelActionReachable)
+                                        || (_onDesktop && _desktopShown)
+    // ⚠️ Looked at again when it runs: moving from one of the two to the other makes this false for an
+    // instant, between the two bindings it reads.
+    on_FocusValidChanged: if (!_focusValid) Qt.callLater(_checkFocus)
+    function _checkFocus() { if (!_focusValid) resetFocus() }
 
-    // Where the focus starts: Play again / Resume when there is one, the first button otherwise.
+    // Where the focus starts: see resetFocus().
     // The dock itself: Options → Background stands on it, flush with its right edge (10/12/2026).
     readonly property Item dockPanel: dock
 
@@ -226,18 +246,23 @@ Item {
         return null
     }
 
+    // Play again / Resume when there is one, Desktop when it is alone, else the first button.
     function resetFocus() {
-        actionIndex = _panelActionReachable ? actions.length : 0
+        actionIndex = _panelActionReachable ? actions.length
+                    : _desktopFirst         ? _desktopIndex : 0
     }
-    // A new host: the focus starts again where it starts.
-    onHostNameChanged: resetFocus()
-    onAddModeChanged: resetFocus()
+    // A new host: the focus starts again where it starts. Later, once every property of the new
+    // host is in: the name can change before its state does.
+    onHostNameChanged: Qt.callLater(resetFocus)
+    onAddModeChanged: Qt.callLater(resetFocus)
     // Continue usually arrives after the host (the play record and the app list are read later): when
     // it does and the focus has not moved off the first button yet, it starts on Play again (G1 D9.1).
-    on_PanelActionReachableChanged: if (_panelActionReachable && actionIndex === 0) resetFocus()
+    on_PanelActionReachableChanged: if (_panelActionReachable && (actionIndex === 0 || _onDesktop)) resetFocus()
+    // Desktop alone on a host that turns out to be off: back to the dock, on Wake.
+    on_DesktopFirstChanged: if (!_desktopFirst && _onDesktop && !_panelActionReachable) resetFocus()
     Component.onCompleted: resetFocus()
 
-    // ←→ inside the dock. Returns false at the ends and on Continue.
+    // ←→ inside the dock, and between Play again and Desktop above it. Returns false at the ends.
     function moveAction(dir) {
         if (_onChip) {
             if (dir < 0) return false
@@ -248,23 +273,32 @@ Item {
             actionIndex = -1
             return true
         }
-        if (_onContinue) return false
+        if (_onContinue) {
+            if (dir < 0 || !_desktopShown) return false
+            actionIndex = _desktopIndex
+            return true
+        }
+        if (_onDesktop) {
+            if (dir > 0 || !_panelActionReachable) return false
+            actionIndex = actions.length
+            return true
+        }
         var next = actionIndex + dir
         if (next < 0 || next >= actions.length) return false
         actionIndex = next
         return true
     }
 
-    // ↑↓ between Continue (above) and the dock. False when there is nowhere to go inside the
+    // ↑↓ between Continue and Desktop (above) and the dock. False when there is nowhere to go inside the
     // stage, so HomeScreen moves to the host pill (up) or stays (down).
     function moveVertical(dir) {
         if (dir < 0) {
-            if (_onContinue) return false
-            if (!_panelActionReachable) return false
-            actionIndex = actions.length
+            if (_onContinue || _onDesktop) return false
+            if (!_panelActionReachable && !_desktopShown) return false
+            actionIndex = _panelActionReachable ? actions.length : _desktopIndex
             return true
         }
-        if (_onContinue) { actionIndex = 0; return true }
+        if (_onContinue || _onDesktop) { actionIndex = 0; return true }
         return false
     }
 
@@ -275,6 +309,10 @@ Item {
         if (_panelActionReachable && _onContinue) {
             if (!_panelActionEnabled) return
             stage.activated(_panelActionKind)
+            return
+        }
+        if (_onDesktop) {
+            if (_desktopShown && _hostReady) stage.activated("desktop")
             return
         }
         if (actionIndex < 0 || actionIndex >= actions.length) return
@@ -333,6 +371,9 @@ Item {
         property int    index: 0
         property string since: ""
         property bool   onPicture: stage._onTile
+        // Straight on the picture, with no dock under it (Play again, Desktop): its word gets
+        // StageText's shadow, or it fades on a light picture (9.3.0).
+        property bool   bare: false
         signal clicked()
 
         readonly property bool _focused: stage.zoneActive && stage.actionIndex === index && !stage.pointerMode
@@ -432,15 +473,15 @@ Item {
                 layer.effect: MultiEffect { saturation: -1.0 }
             }
 
-            Text {
+            StageText {
                 id: sbLabel
+                shadow: sb.bare
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !sb.mark          // the icon alone on StreamTweak's button
                 // Medium always: a bolder focus changed the width. (StreamTweak's button is its icon
                 // alone again since 01/12/2026, Marcello's choice; the label stays for accessibility.)
                 text: sb.label
                 color: sb._fg
-                font.family: Theme.family
                 font.pixelSize: Theme.pxTitle
                 font.weight: Font.Medium
             }
@@ -481,9 +522,9 @@ Item {
             // ═════════════════════════════════════════════════════════════════════════
             Column {
                 id: continueBlock
-                // Only with something to show (Marcello, 25/11/2026): before the first game on a host the
-                // space stays empty, no placeholder line.
-                visible: !stage.addMode && stage._hasPanel
+                // Only with something to show (Marcello, 25/11/2026): before the first game on a host
+                // there is Desktop alone, no placeholder line.
+                visible: !stage.addMode && (stage._hasPanel || stage._desktopShown)
                 x: stage._px(42)     // the mockup's 60 at 1920
                 width: Math.min(stage._px(640), stage.width * 0.6)
                 // Centred in the room above the dock.
@@ -509,13 +550,20 @@ Item {
                 }
 
                 Row {
-                    visible: stage._hasPanel
                     spacing: stage._px(22)
 
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: continueBlock.width
                         spacing: stage._px(12)
+
+                        // Desktop alone stands where it stands beside Play again: the room of the logo
+                        // and of the line of facts, kept.
+                        Item {
+                            visible: !stage._hasPanel
+                            width: 1
+                            height: continueLogo.height + parent.spacing + continueFacts.implicitHeight
+                        }
 
                         // The game's logo (phase 4: GameArt, from StreamTweak or Steam), or its name, large,
                         // until the logo has arrived — or when there is none (Marcello, 01/12/2026). No
@@ -548,7 +596,7 @@ Item {
                         }
 
                         StageText {
-                            visible: !continueLogo.visible
+                            visible: stage._hasPanel && !continueLogo.visible
                             width: parent.width
                             textFormat: Text.PlainText
                             text: stage._hasRunning ? stage.runningApp.name
@@ -562,6 +610,8 @@ Item {
                         }
 
                         StageText {
+                            id: continueFacts
+                            visible: stage._hasPanel
                             width: parent.width
                             // Light, as the focused row caption of the host page (03/12/2026, Marcello).
                             textFormat: Text.PlainText
@@ -580,14 +630,31 @@ Item {
                             }
                         }
 
-                        StageButton {
-                            id: continueButton
-                            index: stage.actions.length
-                            label: stage._hasRunning ? qsTr("Resume") : qsTr("Play again")
-                            disabled: !stage._panelActionEnabled
-                            onClicked: {
-                                stage.actionIndex = stage.actions.length
-                                stage.activated(stage._panelActionKind)
+                        Row {
+                            spacing: actionRow.spacing
+
+                            StageButton {
+                                visible: stage._hasPanel
+                                bare: true
+                                index: stage.actions.length
+                                label: stage._hasRunning ? qsTr("Resume") : qsTr("Play again")
+                                disabled: !stage._panelActionEnabled
+                                onClicked: {
+                                    stage.actionIndex = stage.actions.length
+                                    stage.activated(stage._panelActionKind)
+                                }
+                            }
+
+                            StageButton {
+                                visible: stage._desktopShown
+                                bare: true
+                                index: stage._desktopIndex
+                                label: qsTr("Desktop")
+                                disabled: !stage._hostReady
+                                onClicked: {
+                                    stage.actionIndex = stage._desktopIndex
+                                    stage.activated("desktop")
+                                }
                             }
                         }
                     }

@@ -28,10 +28,16 @@ void HostMetricsPoller::stop()
 
 HostMetrics HostMetricsPoller::latestMetrics() const
 {
-    QMutexLocker locker(&m_mutex);
-    if (m_receivedAtMs < 0 || m_clock.elapsed() - m_receivedAtMs > kStaleAfterMs)
+    if (!hostAnswers())
         return HostMetrics{};
+    QMutexLocker locker(&m_mutex);
     return m_metrics;
+}
+
+bool HostMetricsPoller::hostAnswers() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_receivedAtMs >= 0 && m_clock.elapsed() - m_receivedAtMs <= kStaleAfterMs;
 }
 
 void HostMetricsPoller::poll()

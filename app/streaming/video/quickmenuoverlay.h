@@ -42,6 +42,11 @@ public:
     // A: the chosen command's keys to the host, then closed.
     void send();
 
+    // Win + Ctrl + O, Windows' classic On-Screen Keyboard on and off: mouse control's View button
+    // on a host that cannot open the touch one (Session::toggleHostKeyboard, 9.3.0). Not on the
+    // wheel: without mouse control nothing could press its keys.
+    static void sendKeyboardToggle();
+
 private:
     void pick(int index);
     void render();

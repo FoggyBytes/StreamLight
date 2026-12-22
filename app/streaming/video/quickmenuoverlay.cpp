@@ -51,6 +51,9 @@ const Command k_Commands[] = {
 };
 const int k_CommandCount = (int)(sizeof(k_Commands) / sizeof(k_Commands[0]));
 
+// Not on the wheel: see sendKeyboardToggle().
+const Command k_Keyboard = { "On-Screen Keyboard", { { VK_LWIN_, "Win" }, { VK_LCTRL_, "Ctrl" }, { 'O', "O" } }, 3 };
+
 // The modifier flag a key is, if it is one.
 char modifierOf(short vk)
 {
@@ -69,6 +72,21 @@ void sendKey(short vk, bool down, char modifiers)
     const char extended = vk == VK_LWIN_ ? MODIFIER_EXTENDED : 0;
     LiSendKeyboardEvent2((short)(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP,
                          modifiers | extended, 0);
+}
+
+// Pressed in order, each with the modifiers held so far, then let go the other way round —
+// the order a person's fingers would take.
+void sendCommand(const Command& cmd)
+{
+    char modifiers = 0;
+    for (int i = 0; i < cmd.count; i++) {
+        modifiers |= modifierOf(cmd.keys[i].vk);
+        sendKey(cmd.keys[i].vk, true, modifiers);
+    }
+    for (int i = cmd.count - 1; i >= 0; i--) {
+        modifiers &= ~modifierOf(cmd.keys[i].vk);
+        sendKey(cmd.keys[i].vk, false, modifiers);
+    }
 }
 
 std::atomic<bool> s_AnyOpen{false};
@@ -152,20 +170,14 @@ void QuickMenuOverlay::send()
     }
     const Command& cmd = k_Commands[m_Selected];
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Quick menu: %s", cmd.name);
-
-    // Pressed in order, each with the modifiers held so far, then let go the other way round —
-    // the order a person's fingers would take.
-    char modifiers = 0;
-    for (int i = 0; i < cmd.count; i++) {
-        modifiers |= modifierOf(cmd.keys[i].vk);
-        sendKey(cmd.keys[i].vk, true, modifiers);
-    }
-    for (int i = cmd.count - 1; i >= 0; i--) {
-        modifiers &= ~modifierOf(cmd.keys[i].vk);
-        sendKey(cmd.keys[i].vk, false, modifiers);
-    }
-
+    sendCommand(cmd);
     close();
+}
+
+void QuickMenuOverlay::sendKeyboardToggle()
+{
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Mouse control: %s", k_Keyboard.name);
+    sendCommand(k_Keyboard);
 }
 
 void QuickMenuOverlay::render()

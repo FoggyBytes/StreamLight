@@ -122,6 +122,9 @@ public:
     // GAMEALIVE (StreamTweak 9.2.3+): {v,known,game,running} — whether the last game the host
     // launched still has a process running. Older hosts answer ERR or nothing.
     void requestGameAlive(const QString& hostAddress, ResponseCallback onResult);
+    // KEYBOARD (StreamTweak 10.6.0+): Windows' touch keyboard on the host, open or closed.
+    // OK / ERR_KEYBOARD (it did not open) / ERR (older host, or not approved) / "" (no answer).
+    void toggleTouchKeyboard(const QString& hostAddress, ResponseCallback onResult);
     void sendUnlockBegin(const QString& hostAddress);
     void sendUnlockEnd(const QString& hostAddress);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <QColor>
 #include <QHash>
 #include <QMutex>
@@ -116,6 +118,10 @@ public:
     bool isOverlayEnabled(OverlayType type);
     // Plain lines on a small card: the in-stream notices (OverlayStatusUpdate).
     void updateOverlayText(OverlayType type, const char* text);
+    // How much of the notice shows, for its fade; new text is always whole again (9.3.0).
+    void setNoticeOpacity(double opacity);
+    // A button's picture inside such a line, by its resource path (StreamSettingsOverlay::padIcon).
+    static QString glyph(const QString& path);
     // The Stream Settings panel.
     void updateOverlayPanel(OverlayType type, const OverlayPanel& panel);
     // The performance overlay as the bar or as the card — one at a time, each on its own shortcut
@@ -194,6 +200,7 @@ private:
     // when the stream starts, on the thread the theme lives on. 9.0.0 (S52): only the focus
     // of the Stream Settings panel and the bitrate gauge use it, as in the app (G4 D6).
     QColor m_Accent;
+    std::atomic<double> m_NoticeOpacity{1.0};
     QString m_HostName;
     IOverlayRenderer* m_Renderer;
 };

@@ -3,6 +3,7 @@
 #include "session.h"
 #include "settings/playtime.h"
 #include "settings/streamingpreferences.h"
+#include "settings/theme.h"
 #include "streaming/streamutils.h"
 #include "backend/nvhttp.h"
 #include "streaming/vrrratepolicy.h"
@@ -11,6 +12,8 @@
 #include "backend/pyrowavetest.h"
 #include "backend/uisound.h"
 #include "streaming/input/dualsensehaptics.h"
+#include "streaming/video/streamsettingsoverlay.h"
+#include "streaming/video/quickmenuoverlay.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -262,32 +265,32 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
-        // Don't display the overlay if mouse emulation is already using it
-        return;
-    }
-
-    // The status corner is ours from here: a clipboard notice showing in it must not be hidden
-    // on top of this warning when its 3 s run out.
-    s_ActiveSession->m_ClipboardNoticeShown = false;
-
     switch (connectionStatus)
     {
-    case CONN_STATUS_POOR: {
-        // 9.0.0 (S52, G7 D6): the host by its name, never "PC".
-        const QString host = s_ActiveSession->m_Computer != nullptr ? s_ActiveSession->m_Computer->name
-                                                                    : QStringLiteral("the host");
-        const QByteArray text = (s_ActiveSession->m_StreamConfig.bitrate > 5000
-                                 ? QStringLiteral("Slow connection to %1\nLower the bitrate")
-                                 : QStringLiteral("Poor connection to %1")).arg(host).toUtf8();
-        s_ActiveSession->m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+    case CONN_STATUS_POOR:
+        s_ActiveSession->m_ConnectionPoor = true;
+        // The warning takes the corner: a notice in it must not hide it when its time runs out.
+        s_ActiveSession->m_NoticeShown = 0;
+        s_ActiveSession->showConnectionWarning();
         break;
-    }
     case CONN_STATUS_OKAY:
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        s_ActiveSession->m_ConnectionPoor = false;
+        if (s_ActiveSession->m_NoticeShown == 0) {
+            s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        }
         break;
     }
+}
+
+void Session::showConnectionWarning()
+{
+    // 9.0.0 (S52, G7 D6): the host by its name, never "PC".
+    const QString host = m_Computer != nullptr ? m_Computer->name : QStringLiteral("the host");
+    const QByteArray text = (m_StreamConfig.bitrate > 5000
+                             ? QStringLiteral("Slow connection to %1\nLower the bitrate")
+                             : QStringLiteral("Poor connection to %1")).arg(host).toUtf8();
+    m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
+    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
 }
 
 void Session::clSetHdrMode(bool enabled)
@@ -2281,38 +2284,108 @@ void Session::revealWindowNow()
     emit streamWindowRevealed();
 }
 
-void Session::notifyMouseEmulationMode(bool enabled)
+void Session::notifyMouseEmulationMode(bool enabled, SDL_GameController* pad)
 {
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
-    // We re-use the status update overlay for mouse mode notification
-    m_ClipboardNoticeShown = false;
-    if (m_MouseEmulationRefCount > 0) {
-        // 9.0.0 (S52): the name the Stream Settings panel gives it, and its own words.
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Mouse control on\nHold Start to turn it off");
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+    // 9.3.0 (Marcello, 22/12/2026): a notice each way. Until 9.2.1 "Mouse control on" stayed in the
+    // corner for as long as it was on, and nothing said that it had gone off.
+    if (enabled) {
+        // 9.0.0 (S52): the name the Stream Settings panel gives it, and its own words. The buttons
+        // as the pad in hand draws them, or as the glyph set chosen in Settings.
+        const StreamingPreferences::GlyphSet chosen = StreamingPreferences::get()->glyphSet;
+        const StreamingPreferences::GlyphSet gs = chosen != StreamingPreferences::GS_AUTO
+                                                  ? chosen : StreamSettingsOverlay::glyphsFor(pad);
+        const auto button = [gs](char pos) {
+            return Overlay::OverlayManager::glyph(StreamSettingsOverlay::padIcon(gs, pos));
+        };
+        showNotice(QStringLiteral("Mouse control on\n%1  opens the keyboard\nHold  %2  to turn it off")
+                       .arg(button('v'), button('m')).toUtf8());
     }
-    else {
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+    else if (m_MouseEmulationRefCount == 0 && !m_EventLoopDone) {
+        // Not for one pad of two, nor for the stream that is closing.
+        showNotice(QByteArrayLiteral("Mouse control off"));
     }
+}
+
+/*
+ * Mouse control's View button (9.3.0): Windows' TOUCH keyboard — large keys, the one the ROG Ally
+ * shows — which no shortcut opens, so StreamTweak 10.6.0 does it. Any other host gets the classic
+ * On-Screen Keyboard, whose Win + Ctrl + O travels as keys. Either way the same press closes it.
+ *
+ * StreamTweak is asked only while it is answering STATS: a host without it would cost the press the
+ * bridge's whole timeout.
+ */
+void Session::toggleHostKeyboard()
+{
+    if (m_KeyboardAsked)
+        return;
+    if (m_ClassicKeyboard || m_HostMetricsPoller == nullptr || !m_HostMetricsPoller->hostAnswers()) {
+        QuickMenuOverlay::sendKeyboardToggle();
+        return;
+    }
+
+    if (m_KeyboardBridge == nullptr)
+        m_KeyboardBridge = new StreamTweakBridge(this);
+    m_KeyboardAsked = true;
+    m_KeyboardBridge->toggleTouchKeyboard(m_Computer->activeAddress.address(), [this](const QString& reply) {
+        m_KeyboardAsked = false;
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Mouse control: touch keyboard: %s",
+                    reply.isEmpty() ? "no answer" : qPrintable(reply));
+        if (reply == QLatin1String("OK") || m_EventLoopDone)
+            return;
+        // ERR_KEYBOARD and silence may pass; a host that does not know the verb will not learn it.
+        m_ClassicKeyboard = reply == QLatin1String("ERR");
+        QuickMenuOverlay::sendKeyboardToggle();
+    });
 }
 
 void Session::showClipboardNotice(const QString& text)
 {
-    // The corner is shared: never over gamepad mouse mode or a connection warning.
-    if (m_MouseEmulationRefCount > 0 || m_OverlayManager.isOverlayEnabled(Overlay::OverlayStatusUpdate))
+    // The corner is shared: never over another notice or a connection warning.
+    if (!m_OverlayManager.isOverlayEnabled(Overlay::OverlayStatusUpdate))
+        showNotice(text.toUtf8());
+}
+
+void Session::showNotice(const QByteArray& text)
+{
+    const int id = ++m_LastNotice;
+    m_NoticeShown = id;
+    m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
+    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+    // 4 s, the app's notice (G8 D7; 3 s until 9.0.0).
+    QTimer::singleShot(4000, this, [this, id]() { fadeNotice(id, 1); });
+}
+
+// The notice leaves in a quarter of a second, or at once with Reduce animations.
+void Session::fadeNotice(int id, int step)
+{
+    constexpr int Steps = 10, StepMs = 25;
+
+    // Only while this very notice is in the corner: a later one has its own time, and a warning
+    // that arrived meanwhile stays.
+    if (m_NoticeShown != id || m_EventLoopDone)
         return;
 
-    m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.toUtf8().constData());
-    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-    m_ClipboardNoticeShown = true;
-    // 4 s, the app's notice (G8 D7; 3 s until 9.0.0).
-    QTimer::singleShot(4000, this, [this]() {
-        // Only if nothing has taken the corner since: a warning that arrived meanwhile stays.
-        if (m_ClipboardNoticeShown.exchange(false))
-            m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
-    });
+    const Theme* theme = Theme::get();
+    if (step < Steps && (theme == nullptr || !theme->reduceAnimations())) {
+        m_OverlayManager.setNoticeOpacity(1.0 - double(step) / Steps);
+        // The warning comes from another thread: written between the two lines above, whole again.
+        if (m_NoticeShown != id)
+            m_OverlayManager.setNoticeOpacity(1.0);
+        QTimer::singleShot(StepMs, this, [this, id, step]() { fadeNotice(id, step + 1); });
+        return;
+    }
+
+    int shown = id;
+    if (!m_NoticeShown.compare_exchange_strong(shown, 0))
+        return;
+    // A slow connection that this notice covered is still slow.
+    if (m_ConnectionPoor)
+        showConnectionWarning();
+    else
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
 }
 
 class AsyncConnectionStartThread : public QThread

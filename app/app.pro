@@ -304,6 +304,7 @@ HEADERS += \
     settings/videooptions.h \
     settings/shortcutmanager.h \
     streaming/input/input.h \
+    streaming/input/padmouse.h \
     streaming/input/dualsensehaptics.h \
     streaming/input/dualsensehid.h \
     streaming/input/dualsensetriggers.h \

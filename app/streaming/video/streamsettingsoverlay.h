@@ -33,8 +33,8 @@ public:
     bool isActive() const { return m_Active; }
 
     // The family of a pad's buttons, and the resource of one of its glyphs ('s' south / confirm,
-    // 'e' east / cancel, 'n' north / save, 'r' the right stick pushed any way). 9.2.0: shared
-    // with the Quick menu, so its prompts are the panel's.
+    // 'e' east / cancel, 'n' north / save, 'r' the right stick pushed any way, 'v' View, 'm' Start).
+    // 9.2.0: shared with the Quick menu, 9.3.0 with Mouse control's notice, so all prompts match.
     static StreamingPreferences::GlyphSet glyphsFor(SDL_GameController* pad);
     static QString padIcon(StreamingPreferences::GlyphSet gs, char pos);
 

@@ -10,7 +10,7 @@
 #include "streaming/video/streamsettingsoverlay.h"
 #include "streaming/video/quickmenuoverlay.h"
 
-#include <QtMath>
+#include <cmath>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -19,14 +19,9 @@
 // How long the Start button must be pressed to toggle mouse emulation
 #define MOUSE_EMULATION_LONG_PRESS_TIME 750
 
-// How long between polling the gamepad to send virtual mouse input
-#define MOUSE_EMULATION_POLLING_INTERVAL 50
-
-// Determines how fast the mouse will move each interval
-#define MOUSE_EMULATION_MOTION_MULTIPLIER 4
-
-// Determines the maximum motion amount before allowing movement
-#define MOUSE_EMULATION_DEADZONE 2
+// What mouse control holds down on the host for the two triggers, beside the k_ButtonMap flags.
+#define PAD_MOUSE_LT (1 << 30)
+#define PAD_MOUSE_RT (1 << 29)
 
 // Haptic capabilities (in addition to those from SDL_HapticQuery())
 #define ML_HAPTIC_GC_RUMBLE         (1U << 16)
@@ -175,6 +170,13 @@ void SdlInputHandler::sendGamepadBatteryState(GamepadState* state, SDL_JoystickP
 Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param)
 {
     auto gamepad = reinterpret_cast<GamepadState*>(param);
+    PadMouse::State& pm = gamepad->padMouse;
+
+    // The time that really passed, not the interval asked for: a late wake-up moves the pointer
+    // further instead of slowing it down. Capped, so a pause (the PC busy) is not one jump.
+    const uint64_t now = SDL_GetPerformanceCounter();
+    const float elapsed = (float)((now - pm.lastCounter) / (double)SDL_GetPerformanceFrequency());
+    pm.lastCounter = now;
 
     // 9.2.0: while the Quick menu is open the right stick chooses on its wheel — the host's pointer
     // stays where it is.
@@ -182,35 +184,239 @@ Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param
         return interval;
     }
 
-    int rawX;
-    int rawY;
+    pm.updates++;
+    pm.activeMs += elapsed * 1000.0f;
+    const float dt = qMin(elapsed, 0.03f);
 
-    // Determine which analog stick is currently receiving the strongest input
-    if (abs(gamepad->lsX) + abs(gamepad->lsY) > abs(gamepad->rsX) + abs(gamepad->rsY)) {
-        rawX = gamepad->lsX;
-        rawY = -gamepad->lsY;
+    // The right stick moves the pointer. Let go, the fraction goes too: the next nudge starts clean.
+    float x, y;
+    PadMouse::stick(gamepad->rsX, -gamepad->rsY, x, y);
+    const float tilt = std::sqrt(x * x + y * y);
+    if (tilt > 0) {
+        const float distance = PadMouse::curve(tilt) / tilt * pm.speed * dt;
+        const int moveX = PadMouse::take(pm.carryX, x * distance);
+        const int moveY = PadMouse::take(pm.carryY, y * distance);
+        if (moveX != 0 || moveY != 0) {
+            LiSendMouseMoveEvent((short)moveX, (short)moveY);
+        }
     }
     else {
-        rawX = gamepad->rsX;
-        rawY = -gamepad->rsY;
+        pm.carryX = pm.carryY = 0;
     }
 
-    float deltaX;
-    float deltaY;
-
-    // Produce a base vector for mouse movement with increased speed as we deviate further from center
-    deltaX = qPow(rawX / 32766.0f * MOUSE_EMULATION_MOTION_MULTIPLIER, 3);
-    deltaY = qPow(rawY / 32766.0f * MOUSE_EMULATION_MOTION_MULTIPLIER, 3);
-
-    // Enforce deadzones
-    deltaX = qAbs(deltaX) > MOUSE_EMULATION_DEADZONE ? deltaX - MOUSE_EMULATION_DEADZONE : 0;
-    deltaY = qAbs(deltaY) > MOUSE_EMULATION_DEADZONE ? deltaY - MOUSE_EMULATION_DEADZONE : 0;
-
-    if (deltaX != 0 || deltaY != 0) {
-        LiSendMouseMoveEvent((short)deltaX, (short)deltaY);
+    // The left stick scrolls, one way at a time: the way it leans the most.
+    PadMouse::stick(gamepad->lsX, gamepad->lsY, x, y);
+    if (qAbs(x) > qAbs(y)) {
+        pm.carryScrollY = 0;
+        const float amount = PadMouse::curve(qAbs(x)) * PadMouse::ScrollPerSecond * dt;
+        const int units = PadMouse::take(pm.carryScrollX, x < 0 ? -amount : amount, PadMouse::ScrollStep);
+        if (units != 0) {
+            LiSendHighResHScrollEvent((short)units);
+        }
+    }
+    else if (y != 0) {
+        pm.carryScrollX = 0;
+        const float amount = PadMouse::curve(qAbs(y)) * PadMouse::ScrollPerSecond * dt;
+        const int units = PadMouse::take(pm.carryScrollY, y < 0 ? -amount : amount, PadMouse::ScrollStep);
+        if (units != 0) {
+            LiSendHighResScrollEvent((short)units);
+        }
+    }
+    else {
+        pm.carryScrollX = pm.carryScrollY = 0;
     }
 
     return interval;
+}
+
+/*
+ * Mouse control's buttons (9.3.0): the ROG Ally's desktop mode, Marcello's reference —
+ *
+ *   RB, right stick click   left button          LB   Tab
+ *   RT                      right button         LT   Shift + Tab
+ *   A   Enter      B   Esc                       left stick click   Shift, held
+ *   X   Page down  Y   Page up                   D-pad   arrow keys
+ *   View  Windows' keyboard on the screen, on and off (the Ally: M1 + D-pad up, which no other pad has)
+ *
+ * Until 9.2.1: A left, B right, X middle, LB / RB the side buttons, the D-pad the wheel — which
+ * is on the left stick now, and that one moved the pointer like the right.
+ */
+void SdlInputHandler::padMouseKey(GamepadState* state, short vk, bool down)
+{
+    // Page up, Page down and the arrows are extended keys, as keyboard.cpp sends them.
+    char modifiers = vk >= 0x21 && vk <= 0x28 ? MODIFIER_EXTENDED : 0;
+    if (state->padMouse.held & (LS_CLK_FLAG | PAD_MOUSE_LT)) {
+        modifiers |= MODIFIER_SHIFT;
+    }
+    LiSendKeyboardEvent2((short)(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, modifiers, 0);
+}
+
+void SdlInputHandler::padMouseButton(GamepadState* state, int source, bool down)
+{
+    const short k_Shift = 0xA0;
+    const short k_Tab = 0x09;
+    const int before = state->padMouse.held;
+
+    // Only what this pad pressed is ever let go, and only once.
+    if (down == ((before & source) != 0)) {
+        return;
+    }
+
+    switch (source) {
+    case RB_FLAG:
+    case RS_CLK_FLAG:
+        // Two buttons, one mouse button: the first presses it, the last lets it go.
+        if (!(before & (RB_FLAG | RS_CLK_FLAG) & ~source)) {
+            LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+        }
+        break;
+    case PAD_MOUSE_RT:
+        LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+        break;
+    case PAD_MOUSE_LT:
+        if (down) {
+            state->padMouse.held |= source;
+            if (!(before & LS_CLK_FLAG)) padMouseKey(state, k_Shift, true);
+            padMouseKey(state, k_Tab, true);
+        }
+        else {
+            padMouseKey(state, k_Tab, false);
+            state->padMouse.held &= ~source;
+            if (!(before & LS_CLK_FLAG)) padMouseKey(state, k_Shift, false);
+        }
+        return;
+    case LS_CLK_FLAG:
+        if (!(before & PAD_MOUSE_LT)) {
+            state->padMouse.held = down ? before | source : before & ~source;
+            padMouseKey(state, k_Shift, down);
+        }
+        break;
+    case A_FLAG:     padMouseKey(state, 0x0D, down); break;  // Enter
+    case B_FLAG:     padMouseKey(state, 0x1B, down); break;  // Esc
+    case X_FLAG:     padMouseKey(state, 0x22, down); break;  // Page down
+    case Y_FLAG:     padMouseKey(state, 0x21, down); break;  // Page up
+    case UP_FLAG:    padMouseKey(state, 0x26, down); break;
+    case DOWN_FLAG:  padMouseKey(state, 0x28, down); break;
+    case LEFT_FLAG:  padMouseKey(state, 0x25, down); break;
+    case RIGHT_FLAG: padMouseKey(state, 0x27, down); break;
+    default:
+        return;
+    }
+    state->padMouse.held = down ? before | source : before & ~source;
+}
+
+// Everything mouse control holds on the host is let go: it is ending, or a panel takes the pad
+// and will swallow the release.
+void SdlInputHandler::releasePadMouse(GamepadState* state)
+{
+    static const int k_Sources[] = {
+        RB_FLAG, RS_CLK_FLAG, PAD_MOUSE_RT, A_FLAG, B_FLAG, X_FLAG, Y_FLAG,
+        UP_FLAG, DOWN_FLAG, LEFT_FLAG, RIGHT_FLAG, PAD_MOUSE_LT, LS_CLK_FLAG,
+    };
+    for (int source : k_Sources) {
+        padMouseButton(state, source, false);
+    }
+    state->padMouse.tap = 0;
+}
+
+// A button of the pad while mouse control is on; state->buttons already has it.
+void SdlInputHandler::handlePadMouseButton(GamepadState* state, int flag, bool down)
+{
+    PadMouse::State& pm = state->padMouse;
+    const int k_Shoulders = LB_FLAG | RB_FLAG;
+
+    if (!down) {
+        if (flag == pm.tap) {
+            pm.tap = 0;
+            if (flag == LB_FLAG) {
+                padMouseKey(state, 0x09, true);
+                padMouseKey(state, 0x09, false);
+            }
+            else {
+                Session::get()->toggleHostKeyboard();
+            }
+        }
+        padMouseButton(state, flag, false);
+        return;
+    }
+
+    // LB + RB begins StreamLight's own combinations (the panels, Quit, Pause): from there until
+    // both are up nothing reaches the host. It is why LB sends its Tab when it is let go.
+    if (!((state->buttons & ~flag) & k_Shoulders)) {
+        pm.chord = false;
+    }
+    if ((state->buttons & k_Shoulders) == k_Shoulders) {
+        pm.chord = true;
+        releasePadMouse(state);
+    }
+    if (pm.chord || m_StreamWindowHidden) {
+        return;
+    }
+
+    if (flag == LB_FLAG) {
+        pm.tap = flag;
+        return;
+    }
+    if (flag == BACK_FLAG) {
+        // Alone: it may be the start of a combination of the user's, or come with Shift held.
+        pm.tap = state->buttons == flag && pm.held == 0 ? flag : 0;
+        return;
+    }
+    pm.tap = 0;
+    padMouseButton(state, flag, true);
+}
+
+// The triggers, which are axes: a button from TriggerDown to TriggerUp. `blocked` = the press
+// is seen but not sent, so a trigger held through a panel does not click when it closes.
+void SdlInputHandler::handlePadMouseTriggers(GamepadState* state, bool blocked)
+{
+    PadMouse::State& pm = state->padMouse;
+    // Read here too: a panel opened by LB + RB swallows their release, and a click may be next.
+    if (!(state->buttons & (LB_FLAG | RB_FLAG))) {
+        pm.chord = false;
+    }
+    const auto trigger = [&](bool& pressed, int value, int source) {
+        const bool now = value >= (pressed ? PadMouse::TriggerUp : PadMouse::TriggerDown);
+        if (now == pressed) {
+            return;
+        }
+        pressed = now;
+        if (!now || !(blocked || pm.chord)) {
+            // As for the buttons: LB or View held under another press sends nothing of its own.
+            if (now) pm.tap = 0;
+            padMouseButton(state, source, now);
+        }
+    };
+    trigger(pm.leftTrigger, state->lt, PAD_MOUSE_LT);
+    trigger(pm.rightTrigger, state->rt, PAD_MOUSE_RT);
+}
+
+void SdlInputHandler::startPadMouse(GamepadState* state)
+{
+    SDL_zero(state->padMouse);
+    state->padMouse.lastCounter = SDL_GetPerformanceCounter();
+    state->padMouse.speed = m_StreamHeight * PadMouse::HeightsPerSecond;
+    // A trigger already down is not a click.
+    state->padMouse.leftTrigger = state->lt >= PadMouse::TriggerDown;
+    state->padMouse.rightTrigger = state->rt >= PadMouse::TriggerDown;
+
+    state->mouseEmulationTimer = SDL_AddTimer(PadMouse::IntervalMs, SdlInputHandler::mouseEmulationTimerCallback, state);
+
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Mouse emulation active (%.0f px/s at full tilt)",
+                state->padMouse.speed);
+}
+
+void SdlInputHandler::stopPadMouse(GamepadState* state)
+{
+    SDL_RemoveTimer(state->mouseEmulationTimer);
+    state->mouseEmulationTimer = 0;
+    releasePadMouse(state);
+
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Mouse emulation deactivated (%u updates, one every %.2f ms)",
+                state->padMouse.updates,
+                state->padMouse.updates > 0 ? state->padMouse.activeMs / state->padMouse.updates : 0.0f);
 }
 
 static void updateAnalogStickAxis(short& value, short newValue, bool& dirty)
@@ -295,13 +501,21 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
     // The Quick menu (9.2.0): while it is open the right stick chooses on the wheel, and the pad
     // stays where the opening combination left it on the host — neutral — until it closes.
     if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
+        if (state->mouseEmulationTimer != 0) {
+            handlePadMouseTriggers(state, true);
+        }
         // rsY is stored with up positive; the menu takes SDL's, down positive.
         m_QuickMenu->pointStick(state->rsX, -state->rsY);
         return;
     }
 
-    // Only send the gamepad state to the host if it's not in mouse emulation mode
-    if (state->mouseEmulationTimer == 0 && dirty) {
+    if (state->mouseEmulationTimer != 0) {
+        handlePadMouseTriggers(state, m_StreamWindowHidden ||
+                                      (m_StreamSettings != nullptr && m_StreamSettings->isActive()));
+        return;
+    }
+
+    if (dirty) {
         sendGamepadState(state);
     }
 }
@@ -324,6 +538,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
     // nothing reaches the host. Raw (pre-swap) buttons, as for the panel below. The combination
     // that opened it closes it too, counting only the buttons pressed since.
     if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
+        releasePadMouse(state);
         if (event->state == SDL_PRESSED) {
             m_QuickMenuHeld |= k_ButtonMap[event->button];
             switch (event->button) {
@@ -350,6 +565,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
     // panel and are NOT forwarded to the host. Use the raw (pre-swap) buttons so
     // the south button is always Apply regardless of the swap-face-buttons pref.
     if (m_StreamSettings != nullptr && m_StreamSettings->isActive()) {
+        releasePadMouse(state);
         if (event->state == SDL_PRESSED) {
             switch (event->button) {
             case SDL_CONTROLLER_BUTTON_DPAD_UP:    m_StreamSettings->navUp();    break;
@@ -389,35 +605,10 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
 
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
             state->lastStartDownTime = SDL_GetTicks();
+            state->padMouse.tap = 0;
         }
         else if (state->mouseEmulationTimer != 0) {
-            if (event->button == SDL_CONTROLLER_BUTTON_A) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_B) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_RIGHT);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_X) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_MIDDLE);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_X1);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_X2);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_DPAD_UP) {
-                LiSendScrollEvent(1);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-                LiSendScrollEvent(-1);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-                LiSendHScrollEvent(1);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
-                LiSendHScrollEvent(-1);
-            }
+            handlePadMouseButton(state, k_ButtonMap[event->button], true);
         }
     }
     else {
@@ -426,41 +617,20 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
             if (SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
                 if (state->mouseEmulationTimer != 0) {
-                    SDL_RemoveTimer(state->mouseEmulationTimer);
-                    state->mouseEmulationTimer = 0;
-
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                                "Mouse emulation deactivated");
+                    stopPadMouse(state);
                     Session::get()->notifyMouseEmulationMode(false);
                 }
-                else if (m_GamepadMouse) {
+                else if (m_GamepadMouse && !m_StreamWindowHidden) {
                     // Send the start button up event to the host, since we won't do it below
                     sendGamepadState(state);
 
-                    state->mouseEmulationTimer = SDL_AddTimer(MOUSE_EMULATION_POLLING_INTERVAL, SdlInputHandler::mouseEmulationTimerCallback, state);
-
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                                "Mouse emulation active");
-                    Session::get()->notifyMouseEmulationMode(true);
+                    startPadMouse(state);
+                    Session::get()->notifyMouseEmulationMode(true, state->controller);
                 }
             }
         }
         else if (state->mouseEmulationTimer != 0) {
-            if (event->button == SDL_CONTROLLER_BUTTON_A) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_B) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_X) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_X1);
-            }
-            else if (event->button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_X2);
-            }
+            handlePadMouseButton(state, k_ButtonMap[event->button], false);
         }
     }
 
@@ -984,7 +1154,7 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         if (state != NULL) {
             if (state->mouseEmulationTimer != 0) {
                 Session::get()->notifyMouseEmulationMode(false);
-                SDL_RemoveTimer(state->mouseEmulationTimer);
+                stopPadMouse(state);
             }
 
             // The waveform worker may still touch the controller: join it first.

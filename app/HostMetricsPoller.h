@@ -51,6 +51,9 @@ public:
     /** Thread-safe snapshot of the most recently received metrics. */
     HostMetrics latestMetrics() const;
 
+    /** Whether StreamTweak is answering right now: a reply in the last kStaleAfterMs. */
+    bool hostAnswers() const;
+
 signals:
     /**
      * Emitted when StreamTweak includes "stop":1 in a STATS response,

@@ -4,6 +4,7 @@
 #include "backend/computermanager.h"
 
 #include "SDL_compat.h"
+#include "streaming/input/padmouse.h"
 
 struct GamepadState {
     SDL_GameController* controller;
@@ -18,6 +19,7 @@ struct GamepadState {
 
     SDL_TimerID mouseEmulationTimer;
     uint32_t lastStartDownTime;
+    PadMouse::State padMouse;       // mouse control, while mouseEmulationTimer runs (9.3.0)
 
     bool clickpadButtonEmulationEnabled;
     bool emulatedClickpadButtonDown;
@@ -185,6 +187,15 @@ private:
     findStateForGamepad(SDL_JoystickID id);
 
     void sendGamepadState(GamepadState* state);
+
+    // Mouse control with the controller (9.3.0) — see padMouseKey() in gamepad.cpp.
+    void startPadMouse(GamepadState* state);
+    void stopPadMouse(GamepadState* state);
+    void handlePadMouseButton(GamepadState* state, int flag, bool down);
+    void handlePadMouseTriggers(GamepadState* state, bool blocked);
+    void padMouseButton(GamepadState* state, int source, bool down);
+    void padMouseKey(GamepadState* state, short vk, bool down);
+    void releasePadMouse(GamepadState* state);
 
     void sendGamepadBatteryState(GamepadState* state, SDL_JoystickPowerLevel level);
 

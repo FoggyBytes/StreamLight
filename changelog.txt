@@ -5,6 +5,26 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ----------------------------------------
+Version 9.3.0 - At the Desk (22/12/2026)
+----------------------------------------
+
+Works with any host; with StreamTweak 10.6.0 the keyboard opened from the controller is Windows' touch keyboard. The host's desktop one press away from Home, and a controller that is a proper mouse once you are there.
+
+✨ NEW FEATURES:
+• Desktop on Home — a button beside Play again connects straight to the host's desktop, without opening its library, and stands alone where Last played is Off or nothing has been played yet; a locked host asks for its PIN first, and while something is streaming Resume stays alone in its place
+
+✨ IMPROVEMENTS:
+• Mouse control with the controller, smooth — hold Start and the right stick now moves the host's pointer 500 times a second instead of 20, slow and exact near the centre, fast at full tilt, at the same angle as the stick and in proportion to the stream's resolution; it used to move in steps, bend the diagonals and ignore the first third of the stick
+• The Windows keyboard from the controller — while Mouse control is on, View (Create or Share on a PlayStation controller, − on a Nintendo one) opens a keyboard on the host's screen, and closes it again: with StreamTweak 10.6.0 the touch keyboard, with keys large enough for the pointer, with any other host the classic On-Screen Keyboard
+• Mouse control says when it goes on and off — a notice in the corner for 4 seconds each time, then fading out, with the buttons drawn as on the controller in use (Xbox, PlayStation, Nintendo, Steam); it used to stay there for as long as it was on, keeping a slow connection warning from showing, and nothing said it had gone off
+• Mouse control buttons as on the ROG Ally — RB is the left click and RT the right click, the right stick click is a left click too, A Enter, B Esc, X Page Down, Y Page Up, LB Tab, LT Shift + Tab, the D-pad the arrow keys, the left stick scrolls instead of moving the pointer too, and its click holds Shift. A, B and X as clicks, LB and RB as the mouse's side buttons and the wheel on the D-pad are gone
+
+🐛 FIXES:
+• Mouse control no longer reaches the host behind the launch screen, and no longer leaves a button held down there when a StreamLight panel opens over it
+• The Nintendo + button in the prompts — it was a bare sign beside the other buttons, now it is drawn as one, like −
+• Play again right after Unlock — pressed on Home while the PIN session was still closing on the host, it opened the library; it now waits for the close and starts the game
+
+----------------------------------------
 Version 9.2.1 - On Cue (17/12/2026)
 ----------------------------------------
 

@@ -58,7 +58,8 @@ class ComputerModel : public QAbstractListModel
         StreamTweakEnabledRole,
         AsleepRole,         // put to sleep by this client, not polled until Wake (6.2.0)
         PyroWaveTestRole,   // 0 no PyroWave · 1 PyroWave, host too old for the test · 2 testable (7.0.0)
-        ServerRestartRole   // the streaming server's name while a Library Sync and restart restarts it, else "" (8.0.0)
+        ServerRestartRole,  // the streaming server's name while a Library Sync and restart restarts it, else "" (8.0.0)
+        DesktopNameRole     // the host's Desktop entry by the name its server gives it, "" when it lists none (9.3.0)
     };
 
 public:

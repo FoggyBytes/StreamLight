@@ -33,6 +33,9 @@ using namespace Overlay;
 
 namespace {
 
+// Before and after a glyph's path in a notice: never in a sentence.
+const QChar kGlyphMark(0x01);
+
 const QColor kText(0xf3, 0xf7, 0xf8);
 const QColor kText2(0xa2, 0xb2, 0xba);
 const QColor kText3(0x75, 0x87, 0x90);
@@ -186,6 +189,35 @@ void drawSvg(QPainter& p, const QString& path, const QRectF& r)
     }
 }
 
+/*
+ * A line of a notice, words and button glyphs together (9.3.0): OverlayManager::glyph() puts a
+ * picture's path between two control characters. Returns the line's width; draws it when p is given.
+ * The glyphs are the pills of Start and View, 36 x 24 like the app's own.
+ */
+double noticeLine(QPainter* p, const QFont& f, const QColor& c, double x, double top, double h, double u,
+                  const QString& line)
+{
+    const double glyphH = 21 * u, glyphW = glyphH * 36 / 24;
+    const double from = x;
+    const QStringList parts = line.split(kGlyphMark);
+    // Words, glyph, words, glyph, words: every second part is a path.
+    for (int i = 0; i < parts.size(); i++) {
+        if (i % 2 == 1) {
+            if (p != nullptr) {
+                drawSvg(*p, parts[i], QRectF(x, top + (h - glyphH) / 2, glyphW, glyphH));
+            }
+            x += glyphW;
+        }
+        else if (!parts[i].isEmpty()) {
+            if (p != nullptr) {
+                drawText(*p, f, c, x, centredBaseline(f, top, h), parts[i]);
+            }
+            x += textWidth(f, parts[i]);
+        }
+    }
+    return x - from;
+}
+
 QColor fromSdl(const SDL_Color& c)
 {
     return QColor(c.r, c.g, c.b, c.a);
@@ -233,12 +265,24 @@ bool OverlayManager::isOverlayEnabled(OverlayType type)
     return m_Overlays[type].enabled;
 }
 
+QString OverlayManager::glyph(const QString& path)
+{
+    return kGlyphMark + path + kGlyphMark;
+}
+
 void OverlayManager::updateOverlayText(OverlayType type, const char* text)
 {
+    m_NoticeOpacity = 1.0;
     m_Overlays[type].kind = KindText;
     SDL_utf8strlcpy(m_Overlays[type].text, text, sizeof(m_Overlays[0].text));
 
     setOverlayTextUpdated(type);
+}
+
+void OverlayManager::setNoticeOpacity(double opacity)
+{
+    m_NoticeOpacity = opacity;
+    setOverlayTextUpdated(OverlayStatusUpdate);
 }
 
 void OverlayManager::updateOverlayPanel(OverlayType type, const OverlayPanel& panel)
@@ -412,11 +456,14 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
     const double u = unitFor(1.0);
     const QFont first = sansFont(20 * u);
     const QFont rest = sansFont(16 * u);
-    const double padX = 23 * u, padY = 13 * u, firstH = 28 * u, restH = 24 * u;
+    const double padX = 23 * u, padY = 13 * u, firstH = 28 * u;
+    // A little more air between the lines when they hold buttons.
+    const bool glyphs = lines.join(QString()).contains(kGlyphMark);
+    const double restH = (glyphs ? 29 : 24) * u;
 
     double w = 0;
     for (int i = 0; i < lines.size(); i++) {
-        w = qMax(w, textWidth(i == 0 ? first : rest, lines[i]));
+        w = qMax(w, noticeLine(nullptr, i == 0 ? first : rest, kText, 0, 0, 0, u, lines[i]));
     }
 
     QImage img = newCanvas(qCeil(w + padX * 2), qCeil(firstH + restH * (lines.size() - 1) + padY * 2));
@@ -427,8 +474,13 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
     for (int i = 0; i < lines.size(); i++) {
         const QFont& f = i == 0 ? first : rest;
         const double h = i == 0 ? firstH : restH;
-        drawText(p, f, i == 0 ? kText : kText2, padX, centredBaseline(f, top, h), lines[i]);
+        noticeLine(&p, f, i == 0 ? kText : kText2, padX, top, h, u, lines[i]);
         top += h;
+    }
+    // The fade, over the finished picture: box, words and glyphs go as one.
+    if (m_NoticeOpacity < 1.0) {
+        p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        p.fillRect(img.rect(), QColor::fromRgbF(0, 0, 0, float(m_NoticeOpacity)));
     }
     p.end();
     return toSurface(img);

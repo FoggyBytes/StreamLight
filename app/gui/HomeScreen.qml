@@ -590,7 +590,7 @@ FocusScope {
         var lp = computerModel.lastPlayedFor(h.index)
         if (!lp || lp.name === undefined || lp.name === "") return
 
-        if (h.busy) {
+        if (h.busy && !_unlockClosingOn(h)) {
             appShell.showApps(h.index, computerModel, false,
                               h.name, h.gpuModel, h.isTailscaleClone)
             return
@@ -603,16 +603,27 @@ FocusScope {
                            function () { homeScreen._startLastPlayed(uuid, h, lp) }, "home")
     }
 
-    function _startLastPlayed(uuid, h, lp) {
+    // The host is "busy" only with the Desktop session the card's Unlock is closing: a launch
+    // pressed now follows that close (launchWhenUnlocked, #59), it does not go to the library.
+    function _unlockClosingOn(h) {
+        return _waitingForQuit && _lcUuid !== "" && _lcUuid === hostUuidAt(h.index)
+    }
+
+    // The host's record with the row it has now (the rows can move while the PIN pad is up), or
+    // null when it was removed meanwhile.
+    function _hostNow(uuid, h) {
         var idx = hostIndexOf(uuid)
-        if (idx < 0) return                         // the host was removed meanwhile
-        if (idx !== h.index) {
-            // The rows moved while the PIN pad was up: the same host, read from its new row.
-            var moved = {}
-            for (var k in h) moved[k] = h[k]
-            moved.index = idx
-            h = moved
-        }
+        if (idx < 0) return null
+        if (idx === h.index) return h
+        var moved = {}
+        for (var k in h) moved[k] = h[k]
+        moved.index = idx
+        return moved
+    }
+
+    function _startLastPlayed(uuid, h, lp) {
+        h = _hostNow(uuid, h)
+        if (!h) return
 
         // showHidden = true, like the unlock flow: this is not the user browsing a library,
         // it is us looking for one entry they have already chosen. A game they hid from the
@@ -636,6 +647,45 @@ FocusScope {
         // Not a resume in the protocol sense — that word means "a session is already up on
         // the host and we are rejoining it", which h.busy just ruled out.
         _launchFromCard(h, lp.name, lp.cover, session, false)
+    }
+
+    /*
+     * ── The host's desktop, straight from the card (9.3.0) ───────────────────────────────
+     *
+     * The Desktop entry of the host's list, launched as Play again launches its game: the same
+     * guards, the same PIN pad on a locked host, the same cascade of settings, the same landing
+     * on the host page when it ends.
+     */
+    function launchDesktop(h) {
+        if (!h || !h.online || !h.paired || _launchBlocked()) return
+
+        if (h.busy && !_unlockClosingOn(h)) {
+            // Something its app list does not name is running (the card shows Resume otherwise).
+            appShell.showApps(h.index, computerModel, false,
+                              h.name, h.gpuModel, h.isTailscaleClone)
+            return
+        }
+
+        var uuid = hostUuidAt(h.index)
+        launchWhenUnlocked(h.index, h.name,
+                           function () { homeScreen._startDesktop(uuid, h) }, "home")
+    }
+
+    function _startDesktop(uuid, h) {
+        h = _hostNow(uuid, h)
+        if (!h) return
+
+        unlockAppModel.initialize(ComputerManager, h.index, true)
+        var appIndex = unlockAppModel.indexOfDesktop()
+        var session = appIndex >= 0 ? unlockAppModel.createSessionForApp(appIndex) : null
+        if (!session) {
+            console.warn("[desktop] no Desktop entry to launch on this host")
+            appShell.showApps(h.index, computerModel, false,
+                              h.name, h.gpuModel, h.isTailscaleClone)
+            return
+        }
+        _launchFromCard(h, h.desktopName, computerModel.libraryCover(h.index, h.desktopName),
+                        session, false)
     }
 
     /*
@@ -675,7 +725,7 @@ FocusScope {
         _launchFromCard(h, running.name, running.cover, session, true)
     }
 
-    // The segue both card buttons push. One copy, because the callback below is the part that
+    // The segue the card's buttons push. One copy, because the callback below is the part that
     // must not drift: it is what lands the user on the host page and re-arms the link prompt.
     function _launchFromCard(h, name, cover, session, isResume) {
         var comp = Qt.createComponent("StreamSegue.qml")
@@ -1890,6 +1940,7 @@ FocusScope {
                     stageImage:        model.stageImage,
                     homeDim:           model.homeDim,
                     showLastPlayed:    model.showLastPlayed,
+                    desktopName:       model.desktopName,
                     auth:              stAuth,
                     clockSkew:         stClockSkew,
                     stEnabled:         stEnabled,
@@ -1947,7 +1998,7 @@ FocusScope {
                 model.tailscaleAddress, model.hasTailscale, model.tailscaleActive,
                 model.gpuModel, model.profileCount, model.activeProfileSlot,
                 model.activeProfileName, model.stageImage,
-                model.homeDim, model.showLastPlayed, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion, stClockSkew,
+                model.homeDim, model.showLastPlayed, model.desktopName, model.serverRestart, stAuth, stSpeedRaw, stEnabled, stHostSection, stHostVersion, stClockSkew,
                 willSwitchLink, cantSwitchLink, stLastPlayed, stMatchLink,
                 stLinkChanging, stSwitched, stAllowsLink, stSessionActive, stLocked,
                 // What _runningFor() reads to hide the PIN unlock's own session (6.0.0).
@@ -2685,6 +2736,8 @@ FocusScope {
         // Read again whenever the record moves (the comma keeps lastPlayed as a dependency).
         runningApp:        (_h && _h.runningApp) ? _h.runningApp : ({})
 
+        hasDesktop:        !!_h && !!_h.desktopName
+
         // 9.0.0 (plan phase 4): the Continue game's logo. Asked for whenever the game or the host
         // changes — GameArt looks a game up once, so asking again costs nothing — and read
         // through `revision`, which moves when a picture arrives.
@@ -2772,6 +2825,10 @@ FocusScope {
 
         case "resume":
             resumeRunning(h)
+            break
+
+        case "desktop":
+            launchDesktop(h)
             break
 
         case "pair":

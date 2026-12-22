@@ -56,7 +56,8 @@ Everything below is in the current release, whichever version first introduced i
 - **Games and Apps** *(5.9.0+)* — **LB / RB** switch the host page between the games and everything else: Desktop, Virtual Display, Steam Big Picture and the host's controls, which open with *Open* and never count hours. The page reopens on the section you last chose on that host *(6.3.0+)*; **LT / RT** move the host's profile
 - **Your own order** *(9.0.0+)* — **Start** or **P** sorts each section A–Z, by last launched or in your own order; the **right stick click** or **M** picks the selected entry up to carry it along the row or *(6.1.0+)* to the other section, remembered per host. The host's own controls stay on Apps
 - **Remote Input and Remote Monitor** *(5.9.0+)* — the host controls of Vibeshine and Vibepollo 2.0 open beside a running game, and their results and confirmation requests appear as messages and Yes/No questions rather than errors
-- **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play again** starts it without opening the library, and on the host page its cover says *Last played*. *(9.2.0+)* *Last played* Off in the host's *Options → Background* keeps Home to the background and the dock
+- **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play again** starts it without opening the library, and on the host page its cover says *Last played*. *(9.2.0+)* *Last played* Off in the host's *Options → Background* leaves the last game out of Home
+- **Desktop from Home** *(9.3.0+)* — a **Desktop** button beside *Play again* connects straight to the host's desktop without opening its library, and stands alone when there is no last game to show
 - **Play time** *(5.7.0+)* — how long you have streamed each game, beside its name under the selected cover and on its page. Filed under the game's name, so it survives a reinstall, and resettable from the game's page
 - **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play again*
 - **Wake through a second network card** *(8.1.0+)* — the *Wake-on-LAN* tile in a host's Options takes the MAC address of another card of the same PC; **Wake** sends the magic packet to both
@@ -68,6 +69,7 @@ Everything below is in the current release, whichever version first introduced i
 **🎬 In-stream**
 - **Performance overlay, built line by line** — thirteen lines to choose from, switched on and off *on the overlay itself* in Settings, plus corner, size and transparency. Minimal / Default / Full remain as starting points. *(8.3.0+)* A card in sections or a **bar** at the top centre with its own presets, in the app's fonts and accent, sized to the screen; a figure turns red when it signals a problem. *(9.2.0+)* Each on its own shortcut, and Settings shows the four in-stream panels together
 - **Stream Settings panel** — change resolution, frame rate, bitrate, HDR and frame pacing **while streaming**, applied with a brief reconnect and host-agnostic. *(8.3.0+)* A row of tiles at the bottom centre, clear of the performance overlay. *(8.4.0+)* A sixth tile turns controller mouse control (hold Start) on or off, at once and without the reconnect
+- **Mouse control with the controller** — hold **Start** in a stream and the controller is the host's mouse. *(9.3.0+)* Smooth and with the ROG Ally's buttons: right stick the pointer, **RB** left click, **RT** right click, left stick the wheel, D-pad the arrow keys, **A** Enter, **B** Esc, **X** / **Y** Page Down / Up, **LB** Tab, **LT** Shift + Tab, and **View** opens the keyboard of Windows on the host — the touch one with StreamTweak 10.6.0, the classic one otherwise
 - **Custom resolutions and frame rates** — any width and height, and any rate, not just the presets, from Settings or the in-stream panel
 - **Your display's own values are offered too** *(5.5.0+)* — the resolution and refresh rate this machine reports appear in the pickers, so a 165 Hz or 16:10 screen needs nothing typed in. Marked with a dot in *Settings* and with the words *this display* in the in-stream panel, which offers the same list
 - **Frame pacing** — Off or On, evening frames out with the same software pacer Moonlight uses
@@ -108,6 +110,7 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Store badges** *(5.0.0+)* — which store the selected game comes from, its mark beside its name on the host page: Steam, Epic, GOG, Ubisoft, Xbox, Battle.net and EA App
 - **Session quality reporting** *(5.2.0+)* — FPS, drops, RTT, jitter, decode latency and bitrate sent every second; StreamTweak turns them into a grade and charts
 - **Delivered vs target bitrate** *(8.0.0+)* — StreamLight reports the rate it was told to aim for, so the host can show what it actually delivered against it. Neither side can work that out alone
+- **Touch keyboard** *(10.6.0+)* — with Mouse control on, **View** opens Windows' touch keyboard on the host and closes it again; without StreamTweak it is the classic On-Screen Keyboard
 - **Remote host power-off** *(7.2.0+)* — a **Power…** chooser for the host, this PC, or both, on an authorized host only
 - **Sleep and restart** *(8.6.0+)* — one row per machine in the Power chooser, each offering only what that machine supports
 - **Remote Windows Update** *(7.3.0+)* — scan, classify and install updates on the host, rebooting only if required, with a backgroundable progress view. With updates waiting, the Power chooser's Restart reads *Update & restart*
@@ -116,23 +119,13 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host. *(9.2.1+)* With *Keep them on this device* the lights stay here from StreamLight's start until it closes
 
-## ✨ What's New in 9.2.1 — On Cue
+## ✨ What's New in 9.3.0 — At the Desk
 
-Works with any host; with StreamTweak 10.5.1 the host stops taking the lights back.
+Works with any host; StreamTweak 10.6.0 adds the touch keyboard.
 
-- **The lights stay here while StreamLight is open** — *Keep them on this device* in the StreamTweak section's Hue Sync tab starts Hue Sync here, restarts it if it does not sync and takes the lights back from any other device, from StreamLight's start until it closes
-- **The TV in the log, step by step** — the TV service's log says when an LG TV answers after a Wake-on-LAN and how each switch to this PC's input went
-- **The PIN pad without StreamTweak** — after a Wake, a host left at its sign-in screen by a restart Windows made gets the PIN pad 20 s after it answers, instead of waiting for someone at its keyboard
-
-## ✨ What's New in 9.2.0 — Within Reach
-
-Client-side, works with any host.
-
-- **Quick menu** — LB + RB and the D-pad open a wheel of Windows commands for the host (Task view, Switch window, Game Bar, Task Manager, Close window, Fullscreen, Copy, Paste), chosen with the right stick
-- **Every panel on the D-pad** — LB + RB + Up the Bar, + Down stream settings, left and right the Card and the Quick menu, following the Card's corner; the Card and the Bar now have a shortcut each
-- **Home without the last game** — *Last played* Off in a host's *Options → Background* leaves its tile to the background and the dock, for hosts used as a desktop
-- **Nothing in the background without a TV** — the TV service stops a few seconds after Windows starts when no LG TV is paired, and updates keep a service or task you disabled in Windows
-- **Settings → Overlay in sections** — General, Bar and Card, and a preview with all four panels and their shortcuts
+- **Desktop on Home** — a button beside *Play again* connects straight to the host's desktop, without opening its library; with *Last played* Off it stands alone
+- **A controller that is a proper mouse** — hold Start and the right stick moves the host's pointer smoothly, exact near the centre and fast at full tilt
+- **Buttons as on the ROG Ally** — RB left click, RT right click, the left stick the wheel, the D-pad the arrow keys, A Enter, B Esc — and View opens a keyboard on the host's screen, Windows' touch keyboard with StreamTweak 10.6.0
 
 *Older releases are in [changelog.txt](changelog.txt).*
 

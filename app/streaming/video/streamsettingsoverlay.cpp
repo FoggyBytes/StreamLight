@@ -459,6 +459,15 @@ QString StreamSettingsOverlay::padIcon(StreamingPreferences::GlyphSet gs, char p
         default:                                   return QStringLiteral(":/res/pad_xbox_rs_move.svg");
         }
     }
+    if (pos == 'v' || pos == 'm') {
+        const bool view = pos == 'v';
+        switch (gs) {
+        case StreamingPreferences::GS_PLAYSTATION: return view ? QStringLiteral(":/res/pad_ps_create.svg") : QStringLiteral(":/res/pad_ps_options.svg");
+        case StreamingPreferences::GS_NINTENDO:    return view ? QStringLiteral(":/res/pad_switch_minus.svg") : QStringLiteral(":/res/pad_switch_plus.svg");
+        case StreamingPreferences::GS_STEAM:       return view ? QStringLiteral(":/res/pad_steam_view.svg") : QStringLiteral(":/res/pad_steam_menu.svg");
+        default:                                   return view ? QStringLiteral(":/res/pad_xbox_view.svg") : QStringLiteral(":/res/pad_xbox_start.svg");
+        }
+    }
     switch (gs) {
     case StreamingPreferences::GS_PLAYSTATION:
         return pos == 's' ? QStringLiteral(":/res/pad_ps_cross.svg")

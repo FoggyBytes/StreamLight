@@ -205,8 +205,8 @@ public:
     // after the stream is fully running (e.g. StreamTweak "Return to client").
     void requestGracefulStop();
 
-    // A one-line notice from the shared clipboard (6.3.0, §79), in the status corner for 3 s.
-    // It gives way to what already uses that corner — connection warnings, gamepad mouse mode.
+    // A one-line notice from the shared clipboard (6.3.0, §79), in the status corner for 4 s.
+    // It gives way to what already uses that corner — a connection warning, another notice.
     void showClipboardNotice(const QString& text);
     Q_PROPERTY(QStringList launchWarnings MEMBER m_LaunchWarnings NOTIFY launchWarningsChanged);
 
@@ -501,7 +501,13 @@ private:
     /** Does the actual reveal. SDL loop only — never call it from a Qt callback. */
     void revealWindowNow();
 
-    void notifyMouseEmulationMode(bool enabled);
+    // In the status corner for 4 s, over whatever is there.
+    void showNotice(const QByteArray& text);
+    void fadeNotice(int id, int step);
+    void showConnectionWarning();
+
+    // `pad`: the controller that turned it on, for the glyphs of its buttons.
+    void notifyMouseEmulationMode(bool enabled, SDL_GameController* pad = nullptr);
 
     /** Banks the seconds streamed since the last flush. Cheap, and safe to call twice. */
     void flushPlaytime();
@@ -652,6 +658,12 @@ private:
     int m_RcWidth = 0, m_RcHeight = 0, m_RcFps = 0, m_RcBitrateKbps = 0, m_RcFramePacing = 0;
     bool m_RcEnableHdr = false;
     SdlInputHandler* m_InputHandler;
+    // The host's on-screen keyboard, for mouse control's View button (9.3.0). See the .cpp.
+    void toggleHostKeyboard();
+    StreamTweakBridge* m_KeyboardBridge = nullptr;
+    bool m_KeyboardAsked = false;       // KEYBOARD sent, no reply yet
+    bool m_ClassicKeyboard = false;     // this host has no KEYBOARD: not asked again this stream
+
     int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;
@@ -680,9 +692,12 @@ private:
     Overlay::OverlayManager m_OverlayManager;
     HostMetricsPoller*       m_HostMetricsPoller      = nullptr;
     ClipboardSync*           m_ClipboardSync          = nullptr;
-    // True while the status corner shows a clipboard notice and nothing has written over it
-    // since. Cleared from the connection-status callback (another thread), hence atomic.
-    std::atomic<bool>        m_ClipboardNoticeShown{false};
+    // The notice in the status corner, by number, while nothing has written over it: 0 = none.
+    // Cleared from the connection-status callback (another thread), hence atomic; so is whether
+    // that callback's last word was "poor".
+    std::atomic<int>         m_NoticeShown{0};
+    int                      m_LastNotice             = 0;
+    std::atomic<bool>        m_ConnectionPoor{false};
     bool                     m_EventLoopDone          = false;   // exec()'s loop has returned
     LinkMatcher*             m_LinkMatcher            = nullptr;
     LaunchGate*              m_LaunchGate             = nullptr;

@@ -10,7 +10,7 @@ import SdlGamepadKeyNavigation 1.0
 /*
  * ⚠️ 12/12/2026 (9.2.0, issue #60; Marcello, variant A of docs/mockups/last-played): «Last played»
  * Off/On is the first row, per host and the same in both themes. Off: Home's tile shows the
- * background and the dock only (HomeScreen hands the stage no last game), the Game tile leaves the
+ * background, Desktop (9.3.0) and the dock (HomeScreen hands the stage no last game), the Game tile leaves the
  * row and the cursor skips it, and a stored "@game" stays stored but reads as the colour — here
  * (the Colour tile ticked, Darkness off) and on Home (AppShell). On again brings it back as it was.
  *
@@ -610,7 +610,7 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     text: dlg._lastPlayed ? qsTr("Your last game and Play again · this host")
-                                          : qsTr("Only the background · this host")
+                                          : qsTr("No last game · this host")
                     font.family: Theme.family
                     font.pixelSize: Theme.pxCaption
                     color: Theme.text2

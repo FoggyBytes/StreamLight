@@ -179,6 +179,15 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
         static const QStringList kDown = { QStringLiteral("stopping"), QStringLiteral("starting"), QStringLiteral("waiting") };
         return kDown.contains(job->phase) ? (job->server.isEmpty() ? tr("the streaming server") : job->server) : QString();
     }
+    case DesktopNameRole: {
+        // "Desktop" first, as AppModel::indexOfDesktop() picks the entry to launch.
+        QString fallback;
+        for (const NvApp& app : computer->appList) {
+            if (app.name.compare(QLatin1String("Desktop"), Qt::CaseInsensitive) == 0) return app.name;
+            if (fallback.isEmpty() && isDesktopName(app.name)) fallback = app.name;
+        }
+        return fallback;
+    }
     case DetailsRole: {
         QString state, pairState;
 
@@ -265,6 +274,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[AsleepRole] = "asleep";
     names[PyroWaveTestRole] = "pyroWaveTest";
     names[ServerRestartRole] = "serverRestart";
+    names[DesktopNameRole] = "desktopName";
 
     return names;
 }
