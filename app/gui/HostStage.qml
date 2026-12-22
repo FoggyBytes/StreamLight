@@ -18,8 +18,8 @@ import InputHints 1.0
  *
  *   • CONTINUE, on the left, straight on the background — the game to get back into: its logo
  *     (phase 4, GameArt) or, without one, the name large, its cover beside it, one line of facts, and
- *     Play again (or Resume while the host streams). Beside it Desktop (9.3.0), which connects to
- *     the host's desktop without the library; alone, in Play again's place, with no last game.
+ *     Play (or Resume while the host streams). Beside it Desktop (9.3.0), which connects to
+ *     the host's desktop without the library; alone, in Play's place, with no last game.
  *   • the DOCK, a glass panel along the bottom — the host: name, active profile with LT/RT, state,
  *     the next launch's settings, the link, Tailscale, the addresses; on the right Open (or Wake,
  *     Unlock, Pair), Profiles, StreamTweak, Options.
@@ -32,7 +32,7 @@ import InputHints 1.0
  * as `activated(kind)`; HomeScreen keeps the machinery. What lives here is where the pad's focus
  * is inside the stage: `actionIndex` walks the dock's buttons (0 … actions.length - 1), and
  * actions.length is Continue's button. Up/Down move between the two (moveVertical), and the focus
- * starts on Play again / Resume when there is one (resetFocus) — Marcello, 23/11/2026.
+ * starts on Play / Resume when there is one (resetFocus) — Marcello, 23/11/2026.
  */
 Item {
     id: stage
@@ -220,7 +220,7 @@ Item {
     // What A does now, for the status bar (G1 D8.2: A always, with its verb).
     readonly property string focusedLabel:
           _onChip ? qsTr("Profile list")
-        : _onContinue ? (_hasRunning ? qsTr("Resume") : qsTr("Play again"))
+        : _onContinue ? (_hasRunning ? qsTr("Resume") : qsTr("Play"))
         : _onDesktop ? qsTr("Desktop")
         : (actionIndex >= 0 && actionIndex < actions.length ? actions[actionIndex].label : "")
 
@@ -246,7 +246,7 @@ Item {
         return null
     }
 
-    // Play again / Resume when there is one, Desktop when it is alone, else the first button.
+    // Play / Resume when there is one, Desktop when it is alone, else the first button.
     function resetFocus() {
         actionIndex = _panelActionReachable ? actions.length
                     : _desktopFirst         ? _desktopIndex : 0
@@ -256,13 +256,13 @@ Item {
     onHostNameChanged: Qt.callLater(resetFocus)
     onAddModeChanged: Qt.callLater(resetFocus)
     // Continue usually arrives after the host (the play record and the app list are read later): when
-    // it does and the focus has not moved off the first button yet, it starts on Play again (G1 D9.1).
+    // it does and the focus has not moved off the first button yet, it starts on Play (G1 D9.1).
     on_PanelActionReachableChanged: if (_panelActionReachable && (actionIndex === 0 || _onDesktop)) resetFocus()
     // Desktop alone on a host that turns out to be off: back to the dock, on Wake.
     on_DesktopFirstChanged: if (!_desktopFirst && _onDesktop && !_panelActionReachable) resetFocus()
     Component.onCompleted: resetFocus()
 
-    // ←→ inside the dock, and between Play again and Desktop above it. Returns false at the ends.
+    // ←→ inside the dock, and between Play and Desktop above it. Returns false at the ends.
     function moveAction(dir) {
         if (_onChip) {
             if (dir < 0) return false
@@ -371,7 +371,7 @@ Item {
         property int    index: 0
         property string since: ""
         property bool   onPicture: stage._onTile
-        // Straight on the picture, with no dock under it (Play again, Desktop): its word gets
+        // Straight on the picture, with no dock under it (Play, Desktop): its word gets
         // StageText's shadow, or it fades on a light picture (9.3.0).
         property bool   bare: false
         signal clicked()
@@ -532,7 +532,7 @@ Item {
                 spacing: stage._px(14)
 
                 // Only «Streaming now» stands over the game (Marcello, 03/12/2026): the «Continue» that
-                // stood there for the last game played is gone — Play again says it.
+                // stood there for the last game played is gone — Play says it.
                 Row {
                     visible: stage._hasRunning
                     spacing: stage._px(8)
@@ -557,7 +557,7 @@ Item {
                         width: continueBlock.width
                         spacing: stage._px(12)
 
-                        // Desktop alone stands where it stands beside Play again: the room of the logo
+                        // Desktop alone stands where it stands beside Play: the room of the logo
                         // and of the line of facts, kept.
                         Item {
                             visible: !stage._hasPanel
@@ -637,7 +637,7 @@ Item {
                                 visible: stage._hasPanel
                                 bare: true
                                 index: stage.actions.length
-                                label: stage._hasRunning ? qsTr("Resume") : qsTr("Play again")
+                                label: stage._hasRunning ? qsTr("Resume") : qsTr("Play")
                                 disabled: !stage._panelActionEnabled
                                 onClicked: {
                                     stage.actionIndex = stage.actions.length

@@ -294,6 +294,7 @@ FocusScope {
                 else if (tvPowerBtn && tvPowerBtn.visible) tvPowerBtn.forceActiveFocus()
                 break
             case "overlay":     if (startShowSelector)     startShowSelector.forceActiveFocus();     break
+            case "guide":       if (guideTab)              guideTab.focusFirst();                    break
             case "shortcuts":
                 if (padComboRepeater.count > 0) padComboRepeater.itemAt(0).firstControl.forceActiveFocus()
                 break
@@ -457,6 +458,58 @@ FocusScope {
         appShell: settingsScreen.appShell
     }
 
+    // Settings → Guide: the lesson in focus lends the status bar its prompts, and its A leads to the
+    // setting it is about, on its own tab.
+    readonly property var pageHints: tabBar.currentIndex === _ti("guide") ? guideTab.barHints : null
+    function pageAction(kind) { guideTab.barAction(kind) }
+    function guideGo(goes) {
+        _guideGo(goes)
+        // On another tab of this page: B leads back to the lesson, until the tab is changed.
+        if (tabBar.currentIndex !== _ti("guide")) _guideTo = tabBar.currentIndex
+    }
+    property int _guideTo: -1
+    function backOut() {
+        if (_guideTo < 0 || _guideTo !== tabBar.currentIndex) return false
+        openGuide()
+        return true
+    }
+    // The Guide on the lesson last shown.
+    function openGuide() {
+        tabBar.currentIndex = _ti("guide")
+        Qt.callLater(function() { focusFirstControl(_ti("guide")) })
+    }
+    onAppShellChanged: if (appShell && appShell.guideLesson !== "") guideTab.openOn(appShell.guideLesson)
+    function _guideGo(goes) {
+        if (goes.indexOf("shortcut:") === 0)        _showShortcut(padComboRepeater, parseInt(goes.substring(9)))
+        else if (goes.indexOf("kbshortcut:") === 0) _showShortcut(kbComboRepeater, parseInt(goes.substring(11)))
+        else if (goes === "link")     _showControl("network", linkSwitch)
+        else if (goes === "library")  _showControl("interface", libraryLayoutSelector)
+        else if (goes === "art")      _showControl("interface", gameArtSwitch)
+        else if (goes === "signin")   _showControl("interface", signInSwitch)
+        else if (goes === "overlay")  _showControl("overlay", startShowSelector)
+        else if (goes === "mouse")    _showControl("input", gamepadMouseSwitch)
+        else if (goes === "pacing")   _showControl("video", framePacingSelector)
+        else if (goes === "codec")    _showControl("video", codecSelector)
+        else if (goes === "tv")       tabBar.currentIndex = _ti("tv")
+        else if (appShell)            appShell.leaveGuideFor(goes)
+    }
+    function _showShortcut(rows, action) {
+        for (var i = 0; i < rows.count; i++) {
+            var row = rows.itemAt(i)
+            if (row && row.rd.action === action) _showControl("shortcuts", row.control("rebind"))
+        }
+    }
+    // A control on another tab, with the focus on it — on the tab's first row when it is greyed (a
+    // host profile holds the setting, or StreamTweak is off for the host).
+    // The guard: the button that led here goes with its tab, and the page would read the focus
+    // coming back as an activation and ask for the tab's first row a beat later.
+    function _showControl(tab, item) {
+        _refocusing = true
+        tabBar.currentIndex = _ti(tab)
+        if (item && item.visible && item.enabled) item.forceActiveFocus()
+        _refocusing = false
+    }
+
     // Settings → TV (8.4.0): pairing an LG TV. The focus goes back to the button that opened it
     // (the Repeater above) — and when that button has gone with the pairing (Set up a TV becomes
     // the TV's own card), to the tab's first control, a beat after the Repeater has tried.
@@ -613,6 +666,7 @@ FocusScope {
             font.family: Theme.family
             font.pixelSize: Theme.pxH1
             font.bold: true
+            font.capitalization: Font.AllUppercase; font.letterSpacing: 2 * settingsScreen._u
             color: settingsScreen._text
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left
@@ -640,7 +694,7 @@ FocusScope {
      * characters — the longest label in the app — and TabBar gives every tab an equal slot,
      * so it sat flush against SHORTCUTS while the others had air around them.
      *
-     * ⚠️ Nine tabs since 6.4.0: Decoder joined Video, by Marcello's choice on 01/10/2026 (option B
+     * ⚠️ Ten tabs with Guide; nine since 6.4.0: Decoder joined Video, by Marcello's choice on 01/10/2026 (option B
      * of the mockup). The reason was the bitrate: with PyroWave, HDR and 4:4:4 decide its default,
      * and they sat in another tab. Video is now three cards — Stream (what is sent, ending in the
      * bitrate those rows set), Display (how it is shown) and Decoder. The 09/09/2026 objection —
@@ -664,6 +718,8 @@ FocusScope {
         // its own rather than more rows in Interface.
         { key: "tv",          label: qsTr("TV")        },
         { key: "overlay",     label: qsTr("Overlay")   },
+        // 22/12/2026: animated lessons, one per feature that is hard to find by itself.
+        { key: "guide",       label: qsTr("Guide"), since: "9.4.0" },
         { key: "about",       label: qsTr("About")     }
     ]
     function _ti(key) {
@@ -676,6 +732,11 @@ FocusScope {
     // notice (a notice: Close writes nothing).
     function devTab(key) { tabBar.currentIndex = _ti(key) }
     function devPyroWaveNotice(unused) { pyroWaveNoticeDialog.open() }
+    // The Guide: a lesson held at a moment ("quickmenu 7000").
+    function devGuideLesson(arg) {
+        var p = String(arg).split(" ")
+        guideTab.devShow(p[0], p.length > 1 ? parseFloat(p[1]) : -1)
+    }
     // S41: the two clear dialogs ("logs" / "covers"), closed with Esc by the capture script —
     // the focus starts on Cancel, and Clear is never pressed.
     function devClearDialog(kind) {
@@ -729,7 +790,10 @@ FocusScope {
         height: settingsScreen._px(48)
         u: settingsScreen._u
         tabs: settingsScreen._tabs
-        onCurrentIndexChanged: { tabSlide.to(currentIndex); settingsScreen.focusFirstControl(currentIndex) }
+        onCurrentIndexChanged: {
+            settingsScreen._guideTo = -1
+            tabSlide.to(currentIndex); settingsScreen.focusFirstControl(currentIndex)
+        }
     }
 
     // Green outline shown around the active control when it has focus.
@@ -935,6 +999,7 @@ FocusScope {
                     case "tv":          return tvTab.implicitHeight
                     case "overlay":     return overlayTab.implicitHeight
                     case "shortcuts":   return shortcutsTab.implicitHeight
+                    case "guide":       return guideTab.implicitHeight
                     case "about":       return aboutTab.implicitHeight
                 }
                 return 0
@@ -953,14 +1018,15 @@ FocusScope {
                 // ── Section: STREAM ──────────────────────────────────────
                 Label {
                     text: qsTr("Stream")
-                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // S33 (G5 D6): in capitals (9.4.0); named so
                     // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -1586,14 +1652,15 @@ FocusScope {
                 // ── Section: DISPLAY ─────────────────────────────────────
                 Label {
                     text: qsTr("Display")
-                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // S33 (G5 D6): in capitals (9.4.0); named so
                     // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -2064,14 +2131,15 @@ FocusScope {
                 // ── Section: DECODER ─────────────────────────────────────
                 Label {
                     text: qsTr("Decoder")
-                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // S33 (G5 D6): in capitals (9.4.0); named so
                     // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -2145,14 +2213,15 @@ FocusScope {
                 // went to the StreamTweak tab instead (Launch): it needs StreamTweak.
                 Label {
                     text: qsTr("While streaming")
-                    // S33 (G5 D6): in sentence case, told apart by text3 and the weight; named so
+                    // S33 (G5 D6): in capitals (9.4.0); named so
                     // SettingsCardGlass takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -2473,14 +2542,15 @@ FocusScope {
                 // ── GAMEPAD section ───────────────────────────────────────────
                 Label {
                     text: qsTr("Controller")
-                    // S35 (G5 D6): in sentence case, as Video's (S33); named so SettingsCardGlass
+                    // S35 (G5 D6): in capitals (9.4.0), as Video's (S33); named so SettingsCardGlass
                     // takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -2641,14 +2711,15 @@ FocusScope {
                 // ── MOUSE & KEYBOARD section ──────────────────────────────────
                 Label {
                     text: qsTr("Mouse & keyboard")
-                    // S35 (G5 D6): in sentence case, as Video's (S33); named so SettingsCardGlass
+                    // S35 (G5 D6): in capitals (9.4.0), as Video's (S33); named so SettingsCardGlass
                     // takes it in. 10 shorter: the band above the first row.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -3039,13 +3110,14 @@ FocusScope {
                 // ── HOST LINK SPEED ───────────────────────────────────────────
                 Label {
                     text: qsTr("Host link speed")
-                    // S37 (G5 D6): in sentence case, as Video's (S33).
+                    // S37 (G5 D6): in capitals (9.4.0), as Video's (S33).
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -3094,7 +3166,7 @@ FocusScope {
                                     color: settingsScreen._text
                                 }
                                 Label {
-                                    text: qsTr("Before connecting, the host's wired link runs at this device's speed · no packet loss from a faster host link")
+                                    text: qsTr("Before connecting, the host's wired link runs at this device's speed · far less packet loss from a faster host link")
                                     font.family: Theme.family
                                     font.pixelSize: Theme.pxSmall
                                     color: settingsScreen._textDim
@@ -3219,13 +3291,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Appearance")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -3563,13 +3636,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Motion")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -3720,13 +3794,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Home and library")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -3914,13 +3989,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Controls")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -4127,13 +4203,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Windows and Steam")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -4280,13 +4357,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Clock")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -4412,13 +4490,14 @@ FocusScope {
 
                 Label {
                     text: qsTr("Warnings")
-                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled in sentence case as Video's.
+                    // S38 (08/12/2026, Marcello): Interface in cards by subject, titled as Video's.
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -4533,13 +4612,14 @@ FocusScope {
                 // ── THIS TV section ───────────────────────────────────────
                 Label {
                     text: qsTr("This TV")
-                    // S39 (G5 D6): in sentence case, as Video's (S33).
+                    // S39 (G5 D6): in capitals (9.4.0), as Video's (S33).
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -4733,13 +4813,14 @@ FocusScope {
                 Label {
                     visible: tvTab._ready && TvLink.paired
                     text: qsTr("Follows this PC")
-                    // S39 (G5 D6): in sentence case, as Video's (S33).
+                    // S39 (G5 D6): in capitals (9.4.0), as Video's (S33).
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     // 9.0.0: inside its card's glass (SettingsCardGlass), drawn over it.
                     topPadding: settingsScreen._px(12)
@@ -5233,7 +5314,8 @@ FocusScope {
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     topPadding: settingsScreen._px(12)
                     z: 1
@@ -5703,7 +5785,8 @@ FocusScope {
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
                     font.bold: true
-                    color: settingsScreen._textMut
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim
                     leftPadding: settingsScreen._px(18)
                     topPadding: settingsScreen._px(12)
                     z: 1
@@ -6446,142 +6529,10 @@ FocusScope {
                          * In the stream it is centred top to bottom and never up with the panel;
                          * here it stands in the card's band so the four fit one screen.
                          */
-                        Rectangle {
+                        QuickMenuWheel {
                             id: menuPreview
-                            // ⚠️ The same eight, in the same order, as k_Commands in
-                            // streaming/video/quickmenuoverlay.cpp: a change there goes here too.
-                            readonly property var _items: [
-                                ["Task view", ["Win", "Tab"]], ["Switch window", ["Alt", "Tab"]],
-                                ["Game Bar", ["Win", "G"]], ["Task Manager", ["Ctrl", "Shift", "Esc"]],
-                                ["Close window", ["Alt", "F4"]], ["Fullscreen", ["Alt", "Enter"]],
-                                ["Copy", ["Ctrl", "C"]], ["Paste", ["Ctrl", "V"]]
-                            ]
-                            readonly property real _ringR: 228
-                            readonly property real _tileW: 152
-                            readonly property real _tileH: 62
-                            readonly property real _wheelH: 2 * _ringR + _tileH + 16
                             x: overlayTab._statsRight ? 24 : overlayScreen.width - width - 24
                             y: overlayScreen._bandTop
-                            width: 2 * _ringR + _tileW + 16 + 44
-                            // The stream adds its prompts under the wheel; the preview leaves them out.
-                            height: 22 + 30 + 14 + _wheelH + 22
-                            radius: 24
-                            color: "#f00f1519"
-                            border.color: overlayTab._oFrame
-                            border.width: 1.25
-
-                            component WheelKeys: Row {
-                                property var keys: []
-                                spacing: 4
-                                Repeater {
-                                    model: parent.keys
-                                    delegate: Rectangle {
-                                        height: 20
-                                        width: Math.max(20, wkT.implicitWidth + 10)
-                                        radius: 5
-                                        color: "#12f3f7f8"
-                                        border.color: "#2ef3f7f8"
-                                        border.width: 1
-                                        Text {
-                                            id: wkT
-                                            anchors.centerIn: parent
-                                            text: modelData
-                                            color: overlayTab._oText
-                                            font.family: overlayTab._mono
-                                            font.pixelSize: 12
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text {
-                                x: 22; y: 22
-                                height: 30
-                                verticalAlignment: Text.AlignVCenter
-                                text: "Quick menu"
-                                color: overlayTab._oText
-                                font.family: overlayTab._sans
-                                font.pixelSize: 20
-                                font.weight: Font.DemiBold
-                            }
-
-                            Item {
-                                id: wheelArea
-                                x: 22; y: 22 + 30 + 14
-                                width: parent.width - 44
-                                height: menuPreview._wheelH
-                                readonly property real cx: width / 2
-                                readonly property real cy: height / 2
-
-                                Rectangle {
-                                    x: wheelArea.cx - width / 2; y: wheelArea.cy - height / 2
-                                    width: (menuPreview._ringR + 30) * 2; height: width; radius: width / 2
-                                    color: "#08f3f7f8"
-                                    border.color: overlayTab._oLine
-                                    border.width: 1
-                                }
-                                Rectangle {
-                                    x: wheelArea.cx - width / 2; y: wheelArea.cy - height / 2
-                                    width: 176; height: width; radius: width / 2
-                                    color: "#f50f1519"
-                                    border.color: "#30ffffff"
-                                    border.width: 1
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 10
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: menuPreview._items[0][0]
-                                            color: overlayTab._oText
-                                            font.family: overlayTab._sans
-                                            font.pixelSize: 20
-                                            font.weight: Font.DemiBold
-                                        }
-                                        WheelKeys { anchors.horizontalCenter: parent.horizontalCenter; keys: menuPreview._items[0][1] }
-                                    }
-                                }
-                                Repeater {
-                                    model: menuPreview._items
-                                    delegate: Rectangle {
-                                        readonly property real _a: index / menuPreview._items.length * 2 * Math.PI
-                                        x: wheelArea.cx + Math.sin(_a) * menuPreview._ringR - width / 2
-                                        y: wheelArea.cy - Math.cos(_a) * menuPreview._ringR - height / 2
-                                        width: menuPreview._tileW
-                                        height: menuPreview._tileH
-                                        radius: 12
-                                        color: "#fa141b20"
-                                        border.color: overlayTab._oLine
-                                        border.width: 1
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            y: 7
-                                            height: 22
-                                            verticalAlignment: Text.AlignVCenter
-                                            text: modelData[0]
-                                            color: index === 0 ? overlayTab._oText : overlayTab._oText2
-                                            font.family: overlayTab._sans
-                                            font.pixelSize: 16
-                                            font.weight: index === 0 ? Font.DemiBold : Font.Medium
-                                        }
-                                        WheelKeys {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            y: parent.height - 9 - 20
-                                            keys: modelData[1]
-                                        }
-                                        // The first one chosen, as the stream opens it: the focus line
-                                        // outside the tile.
-                                        Rectangle {
-                                            visible: index === 0
-                                            anchors.fill: parent
-                                            anchors.margins: -4
-                                            radius: 16
-                                            color: "transparent"
-                                            border.color: overlayTab._oAccent
-                                            border.width: 2
-                                        }
-                                    }
-                                }
-                            }
                         }
 
                         // Each surface's pad shortcut, as Settings → Shortcuts has it now (§122.5).
@@ -6630,6 +6581,21 @@ FocusScope {
                 }
 
             }
+            // ──────────────────────────────────────────────────────────────────
+            //                              GUIDE TAB
+            // ──────────────────────────────────────────────────────────────────
+            GuideTab {
+                id: guideTab
+                anchors.left: parent.left
+                anchors.right: parent.right
+                visible: tabBar.currentIndex === settingsScreen._ti("guide")
+                shown: visible
+                // As tall as the page shows: the list scrolls inside its own card, never the page.
+                pageHeight: contentFlick.height - settingsScreen._shadowPad - settingsScreen._glassLift
+                onGo: function(goes) { settingsScreen.guideGo(goes) }
+                onLessonChanged: if (settingsScreen.appShell && lesson) settingsScreen.appShell.guideLesson = lesson.id
+            }
+
             // (The StreamTweak tab was here until 8.0.0. Its switch per host, the clipboard and
             // "Wait for the game to appear", the features and the download moved to the Setup tab of
             // each host's StreamTweak section — HostSectionScreen.qml — on 21/10/2026.)
@@ -6823,7 +6789,8 @@ FocusScope {
                                 font.family: Theme.family
                                 font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._textMut
+                                font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                                color: settingsScreen._textDim
                             }
                             Label {
                                 id: logsSummary
@@ -6927,7 +6894,8 @@ FocusScope {
                                 font.family: Theme.family
                                 font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._textMut
+                                font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                                color: settingsScreen._textDim
                             }
                             Label {
                                 id: coversSummary
@@ -7009,7 +6977,8 @@ FocusScope {
                                 font.family: Theme.family
                                 font.pixelSize: Theme.pxSmall     // S41: a section title, as the other tabs' (G5 D6)
                                 font.bold: true
-                                color: settingsScreen._textMut
+                                font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                                color: settingsScreen._textDim
                             }
                             NewBadge { since: "7.0.0"; anchors.verticalCenter: parent.verticalCenter }
                         }
@@ -7055,8 +7024,8 @@ FocusScope {
                                             font.family: Theme.family
                                             font.pixelSize: Theme.pxCaption
                                             font.bold: true
-                                            font.letterSpacing: settingsScreen._u * 1.2
-                                            color: settingsScreen._textMut
+                                            font.letterSpacing: settingsScreen._u
+                                            color: settingsScreen._textDim
                                         }
                                         Repeater {
                                             model: sectionCol.section.items
@@ -7220,11 +7189,12 @@ FocusScope {
                 // ── GAMEPAD ───────────────────────────────────────────────────
                 Label {
                     text: qsTr("Controller")
-                    // S36 (G5 D6): in sentence case, as Video's (S33).
+                    // S36 (G5 D6): in capitals (9.4.0), as Video's (S33).
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
-                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(18)
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim; leftPadding: settingsScreen._px(18)
                     topPadding: settingsScreen._px(12); z: 1     // 9.0.0: inside its card's glass
                 }
                 Rectangle {
@@ -7354,11 +7324,12 @@ FocusScope {
                 // ── KEYBOARD ──────────────────────────────────────────────────
                 Label {
                     text: qsTr("Keyboard")
-                    // S36 (G5 D6): in sentence case, as Video's (S33).
+                    // S36 (G5 D6): in capitals (9.4.0), as Video's (S33).
                     objectName: "sectionTitle"
                     height: implicitHeight - settingsScreen._px(10)
                     font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
-                    color: settingsScreen._textMut; leftPadding: settingsScreen._px(18)
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: settingsScreen._u
+                    color: settingsScreen._textDim; leftPadding: settingsScreen._px(18)
                     topPadding: settingsScreen._px(12); z: 1     // 9.0.0: inside its card's glass
                 }
                 Rectangle {

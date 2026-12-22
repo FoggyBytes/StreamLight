@@ -45,7 +45,8 @@ Item {
         Column {
             anchors.verticalCenter: parent.verticalCenter
             spacing: hd.px(3)
-            Text { text: hd.tag; color: Theme.inkText; font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true }   // S43: in sentence case (G5 D6)
+            Text { text: hd.tag; color: Theme.inkText; font.family: Theme.family; font.pixelSize: Theme.pxCaption; font.bold: true
+                   font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale }
             Text { text: Fmt.games(hd.s); color: Theme.text; font.family: Theme.family; font.pixelSize: Theme.pxTitle; font.bold: true }
             Text { text: hd.s ? Fmt.day(hd.s.start) + " · " + Fmt.time(hd.s.start) + " · " + Fmt.duration(hd.s.start, hd.s.end)
                                 + " · " + (hd.s.client || qsTr("Unknown client")) : ""
@@ -94,8 +95,9 @@ Item {
                         model: [qsTr("Metric"), qsTr("Session 1"), qsTr("Session 2"), qsTr("Δ 1 vs 2")]
                         Text { width: index === 0 ? table.width * 0.34 : table.width * 0.22; height: parent.height
                                verticalAlignment: Text.AlignVCenter; horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
-                               text: modelData; color: Theme.text3; font.family: Theme.family
-                               font.pixelSize: Theme.pxCaption; font.bold: true }
+                               text: modelData; color: Theme.text2; font.family: Theme.family
+                               font.pixelSize: Theme.pxCaption; font.bold: true
+                               font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale }
                     }
                 }
                 Repeater {

@@ -513,7 +513,7 @@ public:
     // ⚠️ 0.94 in both since 26/11/2026 (Marcello, testing on the SER9: Options and the popups like
     // it «troppo trasparenti»): nearly full, as the opaque popups of 8.8.4, with a hint of what
     // is behind. The panels on a page keep glassAlpha.
-    // ⚠️ 03/12/2026 (Marcello, S18): at 0.94 the Home's game title and «Play again» still read
+    // ⚠️ 03/12/2026 (Marcello, S18): at 0.94 the Home's game title and «Play» still read
     // through Update host's list. The popups built on LastraBackground now stand on the page behind
     // BLURRED (variant A «Mica» of docs/mockups/serie/vetro-popup, after trying B) at glassFrostAlpha; the
     // other floating slabs (keyboard, PIN pad, notices) keep 0.94. Opaque was tried and turned down.

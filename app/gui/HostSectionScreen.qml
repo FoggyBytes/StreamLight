@@ -181,9 +181,15 @@ FocusScope {
     // The section opens on Setup when the other tabs would be greyed: decided once, on the
     // first record of the host (bindings settle first, hence callLater).
     property bool _openingDecided: false
+    // The tab asked for by whoever opened the section (the Guide's lessons), "" = the first.
+    property string openOn: ""
     onHostChanged: if (!_openingDecided && host) {
         _openingDecided = true
-        Qt.callLater(function() { if (!root._full) tabBar.currentIndex = root._setupIndex() })
+        Qt.callLater(function() {
+            if (!root._full) { tabBar.currentIndex = root._setupIndex(); return }
+            for (var i = 0; i < root._tabs.length; i++)
+                if (root._tabs[i].key === root.openOn) tabBar.currentIndex = i
+        })
     }
     onHomeChanged: _refreshHost()
     // StreamTweak arriving or leaving while a tab is up moves the line on top in or out: the
@@ -442,10 +448,11 @@ FocusScope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: card.title
-                    color: Theme.text3
+                    color: Theme.text2
                     font.family: Theme.family
                     font.pixelSize: Theme.pxSmall
-                    font.bold: true     // S42: in sentence case, as Settings' section titles (G5 D6)
+                    font.bold: true     // in capitals (9.4.0), as Settings' section titles (G5 D6)
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale
                 }
             }
         }
@@ -644,6 +651,7 @@ FocusScope {
                 font.family: Theme.family
                 font.pixelSize: Theme.pxH1
                 font.bold: true
+                font.capitalization: Font.AllUppercase; font.letterSpacing: 2 * Theme.uiScale
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -1562,20 +1570,26 @@ FocusScope {
                         rowSpacing: root._px(6)
                         Repeater {
                             model: [
-                                [ qsTr("Network"),
+                                // The same things, and nothing else, as the page about the other app in
+                                // both setups (StreamLight.iss, StreamTweak's Installer.iss).
+                                [ qsTr("Network and launch"),
                                   qsTr("Host link speed matched to this device"),
-                                  qsTr("Speed put back when you stop streaming"),
-                                  qsTr("Wait until the game is on screen") ],
+                                  qsTr("Speed restored when you say so, back on Home"),
+                                  qsTr("The host's Tailscale address, found by itself"),
+                                  qsTr("Wait until the game is on screen"),
+                                  qsTr("A game left open after Quit, flagged") ],
                                 [ qsTr("Remote"),
-                                  qsTr("Sleep, restart or power off the host"),
+                                  qsTr("Sleep, restart or shut down the host"),
                                   qsTr("Windows Update · check, install, restart"),
                                   qsTr("Unlock with your PIN after waking it"),
-                                  qsTr("Copy on one side, paste on the other") ],
+                                  qsTr("Copy on one side, paste on the other"),
+                                  qsTr("Windows' touch keyboard, from the controller") ],
                                 [ qsTr("On screen"),
                                   qsTr("Host GPU, CPU and network in the overlay"),
                                   qsTr("Dashboard, sessions, library, apps, Sentinel here"),
-                                  qsTr("A game left open after Quit, flagged"),
-                                  qsTr("Every session graded, here and on the host") ]
+                                  qsTr("Every session graded, here and on the host"),
+                                  qsTr("Game wallpapers, logos and store marks"),
+                                  qsTr("Hue Sync that leaves the lights to this device") ]
                             ]
                             Column {
                                 Layout.fillWidth: true
@@ -1586,7 +1600,7 @@ FocusScope {
                                     color: Theme.text3
                                     font.family: Theme.family
                                     font.pixelSize: Theme.pxCaption
-                                    font.bold: true     // S48: in sentence case, as the cards' titles
+                                    font.bold: true     // S48: in sentence case, a level under the card's title
                                 }
                                 Repeater {
                                     model: modelData.slice(1)

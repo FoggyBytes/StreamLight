@@ -90,6 +90,39 @@
         <file>gui/CustomResolutionDialog.qml</file>
         <file>gui/CustomFrameRateDialog.qml</file>
         <file>gui/NumberPad.qml</file>
+        <file>gui/QuickMenuWheel.qml</file>
+        <file>gui/GuideCatalog.qml</file>
+        <file>gui/GuideCard.qml</file>
+        <file>gui/GuideCover.qml</file>
+        <file>gui/GuideDuo.qml</file>
+        <file>gui/GuideGame.qml</file>
+        <file>gui/GuideKit.qml</file>
+        <file>gui/GuideSceneArt.qml</file>
+        <file>gui/GuideSceneClipboard.qml</file>
+        <file>gui/GuideSceneEnd.qml</file>
+        <file>gui/GuideSceneFigures.qml</file>
+        <file>gui/GuideSceneHosts.qml</file>
+        <file>gui/GuideSceneHue.qml</file>
+        <file>gui/GuideSceneLibrary.qml</file>
+        <file>gui/GuideSceneMouse.qml</file>
+        <file>gui/GuideSceneOrder.qml</file>
+        <file>gui/GuideSceneOverlay.qml</file>
+        <file>gui/GuideScenePacing.qml</file>
+        <file>gui/GuideScenePages.qml</file>
+        <file>gui/GuideScenePower.qml</file>
+        <file>gui/GuideSceneProfiles.qml</file>
+        <file>gui/GuideScenePyroWave.qml</file>
+        <file>gui/GuideSceneSessions.qml</file>
+        <file>gui/GuideSceneSignIn.qml</file>
+        <file>gui/GuideSceneStreamSettings.qml</file>
+        <file>gui/GuideSceneTv.qml</file>
+        <file>gui/GuideSceneWait.qml</file>
+        <file>gui/GuideSceneWake.qml</file>
+        <file>gui/GuideTab.qml</file>
+        <file>gui/GuidePlayer.qml</file>
+        <file>gui/GuideScene.qml</file>
+        <file>gui/GuideSceneQuickMenu.qml</file>
+        <file>gui/GuideSceneLink.qml</file>
         <file>gui/PadGlyph.qml</file>
         <file>gui/ActionHint.qml</file>
         <file>gui/ProfileShoulder.qml</file>

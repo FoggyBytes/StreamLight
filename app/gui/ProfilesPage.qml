@@ -485,6 +485,7 @@ FocusScope {
         font.family: Theme.family
         font.pixelSize: Theme.pxH2
         font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase; font.letterSpacing: 2 * Theme.uiScale
         color: Theme.text
     }
 
@@ -672,7 +673,8 @@ FocusScope {
                             font.family: Theme.family
                             font.pixelSize: Theme.pxSmall
                             font.weight: Font.DemiBold
-                            color: Theme.text3
+                            font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale
+                            color: Theme.text2
                         }
 
                         Item {

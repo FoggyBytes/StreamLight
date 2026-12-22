@@ -5,6 +5,24 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ----------------------------------------
+Version 9.4.0 - Show Me How (22/12/2026)
+----------------------------------------
+
+Works with any host. A guide inside the app that shows its features in motion, one lesson each, with the buttons of the controller you are holding.
+
+✨ NEW FEATURES:
+• Guide, a new tab in Settings — 23 short animated lessons in a list beside the picture: moving around, streaming, playing from the sofa, and what StreamTweak on the host adds. Each has three steps with the buttons to press, drawn for the controller or the keyboard in use and following your own shortcuts, and a button to the setting it is about; Back returns to the lesson. Left and right change step, X pauses, and with Reduce animations each step is a still picture
+
+🎨 UI:
+• Page titles, tabs and section titles in capitals — in Settings, the profiles and the StreamTweak section, where a section title was small and grey and read like any other row
+• Play on Home — the button that starts the last game said Play again; while the host is streaming it is still Resume
+• The Features list in a host's Setup tab names all that StreamTweak adds — the touch keyboard, Hue Sync, game wallpapers and store marks and the Tailscale address were missing, and the link speed is restored when you say so, not by itself
+
+🐛 FIXES:
+• The host page says Matching again while the host's link changes speed — since 9.0.0 that state was never shown there
+• Match host link speed no longer promises no packet loss — it cuts it by far, not to zero
+
+----------------------------------------
 Version 9.3.0 - At the Desk (22/12/2026)
 ----------------------------------------
 

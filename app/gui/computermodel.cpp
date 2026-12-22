@@ -1411,7 +1411,7 @@ QString ComputerModel::hostStageImage(int computerIndex) const
     if (computerIndex < 0 || computerIndex >= m_Computers.count())
         return QString();
     const QString path = data(index(computerIndex, 0), StageImageRole).toString();
-    // "@game" (08/12/2026) is Home's choice of the Play again wallpaper, not a file.
+    // "@game" (08/12/2026) is Home's choice of the last game's wallpaper, not a file.
     return path == QLatin1String("@game") ? QString() : path;
 }
 
@@ -2053,7 +2053,7 @@ QVariantMap ComputerModel::lastPlayedFor(int computerIndex) const
      * means, since it is the list the server accepts launches from. A game uninstalled on the
      * host disappears from apps.json at the next sync (SunshineSync removes managed entries
      * whose games are gone), and from here with it. Until 7.0.0 the block was then not drawn
-     * at all; now it stays, with "available" false, and the card greys Play again out and
+     * at all; now it stays, with "available" false, and the card greys Play out and
      * keeps the pad off it (09/10/2026): the record is still yours, only the launch is gone.
      *
      * ⚠️ By name and not by rec.appId, even though we stored one: ids move when the host

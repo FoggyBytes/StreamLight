@@ -132,6 +132,34 @@ FocusScope {
         currentPage = 3
     }
 
+    // Out of the Guide to what a lesson is about: Home, or the pages of the host Settings was opened
+    // for — Home as well when there is no host.
+    function leaveGuideFor(goes) {
+        var known = _settingsHostModel && _settingsHostIndex >= 0
+        if (known && goes === "profiles") openProfilesPage(_settingsHostModel, _settingsHostUuid, _settingsHostName)
+        else if (known && goes.indexOf("section:") === 0) {
+            _hsOpenOn = goes.substring(8)
+            openHostSection(_settingsHostUuid, _settingsHostModel, _settingsHostName)
+            _hsOpenOn = ""              // read by the page as it was made, above
+        }
+        else { showHome(); return }
+        _guideFrom = currentPage        // last: changing page clears it
+    }
+    // The page a lesson led to, while it is up: B there goes back to the lesson, not to Home. -1 = none.
+    property int    _guideFrom: -1
+    // The lesson last shown, for as long as the app runs: the Guide opens on it again.
+    property string guideLesson: ""
+    function _backToGuide() {
+        if (_guideFrom !== currentPage) return false
+        // Settings opens as it would for this host, but still leads back where it first came from.
+        var from = _settingsReturnPage
+        openSettings()
+        _settingsReturnPage = from
+        if (settingsLoader.item) settingsLoader.item.openGuide()
+        return true
+    }
+    property string _hsOpenOn: ""
+
     // Passed from HomeScreen when navigating to Apps. The host by uuid, its row read back when
     // needed: the page can stay up for a whole evening, and the host list moves under it
     // whenever a host is renamed, found or removed (6.3.1, see HomeScreen.hostIndexOf()).
@@ -159,6 +187,9 @@ FocusScope {
     // walks straight into the host. The card on Home says it too, from its own state.
     readonly property bool   _linkRestoreActive: homeLoader.item ? homeLoader.item.linkRestoreVisible : false
     readonly property bool   _linkRestoreDone:   homeLoader.item ? homeLoader.item.linkRestoreDone   : false
+    // The same header's «Matching», while the browsed host changes speed (lost in 9.0.0, back in 9.4.0).
+    readonly property bool   _hostLinkChanging:  !!(homeLoader.item && homeLoader.item.currentHost
+                                                    && homeLoader.item.currentHost.linkChanging === true)
 
     // Called from the Apps screen after any end of a stream, to remember that this host may
     // have a link to put back. Nothing happens now: the host holds the speed, and the question
@@ -246,16 +277,20 @@ FocusScope {
     // B / Escape: Settings → return page, Apps → Home, Home → propagate (quit).
     function _goBack() {
         if (currentPage === 2) {
+            // A setting a lesson of the Guide led to goes back to that lesson first (9.4.0).
+            if (settingsLoader.item && settingsLoader.item.backOut && settingsLoader.item.backOut()) return true
             currentPage = _settingsReturnPage
             return true
         }
         if (currentPage === 3) {
+            if (_backToGuide()) return true
             currentPage = 0
             return true
         }
         if (currentPage === 5) {
             var pp = profilesLoader.item
             if (pp && pp.backOut && pp.backOut()) return true
+            if (_backToGuide()) return true
             currentPage = 0
             return true
         }
@@ -385,6 +420,9 @@ FocusScope {
             } else if (currentPage === 3 && _hsModel && _hsIdx >= 0) {
                 // From the host section: that host, like from its host page.
                 mdl = _hsModel; idx = _hsIdx
+            } else if (currentPage === 5 && _profModel) {
+                // Back to the Guide from the profiles it led to (9.4.0).
+                mdl = _profModel; idx = _rowOf(_profModel, _profUuid)
             } else if (currentPage === 0 && homeLoader.item
                        && homeLoader.item.computerModel
                        && homeLoader.item.currentHostIndex >= 0) {
@@ -398,6 +436,7 @@ FocusScope {
                 _settingsHostUuid        = mdl.uuidAt(idx)
                 _settingsHostName        = currentPage === 1 ? _appsHostName
                     : currentPage === 3 ? _hsName
+                    : currentPage === 5 ? _profName
                     : (homeLoader.item.currentHost ? homeLoader.item.currentHost.name : "")
             } else {
                 _settingsProfileOverride = ({})
@@ -495,6 +534,9 @@ FocusScope {
             // "section:<action>": a prompt the StreamTweak section lent the bar (its Sessions tab).
             if (kind.indexOf("section:") === 0 && hostSectionLoader.item && hostSectionLoader.item.barAction)
                 hostSectionLoader.item.barAction(kind.substring(8))
+            // "settings:<action>": the Guide's prompts, lent by Settings (9.4.0).
+            else if (kind.indexOf("settings:") === 0 && settingsLoader.item)
+                settingsLoader.item.pageAction(kind.substring(9))
             // "apps:<action>": the host page's own prompts (9.0.0, AppsScreen.barHints).
             else if (kind.indexOf("apps:") === 0 && appsLoader.item && appsLoader.item.barAction)
                 appsLoader.item.barAction(kind.substring(5))
@@ -573,6 +615,7 @@ FocusScope {
     }
 
     onCurrentPageChanged: {
+        _guideFrom = -1
         Qt.callLater(_leaveLockedHostPage)      // back from Settings onto a locked host (#35)
         var cameFromApps = (_prevPage === 1)
         if (!Theme.reduceAnimations && !startupSplash.blocking && _prevPage !== currentPage) {
@@ -662,7 +705,7 @@ FocusScope {
         // Home» of 22/11.
         // ⚠️ 08/12/2026 (Marcello): the tile no longer changes with the focus. Options → Background
         // holds one of three: the colour (""), a picture from this PC, or "@game" — the wallpaper of
-        // the game Play again would start, the colour while there is none.
+        // the game Play would start, the colour while there is none.
         // 9.2.0 (issue #60): with Last played off "@game" is the colour, even while a game streams.
         readonly property string _stage: appShell._homeHost && appShell._homeHost.stageImage
                                          ? appShell._homeHost.stageImage : ""
@@ -842,6 +885,7 @@ FocusScope {
             transform: Translate { x: appShell._pageShift(3) }
             source: "qrc:/gui/HostSectionScreen.qml"
             onLoaded: {
+                item.openOn        = appShell._hsOpenOn       // before the host, which decides the tab
                 item.computerModel = appShell._hsModel
                 item.hostUuid      = appShell._hsUuid
                 item.hostName      = appShell._hsName
@@ -1037,6 +1081,8 @@ FocusScope {
             && settingsLoader.item
             && settingsLoader.item.bitrateResettable === true
         property var _hintsSettings: {
+            // The Guide's lesson lends its own (9.4.0).
+            if (settingsLoader.item && settingsLoader.item.pageHints) return settingsLoader.item.pageHints
             // LB/RB as one prompt (G1 D8.3, S33): the two glyphs, one word.
             var base = [
                 { btn: "A",  key: "Enter", act: qsTr("Change"),   kind: "change" },

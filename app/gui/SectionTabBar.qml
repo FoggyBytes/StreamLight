@@ -1,6 +1,7 @@
 import QtQuick 2.15
 
 import Theme 1.0
+import SystemProperties 1.0
 
 /*
  * ── The tab strip of Settings, as a component (6.0.0) ────────────────────────────────────
@@ -11,7 +12,8 @@ import Theme 1.0
  * until 8.8.0, which gave them one list in sections instead.)
  *
  * `tabs` is a list of { label } or { icon }, with `dim: true` for a tab that can be visited but
- * has nothing to show yet (8.0.0, the host section).
+ * has nothing to show yet (8.0.0, the host section), and `since: "x.y.z"` for a NEW beside the
+ * label in the release that added it (9.4.0).
  *
  * ⚠️ 9.0.0 (Settings «A · Schede», docs/mockups/vetro/SettingsVetroMockup.qml): the strip is a
  * PILL OF GLASS centred in the space it is given, the tabs inside it, the current one the accent
@@ -82,7 +84,10 @@ Item {
                     id: tab
                     readonly property bool _current: root.currentIndex === index
                     readonly property bool _icon: modelData.icon !== undefined
-                    readonly property real _content: _icon ? root._iconPx : tabLabel.implicitWidth
+                    readonly property string _since: modelData.since !== undefined ? modelData.since : ""
+                    readonly property bool _new: _since.length > 0 && SystemProperties.versionString === _since
+                    readonly property real _content: (_icon ? root._iconPx : tabLabel.implicitWidth)
+                                                     + (_new ? newBadge.implicitWidth + root._px(7) : 0)
 
                     width: _content + 2 * root._pad
                     height: pill.height - 2 * root._inset
@@ -105,6 +110,7 @@ Item {
 
                     Row {
                         anchors.centerIn: parent
+                        spacing: root._px(7)
                         // A tab with nothing to show yet (`dim`): greyed, still reachable.
                         opacity: modelData.dim === true ? (tab._current ? 0.6 : 0.4) : 1
 
@@ -116,7 +122,8 @@ Item {
                             font.family: Theme.family
                             font.pixelSize: root._fontPx
                             font.bold: true
-                            // In sentence case since S33 (04/12/2026, G5 D6): the uppercase spacing went.
+                            // In capitals again since 9.4.0 (G5 D6, 22/12/2026), spaced less than before S33.
+                            font.capitalization: Font.AllUppercase; font.letterSpacing: 0.8 * root.u
                             color: tab._current ? Theme.text : Theme.text2
                         }
                         Image {
@@ -132,6 +139,11 @@ Item {
                             smooth: true
                             mipmap: true
                             opacity: tab._current ? 1.0 : 0.55
+                        }
+                        NewBadge {
+                            id: newBadge
+                            anchors.verticalCenter: parent.verticalCenter
+                            since: tab._since
                         }
                     }
 

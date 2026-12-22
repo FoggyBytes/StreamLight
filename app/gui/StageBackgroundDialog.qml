@@ -23,7 +23,7 @@ import SdlGamepadKeyNavigation 1.0
  * popup changed only the theme on screen ("Background · Dark theme").
  *
  * ⚠️ 08/12/2026 (Marcello, variant A): three choices in the one row — Colour (Nebbia in the colour
- * below), Game (the wallpaper of the game Play again would start, stored as "@game"; the colour
+ * below), Game (the wallpaper of the game Play would start, stored as "@game"; the colour
  * while there is none) and a picture from this PC (Choose… and the recent ones). Home's tile no
  * longer changes with the focus, and Darkness starts at 0 %.
  *
@@ -69,7 +69,7 @@ Popup {
     readonly property int _tileR: Math.round(8 * Theme.k)
 
     property string hostName: ""
-    // The wallpaper of the game Play again would start (HomeScreen.continueHero), "" without one.
+    // The wallpaper of the game Play would start (HomeScreen.continueHero), "" without one.
     // Shown on the Game tile; what the host stores is the word "@game", never this picture.
     property string gameImage: ""
     // What the host is using now, per theme, so the current choices read as selected; and
@@ -292,7 +292,8 @@ Popup {
         font.family: Theme.family
         font.pixelSize: Theme.pxCaption
         font.weight: Font.Medium
-        color: Theme.text3
+        font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale
+        color: Theme.text2
     }
 
     // The shape a picture is cut to: the tile's own rounded rectangle.
@@ -366,7 +367,7 @@ Popup {
     /*
      * One theme's row of pictures (10/12/2026: the row that was the whole popup, now one per
      * theme). Three choices (Marcello, 08/12/2026, variant A): 0 the colour (Nebbia), 1 the game
-     * Play again would start ("@game"), 2 Choose…, then the recent pictures — a picture from this
+     * Play would start ("@game"), 2 Choose…, then the recent pictures — a picture from this
      * PC. The cursor only moves the ring; A picks.
      * Room for the cursor's ring (S5, Marcello 01/12/2026): the ring stands about 10 off a tile,
      * so the tiles stand 24 apart — it never meets a neighbour.
@@ -448,7 +449,7 @@ Popup {
                     onClicked: { prow.forceActiveFocus(); prow.cursor = 0; dlg._preview("", prow.lightTheme) }
                 }
             }
-            // The game Play again would start: its wallpaper, whichever game that is
+            // The game Play would start: its wallpaper, whichever game that is
             // (08/12/2026). Without one yet, the colour shows on Home. Not offered while Last
             // played is off (9.2.0).
             Choice {
@@ -609,7 +610,7 @@ Popup {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: dlg._lastPlayed ? qsTr("Your last game and Play again · this host")
+                    text: dlg._lastPlayed ? qsTr("Your last game and Play · this host")
                                           : qsTr("No last game · this host")
                     font.family: Theme.family
                     font.pixelSize: Theme.pxCaption

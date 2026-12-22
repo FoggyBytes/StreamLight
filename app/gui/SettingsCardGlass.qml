@@ -32,8 +32,7 @@ GlassPanel {
             if (kids[i] === card) break
             if (kids[i].visible) prev = kids[i]
         }
-        // S33 (04/12/2026): a title named «sectionTitle» (sentence case, G5 D6), or — on the tabs not reviewed
-        // yet — an uppercase Label, as before.
+        // S33 (04/12/2026): a title named «sectionTitle», or any uppercase Label standing there.
         return (prev && prev.font !== undefined
                 && (prev.objectName === "sectionTitle" || prev.font.capitalization === Font.AllUppercase)) ? prev : null
     }

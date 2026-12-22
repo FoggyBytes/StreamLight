@@ -163,8 +163,8 @@ NavigableDialog {
                             Label {
                                 text: modelData.title.toUpperCase() + " · " + grp.items.length
                                 font.family: Theme.family; font.pixelSize: Theme.pxCaption
-                                font.bold: true; font.letterSpacing: 1.4 * dlg._u
-                                color: grp.upgrade ? Theme.warning : Theme.text3
+                                font.bold: true; font.letterSpacing: dlg._u
+                                color: grp.upgrade ? Theme.warning : Theme.text2
                             }
                             Repeater {
                                 model: grp.items

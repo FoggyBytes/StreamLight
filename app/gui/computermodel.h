@@ -158,7 +158,7 @@ public:
     Q_INVOKABLE void requestGameArt(const QString& hostUuid, const QString& gameName);
     /// The host's picture for the theme in force (the `stageImage` role), "" when it has none —
     /// the host page's last fallback behind an entry with no wallpaper and no cover (9.0.0).
-    /// ⚠️ The role may also be "@game" (Home shows the Play again wallpaper, 08/12/2026): this
+    /// ⚠️ The role may also be "@game" (Home shows the last game's wallpaper, 08/12/2026): this
     /// returns "" for it, so a caller that wants a file gets one or nothing.
     Q_INVOKABLE QString hostStageImage(int computerIndex) const;
     Q_INVOKABLE void markUnlockSession(int computerIndex, bool begin);
@@ -219,7 +219,7 @@ public:
 
     /**
      * Options → Background with a row per theme (10/12/2026): what a theme's row shows — "" the
-     * colour, "@game" the Play again wallpaper, else a file — whichever theme is on screen; Light
+     * colour, "@game" the last game's wallpaper, else a file — whichever theme is on screen; Light
      * reads Dark's while the two are shared. The setter writes into the theme named, not the
      * one in force; an empty path is the colour (no picture). Shared = Light follows Dark (no stored Light picture).
      */

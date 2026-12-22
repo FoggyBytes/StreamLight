@@ -263,9 +263,10 @@ FocusScope {
                 height: tab._px(30)
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Streaming server")
-                color: Theme.text3
-                // S44: in sentence case, as the section's Card titles (S42)
+                color: Theme.text2
+                // S44: as the section's Card titles
                 font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
+                font.capitalization: Font.AllUppercase; font.letterSpacing: Theme.uiScale
             }
 
             Item {

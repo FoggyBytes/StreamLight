@@ -419,7 +419,7 @@ FocusScope {
     }
 
     // For the capture tool only: the selected host's page, as Open does — never through a key, so a
-    // script can never press Play again by mistake (03/12/2026: a stray Return launched a game).
+    // script can never press Play by mistake (03/12/2026: a stray Return launched a game).
     function devOpenHostPage(unused) { runAction("open") }
     // The same for the selected host's profiles (S30, 04/12/2026).
     function devOpenProfiles(unused) { runAction("profiles") }
@@ -652,7 +652,7 @@ FocusScope {
     /*
      * ── The host's desktop, straight from the card (9.3.0) ───────────────────────────────
      *
-     * The Desktop entry of the host's list, launched as Play again launches its game: the same
+     * The Desktop entry of the host's list, launched as Play launches its game: the same
      * guards, the same PIN pad on a locked host, the same cascade of settings, the same landing
      * on the host page when it ends.
      */
@@ -2303,7 +2303,7 @@ FocusScope {
         }
         // 9.0.0 «Copertina»: Up/Down walk host pill → Continue → dock, and back (Marcello,
         // 23/11/2026). Coming down from the pill the focus lands where the stage starts it —
-        // Play again / Resume when there is one (HostStage.resetFocus).
+        // Play / Resume when there is one (HostStage.resetFocus).
         Keys.onUpPressed: function(event) {
             if (homeScreen.focusZone === 1 && hostStage.moveVertical(-1)) { event.accepted = true; return }
             homeScreen.focusZone = 0
@@ -2730,7 +2730,7 @@ FocusScope {
                                ? qsTr("Link back to %1").arg(homeScreen.linkRestoreSpeed)
                                : qsTr("Ready")
         // 9.2.0 (issue #60): Options → Background → Last played off hands the stage no last game —
-        // no logo or name, no "Last played …", no Play again. A game streaming now still shows.
+        // no logo or name, no "Last played …", no Play. A game streaming now still shows.
         readonly property bool _lastShown: !_h || _h.showLastPlayed !== false
         lastPlayed:        (_h && _h.lastPlayed && _lastShown) ? _h.lastPlayed : ({})
         // Read again whenever the record moves (the comma keeps lastPlayed as a dependency).

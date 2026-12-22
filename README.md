@@ -56,14 +56,14 @@ Everything below is in the current release, whichever version first introduced i
 - **Games and Apps** *(5.9.0+)* — **LB / RB** switch the host page between the games and everything else: Desktop, Virtual Display, Steam Big Picture and the host's controls, which open with *Open* and never count hours. The page reopens on the section you last chose on that host *(6.3.0+)*; **LT / RT** move the host's profile
 - **Your own order** *(9.0.0+)* — **Start** or **P** sorts each section A–Z, by last launched or in your own order; the **right stick click** or **M** picks the selected entry up to carry it along the row or *(6.1.0+)* to the other section, remembered per host. The host's own controls stay on Apps
 - **Remote Input and Remote Monitor** *(5.9.0+)* — the host controls of Vibeshine and Vibepollo 2.0 open beside a running game, and their results and confirmation requests appear as messages and Yes/No questions rather than errors
-- **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play again** starts it without opening the library, and on the host page its cover says *Last played*. *(9.2.0+)* *Last played* Off in the host's *Options → Background* leaves the last game out of Home
-- **Desktop from Home** *(9.3.0+)* — a **Desktop** button beside *Play again* connects straight to the host's desktop without opening its library, and stands alone when there is no last game to show
+- **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play** starts it without opening the library, and on the host page its cover says *Last played*. *(9.2.0+)* *Last played* Off in the host's *Options → Background* leaves the last game out of Home
+- **Desktop from Home** *(9.3.0+)* — a **Desktop** button beside *Play* connects straight to the host's desktop without opening its library, and stands alone when there is no last game to show
 - **Play time** *(5.7.0+)* — how long you have streamed each game, beside its name under the selected cover and on its page. Filed under the game's name, so it survives a reinstall, and resettable from the game's page
-- **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play again*
+- **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play*
 - **Wake through a second network card** *(8.1.0+)* — the *Wake-on-LAN* tile in a host's Options takes the MAC address of another card of the same PC; **Wake** sends the magic packet to both
 - **Per-host backgrounds** — *(7.0.0+: a small popup that previews on Home)* a picture of your own, and *(9.0.0+)* how dark Home makes it, up to 60%. Without a picture Home shows a soft colour background, in your accent or a colour of your own — all in the host's *Options → Background*
 - **Your accent colour** *(7.0.0+: a palette of 24, previewed live)* — or any hex code. Status colours never follow it: online stays green, a pending link change amber, *Shutdown* red
-- **Light or dark** *(7.0.0+)* — *Dark*, *Light*, *System* or *Auto* (sunrise and sunset, or two set hours), switched from Home with the right stick click, and an interface scale of 90%, 100% or 110%
+- **Light or dark** *(7.0.0+)* — *Dark*, *Light*, *System* or *Auto* (sunrise and sunset, or two set hours), switched from the host's *Options* on Home too, and an interface scale of 90%, 100% or 110%
 - **Time, date and battery** in the top right of every screen, in the clock and date format you read
 
 **🎬 In-stream**
@@ -79,12 +79,13 @@ Everything below is in the current release, whichever version first introduced i
 - **PyroWave Test** *(7.0.0+)* — from the host's Options: measures the wired network to the host and this device's decoder, offers a bitrate for the target you pick, and lets later PyroWave streams send their frames at the pace it found. Needs Vibeshine or Vibepollo 2.0.1+
 
 **⚙️ Settings and profiles**
-- Nine tabs, pill-style selectors instead of dropdowns, inline subtitles instead of tooltips, and a bitrate slider with hold-to-accelerate and a **Default** prompt
-- **Per-host profiles** — as many named profiles per host as you like *(three before 8.0.0)*, each overriding resolution, frame rate, bitrate, HDR, YUV 4:4:4, codec, display mode, V-Sync, frame pacing, fractional V-Sync, VRR, audio, link matching and launch wait. Switchable from Home or the host page, in an order you set *(8.8.0+)*; on Home, **Start** (**W**) also opens a list of them *(8.7.1+)*
+- **Guide** *(9.4.0+)* — a tab of 23 short animated lessons, one per feature that is hard to find by itself: the picture on the right, three steps with the buttons to press under it, in the marks of your controller or the keys of your keyboard and with your own shortcuts, and a button to the setting it is about. Still pictures with *Reduce animations*
+- Ten tabs, pill-style selectors instead of dropdowns, inline subtitles instead of tooltips, and a bitrate slider with hold-to-accelerate and a **Default** prompt
+- **Per-host profiles** — as many named profiles per host as you like *(three before 8.0.0)*, each overriding resolution, frame rate, bitrate, HDR, YUV 4:4:4, codec, display mode, V-Sync, frame pacing, fractional V-Sync, VRR, audio, link matching and launch wait. Switchable from Home or the host page, in an order you set *(8.8.0+)*; on Home, **A** on the profile's name opens a list of them
 - **Per-game overrides** on top of the active profile, for the settings that vary by title
-- **Profiles in one list** *(8.8.0+)* — the host profile and per-game dialogs fill the window: on the left the profiles (or the game), on the right every setting in sections, each value a single badge that **A** opens into its choices
-- **Inherited values look inherited** *(6.0.0+)* — the accent marks only what a profile or a game changes, every row says where its value comes from, **Y** gives a row back, and **X** names a profile from eight ready-made names, or your own — with a controller, through the on-screen keyboard *(8.0.0+)*
-- A setting that cannot act says so wherever you meet it — greyed, with the reason on the line beneath, in Settings, in the profile and in the per-game dialog alike
+- **Profiles and games on their own pages** *(9.0.0+)* — *Profiles* on Home opens the host's profiles on the left and every setting of the selected one on the right, in sections; **View** (**G**) on a cover opens the same for that game
+- **Inherited values look inherited** *(6.0.0+)* — the accent marks only what a profile or a game changes, and a changed row says what it would be otherwise; **X** gives the row back and **Y** resets them all
+- A setting that cannot act says so wherever you meet it — greyed, with the reason on the line beneath, in Settings, in the profiles and on the game's page alike
 - Every change is written to disk the moment you make it
 - **Logs and cache** *(6.5.0+)* — *Settings → About* shows where logs, crash dumps and covers are kept and how much space they take, opens each folder and clears them after a confirmation. Logs and crash dumps can move to another folder, and the running log follows at once
 - **Update from the app** *(5.8.0+)* — *Settings → About* downloads a newer release when there is one and checks it against GitHub's checksum. *(8.6.0+)* *Install now* installs it with the controller alone: no setup wizard and no Windows permission prompt, a full-screen page follows the update, and StreamLight reopens by itself. A newer version is also announced at startup
@@ -119,13 +120,14 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host. *(9.2.1+)* With *Keep them on this device* the lights stay here from StreamLight's start until it closes
 
-## ✨ What's New in 9.3.0 — At the Desk
+## ✨ What's New in 9.4.0 — Show Me How
 
-Works with any host; StreamTweak 10.6.0 adds the touch keyboard.
+Works with any host.
 
-- **Desktop on Home** — a button beside *Play again* connects straight to the host's desktop, without opening its library; with *Last played* Off it stands alone
-- **A controller that is a proper mouse** — hold Start and the right stick moves the host's pointer smoothly, exact near the centre and fast at full tilt
-- **Buttons as on the ROG Ally** — RB left click, RT right click, the left stick the wheel, the D-pad the arrow keys, A Enter, B Esc — and View opens a keyboard on the host's screen, Windows' touch keyboard with StreamTweak 10.6.0
+- **Guide** — a new tab in Settings with 23 animated lessons: moving around, streaming, playing from the sofa, and what StreamTweak adds. Each shows the buttons to press on your controller or keyboard, and leads to the setting it is about
+- **Titles that stand out** — page titles, tabs and section titles are in capitals
+- **Play** — the button on Home that starts the last game is no longer *Play again*
+- **Fixed** — the host page says *Matching* again while the host's link changes speed
 
 *Older releases are in [changelog.txt](changelog.txt).*
 

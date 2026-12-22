@@ -173,7 +173,7 @@ public:
     // range and the default live in ComputerModel (HomeDimMax / HomeDimDefault), not here.
     int homeDim = -1;
     // Whether Home shows the last game played on this host — its logo or name, "Last played …"
-    // and Play again — and offers its wallpaper as a background (9.2.0, issue #60; Options →
+    // and Play — and offers its wallpaper as a background (9.2.0, issue #60; Options →
     // Background). Off: the tile shows the host's background and the dock only, and a stored
     // "@game" background reads as the colour. A game streaming right now is shown either way.
     bool showLastPlayed = true;

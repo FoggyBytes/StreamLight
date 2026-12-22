@@ -1,4 +1,4 @@
-; StreamLight 9.3.0 — Moonlight fork with StreamTweak integration.
+; StreamLight 9.4.0 — Moonlight fork with StreamTweak integration.
 ; SourceDir is the self-contained runtime built by build-arch.bat +
 ; manual windeployqt (see CLAUDE.md §3).
 #define AppName "StreamLight"
@@ -11,7 +11,7 @@
 ; Reading version.txt from here was considered and left alone: that file carries a UTF-8
 ; BOM and no trailing newline, so an ISPP FileRead would have to skip three bytes by
 ; position, which is a more fragile thing than one line to remember at release time.
-#define AppVersion "9.3.0"
+#define AppVersion "9.4.0"
 #define AppPublisher "FoggyBytes"
 #define AppURL "https://github.com/FoggyBytes/StreamLight"
 #define AppExeName "StreamLight.exe"
@@ -358,11 +358,13 @@ begin
   StreamTweakBulletsLabel.Caption :=
     // NB: this label has no WordWrap, so every bullet must stay on one line —
     // keep them at or under ~76 characters or they get clipped on the right.
-    '•  Link-speed matching — the host follows this device, no bufferbloat' + #13#10 +
+    // The same list as the Features card in HostSectionScreen.qml and the StreamLight page in
+    // StreamTweak's Installer.iss: a paired feature goes in all three.
+    '•  Link-speed matching — the host follows this device, before connecting' + #13#10 +
     '•  Seamless launch — waits for the game, flags it if Quit leaves it open' + #13#10 +
     '•  Wake the host and sign in with its PIN, from the sofa, on the pad' + #13#10 +
     '•  Live host metrics overlay (GPU, encoder, VRAM, temperature, CPU, network)' + #13#10 +
-    '•  NVIDIA Sentinel — protects your driver profile from NVIDIA App resets' + #13#10 +
+    '•  Windows'' touch keyboard on the host, opened from the controller' + #13#10 +
     '•  The host from the sofa — dashboard, sessions, library, apps, Sentinel' + #13#10 +
     '•  Game library sync, store badges, game logos and wallpapers' + #13#10 +
     '•  Session quality grading and charts, bitrate against your set target' + #13#10 +
