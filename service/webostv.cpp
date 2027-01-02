@@ -65,6 +65,7 @@ bool WebOsTv::connect(const QString& ip, int timeoutMs, QString* error, const QS
             *error = QStringLiteral("the TV presented a different certificate");
             return false;
         }
+        m_PinnedCert = pinnedCert.isEmpty() ? m_Ws.certHash() : pinnedCert;
         m_Endpoint = QStringLiteral("wss://%1:3001").arg(ip);
         return true;
     }

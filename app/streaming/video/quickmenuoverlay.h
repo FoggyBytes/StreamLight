@@ -39,6 +39,8 @@ public:
     void pointStick(int x, int y);
     // The D-pad: 0 up, 1 right, 2 down, 3 left.
     void pointDpad(int direction);
+    // Moves the selection around the wheel by delta steps (all 8 items).
+    void step(int delta);
     // A: the chosen command's keys to the host, then closed.
     void send();
 

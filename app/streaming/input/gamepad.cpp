@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <mutex>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -174,6 +175,7 @@ namespace {
 // Never hold this lock across SDL_AddTimer() or SDL_RemoveTimer().
 std::mutex s_PadMouseTimerLock;
 GamepadState* s_PadMouseSlots[MAX_GAMEPADS] = {};
+uint32_t s_PadMouseGen[MAX_GAMEPADS] = {};
 std::atomic<bool> s_PadMouseWindowHidden{false};
 }
 
@@ -184,9 +186,12 @@ void SdlInputHandler::setPadMouseWindowHidden(bool hidden)
 
 Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param)
 {
-    const int slot = static_cast<int>(reinterpret_cast<uintptr_t>(param));
+    const uintptr_t token = reinterpret_cast<uintptr_t>(param);
+    const int slot = static_cast<int>(token & 0xFFU);
+    const uint32_t gen = static_cast<uint32_t>((token >> 8) & 0xFFFFFFU);
     std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
-    GamepadState* gamepad = (slot >= 0 && slot < MAX_GAMEPADS) ? s_PadMouseSlots[slot] : nullptr;
+    GamepadState* gamepad = (slot >= 0 && slot < MAX_GAMEPADS && s_PadMouseGen[slot] == gen)
+            ? s_PadMouseSlots[slot] : nullptr;
     if (gamepad == nullptr) {
         return 0;
     }
@@ -423,17 +428,24 @@ void SdlInputHandler::startPadMouse(GamepadState* state)
     if (state->index < 0 || state->index >= MAX_GAMEPADS) {
         return;
     }
+    uint32_t gen = 0;
     {
         std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
+        uint32_t nextGen = (s_PadMouseGen[state->index] + 1U) & 0xFFFFFFU;
+        gen = nextGen == 0 ? 1U : nextGen;
+        s_PadMouseGen[state->index] = gen;
         s_PadMouseSlots[state->index] = state;
     }
+    const uintptr_t token = (static_cast<uintptr_t>(gen) << 8) | static_cast<uintptr_t>(state->index);
     state->mouseEmulationTimer = SDL_AddTimer(PadMouse::IntervalMs,
                                               SdlInputHandler::mouseEmulationTimerCallback,
-                                              reinterpret_cast<void*>(static_cast<uintptr_t>(state->index)));
+                                              reinterpret_cast<void*>(token));
     if (state->mouseEmulationTimer == 0) {
         std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
-        if (s_PadMouseSlots[state->index] == state) {
+        if (s_PadMouseSlots[state->index] == state && s_PadMouseGen[state->index] == gen) {
             s_PadMouseSlots[state->index] = nullptr;
+            uint32_t nextGen = (s_PadMouseGen[state->index] + 1U) & 0xFFFFFFU;
+            s_PadMouseGen[state->index] = nextGen == 0 ? 1U : nextGen;
         }
         return;
     }
@@ -454,6 +466,8 @@ void SdlInputHandler::stopPadMouse(GamepadState* state)
         std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
         if (state->index >= 0 && state->index < MAX_GAMEPADS && s_PadMouseSlots[state->index] == state) {
             s_PadMouseSlots[state->index] = nullptr;
+            uint32_t nextGen = (s_PadMouseGen[state->index] + 1U) & 0xFFFFFFU;
+            s_PadMouseGen[state->index] = nextGen == 0 ? 1U : nextGen;
         }
     }
     releasePadMouse(state);

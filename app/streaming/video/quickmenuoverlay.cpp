@@ -155,6 +155,14 @@ void QuickMenuOverlay::pointDpad(int direction)
     pick((direction * k_CommandCount / 4) % k_CommandCount);
 }
 
+void QuickMenuOverlay::step(int delta)
+{
+    if (!m_Active) {
+        return;
+    }
+    pick(((m_Selected + delta) % k_CommandCount + k_CommandCount) % k_CommandCount);
+}
+
 void QuickMenuOverlay::pick(int index)
 {
     if (index != m_Selected) {

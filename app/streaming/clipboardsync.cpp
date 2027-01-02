@@ -451,7 +451,11 @@ void ClipboardSync::onGetReply(const QString& reply, bool allowSensitive)
             return;
         }
 
-        const DWORD after = writeLocal(static_cast<HWND>(m_Owner), QString::fromStdString(utf8), sensitive);
+        QString localText = QString::fromStdString(utf8);
+        const DWORD after = writeLocal(static_cast<HWND>(m_Owner), localText, sensitive);
+        if (!localText.isEmpty()) {
+            cleanse(localText.data(), static_cast<size_t>(localText.size()) * sizeof(QChar));
+        }
         const size_t bytes = utf8.size();
         cleanse(utf8.data(), utf8.size());
         if (after == 0) {

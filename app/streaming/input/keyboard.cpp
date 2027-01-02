@@ -213,19 +213,20 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         return;
     }
 
-    // Quick menu: while open, block host keyboard input and let arrows/Enter/Space/Esc drive it.
+    // Quick menu: while open, block host keyboard input and step through all 8 wheel items.
     if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
         if (event->state == SDL_PRESSED && !event->repeat) {
             switch (event->keysym.sym) {
-            case SDLK_UP:        m_QuickMenu->pointDpad(0); break;
-            case SDLK_RIGHT:     m_QuickMenu->pointDpad(1); break;
-            case SDLK_DOWN:      m_QuickMenu->pointDpad(2); break;
-            case SDLK_LEFT:      m_QuickMenu->pointDpad(3); break;
+            case SDLK_UP:
+            case SDLK_LEFT:      m_QuickMenu->step(-1); break;
+            case SDLK_DOWN:
+            case SDLK_RIGHT:     m_QuickMenu->step(1);  break;
+            case SDLK_TAB:       m_QuickMenu->step((event->keysym.mod & KMOD_SHIFT) ? -1 : 1); break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
-            case SDLK_SPACE:     m_QuickMenu->send();       break;
+            case SDLK_SPACE:     m_QuickMenu->send();   break;
             case SDLK_ESCAPE:
-            case SDLK_BACKSPACE: m_QuickMenu->close();      break;
+            case SDLK_BACKSPACE: m_QuickMenu->close();  break;
             default: break;
             }
         }
