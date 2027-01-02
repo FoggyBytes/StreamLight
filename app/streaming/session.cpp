@@ -268,6 +268,7 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
     statusEvent.type = SDL_USEREVENT;
     statusEvent.user.code = SDL_CODE_CONNECTION_STATUS_UPDATE;
     statusEvent.user.data1 = reinterpret_cast<void*>(static_cast<intptr_t>(connectionStatus));
+    statusEvent.user.data2 = s_ActiveSession;
     SDL_PushEvent(&statusEvent);
 }
 
@@ -3421,7 +3422,9 @@ void Session::exec()
                 revealWindowNow();
                 break;
             case SDL_CODE_CONNECTION_STATUS_UPDATE:
-                handleConnectionStatusUpdate(static_cast<int>(reinterpret_cast<intptr_t>(event.user.data1)));
+                if (event.user.data2 == this) {
+                    handleConnectionStatusUpdate(static_cast<int>(reinterpret_cast<intptr_t>(event.user.data1)));
+                }
                 break;
             default:
                 SDL_assert(false);

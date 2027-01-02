@@ -130,7 +130,6 @@ public:
     void updateOverlayCard(OverlayType type, const OverlayCard& card);
     // The Quick menu's wheel (9.2.0).
     void updateOverlayWheel(OverlayType type, const OverlayWheel& wheel);
-    void setOverlayTextUpdated(OverlayType type);
     void setOverlayState(OverlayType type, bool enabled);
     SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
 
@@ -190,6 +189,8 @@ private:
     OverlayCard m_Cards[OverlayMax];
     // Monotonic per-overlay version under m_ContentLock so stale paints never publish after disable/update.
     quint64 m_Generation[OverlayMax] = {};
+    // Lock order: m_DispatchLock -> m_ContentLock. m_DispatchLock serializes renderer notifications.
+    QMutex m_DispatchLock;
     mutable QMutex m_ContentLock;
     // Widest value each slot has shown in this session — bar parts by key, card rows by label.
     // The bar is centred and the card can sit in the right corner, so a width that followed

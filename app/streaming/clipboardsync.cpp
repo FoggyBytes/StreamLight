@@ -146,13 +146,17 @@ namespace
     // Returns the clipboard sequence number after the write, or 0 when it failed.
     DWORD writeLocal(HWND owner, const QString& text, bool sensitive)
     {
+        if (!openClipboard(owner))
+            return 0;
+
         // Windows apps expect CRLF; whatever the other side sent, normalise it.
         QString crlf = text;
         crlf.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
         std::wstring w = crlf.toStdWString();
+        if (!crlf.isEmpty() && crlf.isDetached()) {
+            cleanse(crlf.data(), static_cast<size_t>(crlf.size()) * sizeof(QChar));
+        }
 
-        if (!openClipboard(owner))
-            return 0;
         bool ok = EmptyClipboard() && put(CF_UNICODETEXT, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
         if (ok) {
             const DWORD zero = 0;
@@ -166,7 +170,9 @@ namespace
             }
         }
         CloseClipboard();
-        SecureZeroMemory(&w[0], w.size() * sizeof(wchar_t));
+        if (!w.empty()) {
+            cleanse(w.data(), w.size() * sizeof(wchar_t));
+        }
         return ok ? GetClipboardSequenceNumber() : 0;
     }
 

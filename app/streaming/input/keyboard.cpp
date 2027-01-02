@@ -558,8 +558,8 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
     if (event->state == SDL_PRESSED) {
         m_KeysDown.insert(MAKE_KEYPRESS_STATE(keyCode, modifiers, flags));
     }
-    else {
-        m_KeysDown.remove(MAKE_KEYPRESS_STATE(keyCode, modifiers, flags));
+    else if (!m_KeysDown.remove(MAKE_KEYPRESS_STATE(keyCode, modifiers, flags))) {
+        return;
     }
 
     LiSendKeyboardEvent2(keyCode,

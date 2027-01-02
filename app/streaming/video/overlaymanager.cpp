@@ -361,15 +361,6 @@ void OverlayManager::updateOverlayCard(OverlayType type, const OverlayCard& card
     }
 }
 
-void OverlayManager::setOverlayTextUpdated(OverlayType type)
-{
-    // Only update the overlay state if it's enabled. If it's not enabled,
-    // the renderer has already been notified by setOverlayState().
-    if (isOverlayEnabled(type)) {
-        notifyOverlayUpdated(type);
-    }
-}
-
 void OverlayManager::setOverlayState(OverlayType type, bool enabled)
 {
     {
@@ -400,6 +391,7 @@ SDL_Surface* OverlayManager::getUpdatedOverlaySurface(OverlayType type)
 
 void OverlayManager::setOverlayRenderer(IOverlayRenderer* renderer)
 {
+    QMutexLocker dispatchLock(&m_DispatchLock);
     m_Renderer = renderer;
 }
 
@@ -448,8 +440,11 @@ void OverlayManager::setViewportSize(int width, int height)
 
 void OverlayManager::notifyOverlayUpdated(OverlayType type)
 {
-    if (m_Renderer == nullptr) {
-        return;
+    {
+        QMutexLocker dispatchLock(&m_DispatchLock);
+        if (m_Renderer == nullptr) {
+            return;
+        }
     }
 
     // Snapshot state under m_ContentLock; build*Surface acquires m_ContentLock internally.
@@ -475,27 +470,39 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         }
     }
 
-    // Exchange the old surface with the new one unless superseded by a newer update or state flip.
+    // Serialize renderer entry with m_DispatchLock -> m_ContentLock so two threads never
+    // interleave notifyOverlayUpdated() calls on shared renderer staging textures.
     SDL_Surface* oldSurface = nullptr;
     {
-        QMutexLocker lock(&m_ContentLock);
-        const bool stale = enabled
-                ? (m_Generation[type] != gen || !m_Overlays[type].enabled)
-                : m_Overlays[type].enabled;
-        if (stale) {
-            lock.unlock();
+        QMutexLocker dispatchLock(&m_DispatchLock);
+        if (m_Renderer == nullptr) {
+            dispatchLock.unlock();
             if (newSurface != nullptr) {
                 SDL_FreeSurface(newSurface);
             }
             return;
         }
-        oldSurface = (SDL_Surface*)SDL_AtomicSetPtr(
-            (void**)&m_Overlays[type].surface,
-            newSurface);
-    }
+        {
+            QMutexLocker lock(&m_ContentLock);
+            const bool stale = enabled
+                    ? (m_Generation[type] != gen || !m_Overlays[type].enabled)
+                    : m_Overlays[type].enabled;
+            if (stale) {
+                lock.unlock();
+                dispatchLock.unlock();
+                if (newSurface != nullptr) {
+                    SDL_FreeSurface(newSurface);
+                }
+                return;
+            }
+            oldSurface = (SDL_Surface*)SDL_AtomicSetPtr(
+                (void**)&m_Overlays[type].surface,
+                newSurface);
+        }
 
-    // Notify the renderer outside m_ContentLock so it may call getUpdatedOverlaySurface().
-    m_Renderer->notifyOverlayUpdated(type);
+        // Notify the renderer outside m_ContentLock so it may call isOverlayEnabled().
+        m_Renderer->notifyOverlayUpdated(type);
+    }
 
     // Free the old surface
     if (oldSurface != nullptr) {
