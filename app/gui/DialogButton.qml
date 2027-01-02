@@ -17,6 +17,8 @@ Button {
     property bool danger: false
     // ⚠️ Unused since the grammar: the label is Theme.pxBody (pxTitle when big). Kept for callers.
     property int fontSize: 15
+    // What A does, for the status bar, where the label is a value and not a verb (9.5.0).
+    property string prompt: ""
     signal activated()
 
     // ⚠️ Do not set width/height on an instance of this. Two dialogs used to (108 and 190),

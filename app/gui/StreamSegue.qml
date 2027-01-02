@@ -19,11 +19,8 @@ Item {
     id: streamSegue
 
     // G2 D8: behind the curtain the app is silent, but for the launch itself. The PIN pad (the
-    // unlock session runs through here) keeps its sounds.
-    Item {
-        Component.onCompleted: UiSound.hushed = !streamSegue.unlockMode
-        Component.onDestruction: UiSound.hushed = false
-    }
+    // unlock session runs through here) keeps its sounds. Read by main.qml's stack.
+    readonly property bool hushesSounds: !unlockMode
 
     // So Esc reaches us: it is the keyboard half of "show me the host now", the other half
     // being B on the pad. Nothing else on this screen takes focus.

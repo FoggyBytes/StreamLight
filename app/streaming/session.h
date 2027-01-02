@@ -18,6 +18,7 @@
 #include "video/overlaymanager.h"
 #include "../HostMetricsPoller.h"
 #include "clipboardsync.h"
+#include "micshare.h"
 #include "../backend/linkmatcher.h"
 #include "../backend/launchgate.h"
 #include "launchcurtain.h"
@@ -208,6 +209,17 @@ public:
     // A one-line notice from the shared clipboard (6.3.0, §79), in the status corner for 4 s.
     // It gives way to what already uses that corner — a connection warning, another notice.
     void showClipboardNotice(const QString& text);
+
+    // The microphone shortcut (9.5.0): mutes, unmutes, or asks again for a microphone that could
+    // not be shared. False, and nothing done, while sharing is off in Settings: it never opens one by surprise.
+    // pad: the one the combination was pressed on, null from the keyboard — the notice shows its buttons.
+    bool toggleMicrophone(SDL_GameController* pad);
+
+    // Its tile in the Stream Settings panel: what it says, and ▲▼ on it. There Off can be turned on,
+    // for this stream only: it is a control, not a combination hit by chance.
+    struct MicrophoneTile { QString value, hint; bool locked; };
+    MicrophoneTile microphoneTile() const;
+    void changeMicrophone();
     Q_PROPERTY(QStringList launchWarnings MEMBER m_LaunchWarnings NOTIFY launchWarningsChanged);
 
     static
@@ -503,6 +515,10 @@ private:
 
     // In the status corner for 4 s, over whatever is there.
     void showNotice(const QByteArray& text);
+    bool canShareMicrophone() const;
+    void startMicrophone();
+    void microphoneChanged();
+    void noteMicrophone(bool muted);
     void fadeNotice(int id, int step);
     void showConnectionWarning();
 
@@ -692,6 +708,10 @@ private:
     Overlay::OverlayManager m_OverlayManager;
     HostMetricsPoller*       m_HostMetricsPoller      = nullptr;
     ClipboardSync*           m_ClipboardSync          = nullptr;
+    MicShare*                m_MicShare               = nullptr;   // only while sharing is on
+    bool                     m_MicMuted               = false;     // and after this stream, for a reconnect
+    bool                     m_MicThisStream          = false;     // turned on from the panel, sharing off in Settings
+    int                      m_MicGlyphs              = -1;        // the GlyphSet its notice is drawn with; -1 = keys
     // The notice in the status corner, by number, while nothing has written over it: 0 = none.
     // Cleared from the connection-status callback (another thread), hence atomic; so is whether
     // that callback's last word was "poor".

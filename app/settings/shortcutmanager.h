@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QQmlEngine>
+#include <QSettings>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -36,6 +37,8 @@ public:
         KB_PAUSE,
         // 9.2.0: the Bar on its own key (Ctrl+Alt+Shift+B). KB_STATS is the Card's since then.
         KB_BAR,
+        // 9.5.0: mute and unmute the microphone shared with the host (Ctrl+Alt+Shift+N).
+        KB_MIC,
         KB_COUNT
     };
     Q_ENUM(KbAction)
@@ -65,6 +68,7 @@ public:
         PAD_PAUSE,          // appended for the same reason as KB_PAUSE
         PAD_BAR,
         PAD_QUICK_MENU,
+        PAD_MIC,            // 9.5.0
         PAD_COUNT
     };
     Q_ENUM(PadAction)
@@ -91,11 +95,16 @@ public:
     static KbBinding  loadKb(int action);
     static PadBinding loadPad(int action);
 
+    // For the stream's notices: the keys in words ("Ctrl + Alt + Shift + N"), the pad's buttons as
+    // their Limelight flags, in the order Settings shows them. Empty when the shortcut is Off.
+    static QString keyboardText(int action);
+    static QList<int> gamepadButtons(int action);
+
     // --- QML model accessors (Settings UI) ---
     Q_INVOKABLE QVariantList keyboardModel();
     Q_INVOKABLE QVariantList gamepadModel();
 
-    Q_INVOKABLE QString modifierLabel(int modifiers);
+    Q_INVOKABLE static QString modifierLabel(int modifiers);
     // Decompose a button mask into [{ key, label }] for chip rendering.
     Q_INVOKABLE QVariantList describeGamepadMask(int mask);
     // Full catalogue of bindable digital buttons [{ flag, key, label, system }]
@@ -149,6 +158,7 @@ private:
 
     // 9.2.0: the stored bindings of 9.1.x carried onto the D-pad combinations once (§122.2).
     static void migrateOnce();
+    static void giveMicrophoneAPlace(QSettings& settings);
     // The D-pad side a following Card / Quick menu takes now.
     static int followMask(int action);
     static bool canFollow(int action) { return action == PAD_STATS || action == PAD_QUICK_MENU; }

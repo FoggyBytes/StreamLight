@@ -730,7 +730,7 @@ FocusScope {
                                 font.family: Theme.family; font.pixelSize: Theme.pxSmall; font.bold: true
                                 color: Theme.inkText
                             }
-                            ThemedSlider {
+                            BitrateSlider {
                                 id: brSlider
                                 visible: row.key === "bitrate"
                                 enabled: visible && row.on
@@ -740,13 +740,11 @@ FocusScope {
                                 width: page._px(240)
                                 from: logic.brFrom
                                 to: logic.brTo
-                                stepSize: logic.brStep
-                                snapMode: Slider.SnapAlways
+                                step: logic.brStep
                                 value: row.key === "bitrate" ? (logic.eff("bitrate") || logic.brFrom) : 0
                                 onMoved: brSave.restart()
+                                onEdited: brSave.restart()
                                 onActiveFocusChanged: if (activeFocus) { page.zone = "sheet"; page.idx = index }
-                                Keys.onLeftPressed: function(e) { decrease(); brSave.restart(); e.accepted = true }
-                                Keys.onRightPressed: function(e) { increase(); brSave.restart(); e.accepted = true }
                                 // Written once the slider stops: every step of a drag would be a write.
                                 Timer { id: brSave; interval: 400; onTriggered: logic._set("bitrate", brSlider.value) }
                             }

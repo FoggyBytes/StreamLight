@@ -207,6 +207,8 @@ Item {
     readonly property bool _hostReady: online && paired && !statusUnknown && !linkChanging
     readonly property bool _panelActionEnabled: _panelActionReachable && _hostReady
     readonly property bool _onContinue: actionIndex === actions.length
+    // On the game in progress: X stops it (G1, X is the focused entry's other action; 9.5.0).
+    readonly property bool canStop: _onContinue && _hasRunning && _hostReady
     // Desktop's place is always the one after Continue's, drawn or not.
     readonly property int  _desktopIndex: actions.length + 1
     readonly property bool _onDesktop: actionIndex === _desktopIndex

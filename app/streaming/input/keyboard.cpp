@@ -82,6 +82,12 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
         Session::get()->togglePerfOverlay(StreamingPreferences::OVL_BAR);
         break;
 
+    case KeyComboMicrophone:
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected microphone combo");
+        Session::get()->toggleMicrophone(nullptr);
+        break;
+
     case KeyComboToggleMouseMode:
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected mouse mode toggle combo");
@@ -173,11 +179,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
             if (m_QuickMenu != nullptr) {
                 m_QuickMenu->close();
             }
-            SDL_GameController* pad = nullptr;
-            for (int i = 0; i < MAX_GAMEPADS && pad == nullptr; i++) {
-                pad = m_GamepadState[i].controller;
-            }
-            m_StreamSettings->open(pad);
+            m_StreamSettings->open(firstGamepad());
         }
         break;
 

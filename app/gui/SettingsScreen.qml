@@ -1545,7 +1545,7 @@ FocusScope {
                                             StreamingPreferences.fps)
                             }
 
-                            ThemedSlider {
+                            BitrateSlider {
                                 id: bitrateSlider
                                 anchors.right: bitrateValueLabel.left
                                 anchors.rightMargin: settingsScreen._px(12)
@@ -1556,8 +1556,7 @@ FocusScope {
                                 // onValueChanged writes the clamped figure back.
                                 from: settingsScreen._pyroWave ? 5000 : 500
                                 to: StreamingPreferences.getMaxBitrate(StreamingPreferences.videoCodecConfig)
-                                stepSize: settingsScreen._pyroWave ? 5000 : 500
-                                snapMode: Slider.SnapAlways
+                                step: settingsScreen._pyroWave ? 5000 : 500
                                 value: StreamingPreferences.bitrateKbps
 
                                 onValueChanged: {
@@ -1569,67 +1568,20 @@ FocusScope {
                                     }
                                 }
                                 onMoved:        { StreamingPreferences.autoAdjustBitrate = false }
+                                onEdited:       { StreamingPreferences.autoAdjustBitrate = false }
 
                                 // A slider reports every step of a drag, so saving on each one
                                 // would write the whole preference set dozens of times to cross
                                 // the track. The write waits for the movement to stop instead.
                                 //
-                                // ⚠️ It has to hang off valueChanged and not moved(): the
-                                // keyboard/pad path below sets `value` directly, and moved() only
-                                // fires for mouse, wheel and the control's own key handling.
+                                // ⚠️ It has to hang off valueChanged and not moved(), which fires
+                                // for the mouse only: the keys have edited().
                                 Timer {
                                     id: bitrateSaveTimer
                                     interval: 600
                                     onTriggered: StreamingPreferences.save()
                                 }
 
-                                // Hold-to-accelerate on ◀/▶: tap = ±0.5 Mbps, hold ramps 1×→20×.
-                                property int  _accelDir: 0       // -1 / 0 / +1
-                                property int  _accelTicks: 0
-
-                                Timer {
-                                    id: bitrateAccelTimer
-                                    interval: 60
-                                    repeat: true
-                                    onTriggered: {
-                                        if (bitrateSlider._accelDir === 0) { stop(); return }
-                                        bitrateSlider._accelTicks++
-                                        var mult = Math.min(20, 1 + Math.floor(bitrateSlider._accelTicks / 4))
-                                        var delta = bitrateSlider._accelDir * bitrateSlider.stepSize * mult
-                                        var v = Math.max(bitrateSlider.from,
-                                                Math.min(bitrateSlider.to, bitrateSlider.value + delta))
-                                        if (v !== bitrateSlider.value) {
-                                            bitrateSlider.value = v
-                                            StreamingPreferences.autoAdjustBitrate = false
-                                        }
-                                    }
-                                }
-
-                                function _startAccel(dir) {
-                                    var v = Math.max(from, Math.min(to, value + dir * stepSize))
-                                    if (v !== value) { value = v; StreamingPreferences.autoAdjustBitrate = false }
-                                    _accelDir   = dir
-                                    _accelTicks = 0
-                                    bitrateAccelTimer.start()
-                                }
-                                function _stopAccel() {
-                                    _accelDir = 0
-                                    _accelTicks = 0
-                                    bitrateAccelTimer.stop()
-                                }
-
-                                Keys.onPressed: function(event) {
-                                    if (event.isAutoRepeat) { event.accepted = true; return }
-                                    if (event.key === Qt.Key_Left)  { _startAccel(-1); event.accepted = true }
-                                    if (event.key === Qt.Key_Right) { _startAccel(+1); event.accepted = true }
-                                }
-                                Keys.onReleased: function(event) {
-                                    if (event.isAutoRepeat) { event.accepted = true; return }
-                                    if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-                                        _stopAccel()
-                                        event.accepted = true
-                                    }
-                                }
                             }
 
                             Label {
@@ -1637,7 +1589,8 @@ FocusScope {
                                 anchors.right: parent.right
                                 anchors.rightMargin: settingsScreen._px(16)
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: (StreamingPreferences.bitrateKbps / 1000).toFixed(0) + " Mbps"
+                                // With the half, when there is one: a step is 0.5 (9.5.0).
+                                text: (StreamingPreferences.bitrateKbps / 1000).toFixed(StreamingPreferences.bitrateKbps % 1000 ? 1 : 0) + " Mbps"
                                 font.family: Theme.family
                                 font.pixelSize: Theme.pxSmall
                                 font.bold: true
@@ -6298,7 +6251,12 @@ FocusScope {
                                 // 8.4.0: the panel's sixth tile, last on the right (ROW_PADMOUSE).
                                 { label: "Mouse control",
                                   value: StreamingPreferences.gamepadMouse ? "On" : "Off",
-                                  hint: "Hold Start", locked: false, gauge: -1 }
+                                  hint: "Hold Start", locked: false, gauge: -1 },
+                                // 9.5.0: the seventh (ROW_MIC). In the stream, also Muted.
+                                { label: "Microphone",
+                                  value: StreamingPreferences.shareMicrophone ? "On" : "Off",
+                                  hint: StreamingPreferences.shareMicrophone ? "At once" : "For this stream",
+                                  locked: false, gauge: -1 }
                             ]
 
                             x: (overlayScreen.width - width) / 2

@@ -2,6 +2,7 @@
 #include <QSysInfo>
 #include "session.h"
 #include "settings/playtime.h"
+#include "settings/shortcutmanager.h"
 #include "settings/streamingpreferences.h"
 #include "settings/theme.h"
 #include "streaming/streamutils.h"
@@ -2348,6 +2349,101 @@ void Session::showClipboardNotice(const QString& text)
         showNotice(text.toUtf8());
 }
 
+// Never behind a PIN unlock, and only where the StreamTweak integration is on.
+bool Session::canShareMicrophone() const
+{
+    return !m_UnlockMode && m_StreamTweakEnabled && m_HostMetricsPoller != nullptr && !m_EventLoopDone;
+}
+
+// The clipboard's conditions, its thread and its guard (9.5.0, issue #68).
+void Session::startMicrophone()
+{
+    if (m_MicShare != nullptr || !canShareMicrophone())
+        return;
+    SDL_GameController* pad = m_InputHandler ? m_InputHandler->firstGamepad() : nullptr;
+    m_MicGlyphs = pad ? StreamSettingsOverlay::glyphsFor(pad) : -1;
+
+    m_MicShare = new MicShare(m_Computer->activeAddress.address(), m_Computer->name, m_Preferences->microphone, m_MicMuted, this);
+    connect(m_HostMetricsPoller, &HostMetricsPoller::hostMicSession, m_MicShare, &MicShare::onHostSession);
+    connect(m_HostMetricsPoller, &HostMetricsPoller::hostRefused, m_MicShare, &MicShare::onHostRefused);
+    connect(m_MicShare, &MicShare::changed, this, &Session::microphoneChanged);
+    connect(m_MicShare, &MicShare::live, this, [this]() { noteMicrophone(false); });
+    connect(m_MicShare, &MicShare::muted, this, [this]() { noteMicrophone(true); });
+    connect(m_MicShare, &MicShare::problem, this, [this](const QString& text) { showNotice(text.toUtf8()); });
+    m_MicShare->start();
+}
+
+bool Session::toggleMicrophone(SDL_GameController* pad)
+{
+    if (!m_MicShare)
+        return false;
+    m_MicGlyphs = pad ? StreamSettingsOverlay::glyphsFor(pad) : -1;
+    m_MicShare->toggleMuted();
+    return true;
+}
+
+void Session::changeMicrophone()
+{
+    if (m_MicShare) {
+        m_MicShare->toggleMuted();
+        return;
+    }
+    m_MicThisStream = true;
+    startMicrophone();
+}
+
+Session::MicrophoneTile Session::microphoneTile() const
+{
+    if (!canShareMicrophone())
+        return { QStringLiteral("Off"), QStringLiteral("Needs StreamTweak"), true };
+    if (!m_MicShare)
+        return { QStringLiteral("Off"), QStringLiteral("For this stream"), false };
+
+    const QString wanted = m_MicShare->isMuted() ? QStringLiteral("Muted") : QStringLiteral("On");
+    const QString reason = m_MicShare->reason();
+    switch (m_MicShare->status()) {
+    case MicShare::Starting: return { wanted, QStringLiteral("Connecting…"), false };
+    case MicShare::Failed:   return { QStringLiteral("Off"), reason, m_MicShare->needsHost() };
+    default:                 return { wanted, reason.isEmpty() ? QStringLiteral("At once") : reason, false };
+    }
+}
+
+// Before the notice that goes with it, which stands above the icon.
+void Session::microphoneChanged()
+{
+    if (m_MicShare)
+        m_MicMuted = m_MicShare->isMuted();
+    m_OverlayManager.setMicMuted(m_MicShare != nullptr && m_MicShare->status() == MicShare::Muted);
+    if (m_InputHandler)
+        m_InputHandler->refreshStreamSettings();
+}
+
+// What mutes and unmutes the microphone, on what is in the user's hands. Empty when it is off.
+static QString microphoneShortcut(int glyphs)
+{
+    if (glyphs < 0)
+        return ShortcutManager::keyboardText(ShortcutManager::KB_MIC);
+
+    const StreamingPreferences::GlyphSet chosen = StreamingPreferences::get()->glyphSet;
+    const auto set = chosen != StreamingPreferences::GS_AUTO ? chosen : static_cast<StreamingPreferences::GlyphSet>(glyphs);
+    QStringList buttons;
+    for (int flag : ShortcutManager::gamepadButtons(ShortcutManager::PAD_MIC))
+        buttons << Overlay::OverlayManager::glyph(StreamSettingsOverlay::buttonIcon(set, flag));
+    return buttons.join(QLatin1Char(' '));
+}
+
+void Session::noteMicrophone(bool muted)
+{
+    // With the Stream Settings panel open its tile says it, and the panel may cover this corner.
+    if (m_OverlayManager.isOverlayEnabled(Overlay::OverlayStreamSettings))
+        return;
+    const QString keys = microphoneShortcut(m_MicGlyphs);
+    QString text = muted ? QStringLiteral("Microphone muted") : QStringLiteral("Microphone on");
+    if (!keys.isEmpty())
+        text += QStringLiteral("\n%1  to %2").arg(keys, muted ? QStringLiteral("unmute") : QStringLiteral("mute"));
+    showNotice(text.toUtf8());
+}
+
 void Session::showNotice(const QByteArray& text)
 {
     const int id = ++m_LastNotice;
@@ -2725,6 +2821,10 @@ bool Session::startConnectionAsync()
         }, Qt::QueuedConnection);
     }
 
+    // This device's microphone on the host (9.5.0, issue #68). Off unless turned on.
+    if (m_Preferences->shareMicrophone || m_MicThisStream)
+        QMetaObject::invokeMethod(this, &Session::startMicrophone, Qt::QueuedConnection);
+
     // The play-time clock starts here too — same moment, deliberately different conditions.
     //
     // ⚠️ NOT gated on m_StreamTweakEnabled, unlike everything above: the hours are the
@@ -2820,6 +2920,8 @@ Session* Session::createRetrySession()
     // ordinary stream: its window revealed over the pad, showing the host's logon screen, and the
     // pad's keys sent to the host. setUnlockMode() is the only state QML sets on a Session.
     session->m_UnlockMode = m_UnlockMode;
+    session->m_MicMuted = m_MicMuted;
+    session->m_MicThisStream = m_MicThisStream;
     return session;
 }
 
@@ -2975,6 +3077,9 @@ Session* Session::createReconfiguredSession()
 
     Session* session = new Session(m_Computer, m_App, prefs);
     prefs->setParent(session);
+    // ⚠️ A muted microphone must not come back open because the resolution changed (9.5.0).
+    session->m_MicMuted = m_MicMuted;
+    session->m_MicThisStream = m_MicThisStream;
     return session;
 }
 
@@ -3152,6 +3257,10 @@ void Session::exec()
 
             if (m_HostMetricsPoller)
                 m_HostMetricsPoller->stop();   // see the note where it is created
+            // No window, no stream: nor may a microphone stay open, or open now.
+            m_EventLoopDone = true;
+            if (m_MicShare)
+                m_MicShare->finish();
             delete m_InputHandler;
             m_InputHandler = nullptr;
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -3326,6 +3435,8 @@ void Session::exec()
             // reports a clipboard change only when the window regains focus (§79.5b).
             if (m_ClipboardSync)
                 m_ClipboardSync->poll();
+            if (m_MicShare)
+                m_MicShare->poll();
             presence.runCallbacks();
             continue;
         }
@@ -3344,12 +3455,16 @@ void Session::exec()
 #endif
             if (m_ClipboardSync)
                 m_ClipboardSync->poll();
+            if (m_MicShare)
+                m_MicShare->poll();
             presence.runCallbacks();
             continue;
         }
 #endif
         if (m_ClipboardSync)
             m_ClipboardSync->poll();
+        if (m_MicShare)
+            m_MicShare->poll();
 
         switch (event.type) {
         case SDL_QUIT:
@@ -3677,6 +3792,10 @@ void Session::exec()
 
                 m_ReplacingVideoDecoder = false;
 
+                // The muted microphone is drawn once, not every second as the card is: its picture
+                // went with the old renderer (9.5.0).
+                m_OverlayManager.refreshMicMuted();
+
                 // As of SDL 2.0.12, SDL_RecreateWindow() doesn't carry over mouse capture
                 // or mouse hiding state to the new window. By capturing after the decoder
                 // is set up, this ensures the window re-creation is already done.
@@ -3773,6 +3892,11 @@ void Session::exec()
 DispatchDeferredCleanup:
     m_EventLoopDone = true;
 
+    // ⚠️ First of all: the flush and the clipboard below wait for the network, seconds on a host that
+    // no longer answers, and the microphone has a thread of its own that would go on sending.
+    if (m_MicShare)
+        m_MicShare->stopCapture();
+
     // No stream left to measure or to stop: see the note where the poller is created. Before
     // ClipboardSync::finish() below, which it no longer has anything to tell.
     if (m_HostMetricsPoller)
@@ -3808,6 +3932,10 @@ DispatchDeferredCleanup:
     // key let go (CLIPEND). Blocking, like the flush above, and for the same reason.
     if (m_ClipboardSync)
         m_ClipboardSync->finish();
+
+    // The microphone is closed by now, and the host is told (MICEND).
+    if (m_MicShare)
+        m_MicShare->finish();
 
     // Same window, and for the same reason: the play-time record keeps how the session went,
     // and those totals live in the decoder that is about to be deleted three lines below.

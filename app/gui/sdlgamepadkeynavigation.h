@@ -33,6 +33,9 @@ class SdlGamepadKeyNavigation : public QObject
     // 8.0.0: the same speed for the stick's horizontal axis, positive = right — for the few
     // views that scroll sideways (the profile strip of Host profiles, #42).
     Q_PROPERTY(qreal scrollVelocityX READ scrollVelocityX NOTIFY scrollVelocityXChanged)
+    // The left stick pushed fully to a side: -1, 0, 1 (9.5.0). Its steps arrive as separate key
+    // presses; this tells a push that lasts from taps (BitrateSlider.qml).
+    Q_PROPERTY(int leftStickX READ leftStickX NOTIFY leftStickXChanged)
     // 7.0.0: some view would move under the right stick right now (a PadScroll with room to
     // scroll holds the focus) — the status bar draws its "Scroll" prompt from this.
     Q_PROPERTY(bool scrollAvailable READ scrollAvailable NOTIFY scrollAvailableChanged)
@@ -86,6 +89,7 @@ public:
 
     qreal scrollVelocity() const { return m_ScrollVelocity; }
     qreal scrollVelocityX() const { return m_ScrollVelocityX; }
+    int leftStickX() const { return m_LeftStickX; }
     bool desktopLayoutEchoes() const { return m_DesktopLayoutReported; }
 
 protected:
@@ -106,6 +110,7 @@ signals:
     // brings the focused element back into view (refocusRequested) instead of moving the focus.
     void scrollVelocityChanged();
     void scrollVelocityXChanged();
+    void leftStickXChanged();
     void scrollAvailableChanged();
     void refocusRequested();
 
@@ -120,6 +125,7 @@ private:
 
     void setScrollVelocity(qreal pxPerSecond);
     void setScrollVelocityX(qreal pxPerSecond);
+    void setLeftStickX(int side);
 
     void updateControllerType();
 
@@ -172,6 +178,7 @@ private:
     bool m_ScrolledAway = false;
     qreal m_ScrollVelocity = 0;
     qreal m_ScrollVelocityX = 0;
+    int m_LeftStickX = 0;
     QHash<QObject*, QMetaObject::Connection> m_ScrollViews;
     // 7.0.0: the D-pad direction held down (an SDL button, -1 = none), when it went down and
     // when it last repeated. SDL sends one event per press, so a held D-pad used to move one

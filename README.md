@@ -37,7 +37,7 @@ Everything below is in the current release, whichever version first introduced i
 **🕹️ Gamepad-first, keyboard-equal**
 - Every action is reachable from the pad: D-pad across host tabs, library, settings tabs and dialogs, with a clickable prompt bar along the bottom
 - **Prompts follow the device in your hands** — touch the keyboard and each glyph becomes the key to press; pick the pad back up and they return to that controller's own icons (Xbox / PlayStation / Nintendo / Steam, auto-detected or forced; Steam *(6.5.1+)*). *Settings → Interface* can pin them to the controller or to the keyboard *(6.3.0+)*, for Steam Input and the Steam Deck, where one pad also sends clicks and keys — and on the controller a trackpad mapped to the mouse points without taking the focus away from the pad *(6.4.1+)*
-- **Rebindable shortcuts** — every in-stream keyboard hotkey and controller combo, in *Settings → Shortcuts*, each with its own Off / On *(9.1.0+)*. Defaults are **LB + RB + A** quit (closes the game on the host), **+ Y** pause (leaves it running, to resume) and, on the D-pad *(9.2.0+)*, **+ Up** the Bar, **+ Down** stream settings, and left and right the Card and the Quick menu — towards the Card's corner the Card. Chosen to stay clear of Steam's overlay
+- **Rebindable shortcuts** — every in-stream keyboard hotkey and controller combo, in *Settings → Shortcuts*, each with its own Off / On *(9.1.0+)*. Defaults are **LB + RB + A** quit (closes the game on the host), **+ Y** pause (leaves it running, to resume), *(9.5.0+)* **+ X** mute the microphone and, on the D-pad *(9.2.0+)*, **+ Up** the Bar, **+ Down** stream settings, and left and right the Card and the Quick menu — towards the Card's corner the Card. Chosen to stay clear of Steam's overlay
 - **Quick menu** *(9.2.0+)* — a wheel of eight Windows commands for the host, each with the keys it sends: Task view, Switch window, Game Bar, Task Manager, Close window, Fullscreen, Copy and Paste. The right stick chooses, **A** sends
 - **On-screen keyboard** *(8.0.0+)* — every field that needs typing (profile and host names, a host's address, the accent colour, a custom frame rate or resolution) opens a keyboard at the bottom of the screen when you reach it with a controller; the right stick moves it out of the way
 - **Navigation sounds** *(7.0.0+)* — soft sounds for move, confirm and back from the controller and the keyboard, and *(7.0.3+)* from mouse clicks, never a hover; volume and switch in *Settings → Interface*
@@ -59,7 +59,7 @@ Everything below is in the current release, whichever version first introduced i
 - **Last played** *(5.7.0+)* — the game you last streamed on that host stands in its tile on Home, with its logo, how long ago you left it and the hours you have played it in total. **Play** starts it without opening the library, and on the host page its cover says *Last played*. *(9.2.0+)* *Last played* Off in the host's *Options → Background* leaves the last game out of Home
 - **Desktop from Home** *(9.3.0+)* — a **Desktop** button beside *Play* connects straight to the host's desktop without opening its library, and stands alone when there is no last game to show
 - **Play time** *(5.7.0+)* — how long you have streamed each game, beside its name under the selected cover and on its page. Filed under the game's name, so it survives a reinstall, and resettable from the game's page
-- **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play*
+- **Resume from Home** *(6.0.0+)* — while a host is streaming, Home shows the game in progress, marked *Streaming now*, with **Resume** in place of *Play*; *(9.5.0+)* **X** on it quits the game without going back in, and a stream started from Home comes back to Home
 - **Wake through a second network card** *(8.1.0+)* — the *Wake-on-LAN* tile in a host's Options takes the MAC address of another card of the same PC; **Wake** sends the magic packet to both
 - **Per-host backgrounds** — *(7.0.0+: a small popup that previews on Home)* a picture of your own, and *(9.0.0+)* how dark Home makes it, up to 60%. Without a picture Home shows a soft colour background, in your accent or a colour of your own — all in the host's *Options → Background*
 - **Your accent colour** *(7.0.0+: a palette of 24, previewed live)* — or any hex code. Status colours never follow it: online stays green, a pending link change amber, *Shutdown* red
@@ -68,7 +68,7 @@ Everything below is in the current release, whichever version first introduced i
 
 **🎬 In-stream**
 - **Performance overlay, built line by line** — thirteen lines to choose from, switched on and off *on the overlay itself* in Settings, plus corner, size and transparency. Minimal / Default / Full remain as starting points. *(8.3.0+)* A card in sections or a **bar** at the top centre with its own presets, in the app's fonts and accent, sized to the screen; a figure turns red when it signals a problem. *(9.2.0+)* Each on its own shortcut, and Settings shows the four in-stream panels together
-- **Stream Settings panel** — change resolution, frame rate, bitrate, HDR and frame pacing **while streaming**, applied with a brief reconnect and host-agnostic. *(8.3.0+)* A row of tiles at the bottom centre, clear of the performance overlay. *(8.4.0+)* A sixth tile turns controller mouse control (hold Start) on or off, at once and without the reconnect
+- **Stream Settings panel** — change resolution, frame rate, bitrate, HDR and frame pacing **while streaming**, applied with a brief reconnect and host-agnostic. *(8.3.0+)* A row of tiles at the bottom centre, clear of the performance overlay. *(8.4.0+)* A sixth tile turns controller mouse control (hold Start) on or off, at once and without the reconnect, *(9.5.0+)* a seventh the microphone
 - **Mouse control with the controller** — hold **Start** in a stream and the controller is the host's mouse. *(9.3.0+)* Smooth and with the ROG Ally's buttons: right stick the pointer, **RB** left click, **RT** right click, left stick the wheel, D-pad the arrow keys, **A** Enter, **B** Esc, **X** / **Y** Page Down / Up, **LB** Tab, **LT** Shift + Tab, and **View** opens the keyboard of Windows on the host — the touch one with StreamTweak 10.6.0, the classic one otherwise
 - **Custom resolutions and frame rates** — any width and height, and any rate, not just the presets, from Settings or the in-stream panel
 - **Your display's own values are offered too** *(5.5.0+)* — the resolution and refresh rate this machine reports appear in the pickers, so a 165 Hz or 16:10 screen needs nothing typed in. Marked with a dot in *Settings* and with the words *this display* in the in-stream panel, which offers the same list
@@ -79,8 +79,8 @@ Everything below is in the current release, whichever version first introduced i
 - **PyroWave Test** *(7.0.0+)* — from the host's Options: measures the wired network to the host and this device's decoder, offers a bitrate for the target you pick, and lets later PyroWave streams send their frames at the pace it found. Needs Vibeshine or Vibepollo 2.0.1+
 
 **⚙️ Settings and profiles**
-- **Guide** *(9.4.0+)* — a tab of 23 short animated lessons, one per feature that is hard to find by itself: the picture on the right, three steps with the buttons to press under it, in the marks of your controller or the keys of your keyboard and with your own shortcuts, and a button to the setting it is about. Still pictures with *Reduce animations*
-- Ten tabs, pill-style selectors instead of dropdowns, inline subtitles instead of tooltips, and a bitrate slider with hold-to-accelerate and a **Default** prompt
+- **Guide** *(9.4.0+)* — a tab of 24 short animated lessons, one per feature that is hard to find by itself: the picture on the right, three steps with the buttons to press under it, in the marks of your controller or the keys of your keyboard and with your own shortcuts, and a button to the setting it is about. Still pictures with *Reduce animations*
+- Ten tabs, pill-style selectors instead of dropdowns, inline subtitles instead of tooltips, and a bitrate slider with a **Default** prompt that speeds up while you hold a direction, *(9.5.0+)* the same in the profiles and on a game's page
 - **Per-host profiles** — as many named profiles per host as you like *(three before 8.0.0)*, each overriding resolution, frame rate, bitrate, HDR, YUV 4:4:4, codec, display mode, V-Sync, frame pacing, fractional V-Sync, VRR, audio, link matching and launch wait. Switchable from Home or the host page, in an order you set *(8.8.0+)*; on Home, **A** on the profile's name opens a list of them
 - **Per-game overrides** on top of the active profile, for the settings that vary by title
 - **Profiles and games on their own pages** *(9.0.0+)* — *Profiles* on Home opens the host's profiles on the left and every setting of the selected one on the right, in sections; **View** (**G**) on a cover opens the same for that game
@@ -118,16 +118,18 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Remote session pause** *(6.0.0+)* — the Pause button on StreamTweak's dashboard ends the stream client-side
 - **Tailscale in one tile** *(6.3.0+)* — a host reachable both on the LAN and over Tailscale stays a single tile that tracks both addresses and uses whichever is available, with an option to force the `100.x` endpoint. Pairs with the **Auto-start Tailscale** toggle, so opening StreamLight is enough to stream from anywhere
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
+- **Shared microphone** *(10.8.0+)* — talk on this device and be heard in the host's games and voice apps, encrypted, while you stream. **LB + RB + X** or **Ctrl + Alt + Shift + N** mutes it, and an icon stays on screen for as long as it is muted. Off until you turn on *Share microphone* in the section's *Setup* tab, where you also pick which one; on the host, StreamTweak's *Microphone* page sets up the virtual microphone it arrives in
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host. *(9.2.1+)* With *Keep them on this device* the lights stay here from StreamLight's start until it closes
 
-## ✨ What's New in 9.4.0 — Show Me How
+## ✨ What's New in 9.5.0 — Speak Up
 
-Works with any host.
+Works with any host. The microphone needs StreamTweak 10.8.0 on the host.
 
-- **Guide** — a new tab in Settings with 23 animated lessons: moving around, streaming, playing from the sofa, and what StreamTweak adds. Each shows the buttons to press on your controller or keyboard, and leads to the setting it is about
-- **Titles that stand out** — page titles, tabs and section titles are in capitals
-- **Play** — the button on Home that starts the last game is no longer *Play again*
-- **Fixed** — the host page says *Matching* again while the host's link changes speed
+- **Shared microphone** — talk on this device and be heard in the host's games and voice apps while you stream, encrypted; mute it from the controller, the keyboard or the Stream settings panel
+- **Bitrate slider** — in the profiles and on a game's page it speeds up again while you hold a direction, as in Settings, and now with the left stick too
+- **Home, there and back** — a stream started from Home returns to Home, and **X** on *Resume* quits the game from there
+- **Navigation sounds** — they are back after a stream: since 9.0.0 they stayed silent until StreamLight was restarted
+- **Epic wallpapers** — Epic games that Steam does not have show Epic's own picture, with StreamTweak 10.8.0
 
 *Older releases are in [changelog.txt](changelog.txt).*
 
@@ -135,7 +137,7 @@ Works with any host.
 
 A Qt 6 / QML fork of Moonlight-Qt. The decoder pipeline — FFmpeg, D3D11VA, DXVA2, libplacebo — and the protocol, `moonlight-common-c`, are upstream's, and they track Moonlight's **development branch** rather than its releases — for two years there was none after v6.1.0, and as of 6.5.0 the security fixes and libraries of Moonlight 6.2.0 (October 2026) are in. As of 6.4.0 our copy of `moonlight-common-c` is master's plus Nonary's PyroWave commits, and upstream's application fixes are carried over as they land. The VRR pacing *(6.0.0+)* and PyroWave *(6.4.0+)* are Nonary's, imported unchanged so that they can be kept in step with the original. The UI layer is ours.
 
-Integration with StreamTweak runs over a TCP bridge on **port 47998** (LAN, line-delimited ASCII), carrying link speed (`NETINFO`, `SETSPEED`), host metrics (`STATS`), store data (`APPSTORES`), telemetry (`SESSIONDATA`), Tailscale presence, launch state (`GAMESTATE`), lock state, and the power and Windows Update commands. Each command is preceded by an `AUTH1` line signing it with the client's Moonlight certificate (RSA-SHA256); a one-time `ENROLL` registers the client with the host for approval.
+Integration with StreamTweak runs over a TCP bridge on **port 47998** (LAN, line-delimited ASCII), carrying link speed (`NETINFO`, `SETSPEED`), host metrics (`STATS`), store data (`APPSTORES`), telemetry (`SESSIONDATA`), the shared microphone (`MICSTART`, `MICEND`; the voice itself is encrypted UDP on **port 47997**), Tailscale presence, launch state (`GAMESTATE`), lock state, and the power and Windows Update commands. Each command is preceded by an `AUTH1` line signing it with the client's Moonlight certificate (RSA-SHA256); a one-time `ENROLL` registers the client with the host for approval.
 
 ```
 StreamLight (Qt, client PC)

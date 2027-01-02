@@ -49,6 +49,10 @@ const QColor kFrame(0xff, 0xff, 0xff, 0x40);
 std::atomic<int> s_ViewportWidth{0};
 std::atomic<int> s_ViewportHeight{0};
 
+// The muted microphone is on screen: the notices stand above it. Its side and the room between, in units.
+std::atomic<bool> s_MicMuted{false};
+const double kMicSide = 44, kMicGap = 12;
+
 double unitFor(double sizeFactor)
 {
     const int h = s_ViewportHeight > 0 ? s_ViewportHeight.load() : 1080;
@@ -192,17 +196,20 @@ void drawSvg(QPainter& p, const QString& path, const QRectF& r)
 /*
  * A line of a notice, words and button glyphs together (9.3.0): OverlayManager::glyph() puts a
  * picture's path between two control characters. Returns the line's width; draws it when p is given.
- * The glyphs are the pills of Start and View, 36 x 24 like the app's own.
+ * Each glyph is as wide as its own picture: Start and View are 36 x 24, a bumper 40 x 24, a letter
+ * square (9.5.0, the microphone's combination).
  */
 double noticeLine(QPainter* p, const QFont& f, const QColor& c, double x, double top, double h, double u,
                   const QString& line)
 {
-    const double glyphH = 21 * u, glyphW = glyphH * 36 / 24;
+    const double glyphH = 21 * u;
     const double from = x;
     const QStringList parts = line.split(kGlyphMark);
     // Words, glyph, words, glyph, words: every second part is a path.
     for (int i = 0; i < parts.size(); i++) {
         if (i % 2 == 1) {
+            const QSizeF size = QSvgRenderer(parts[i]).defaultSize();
+            const double glyphW = size.height() > 0 ? glyphH * size.width() / size.height() : glyphH;
             if (p != nullptr) {
                 drawSvg(*p, parts[i], QRectF(x, top + (h - glyphH) / 2, glyphW, glyphH));
             }
@@ -244,6 +251,7 @@ OverlayManager::OverlayManager() :
     // A new stream: its renderer will say how big it is.
     s_ViewportWidth = 0;
     s_ViewportHeight = 0;
+    s_MicMuted = false;
 
     // The accent as the dark theme has it, read here because the Session — and so this — is
     // built on the thread the theme lives on; the surfaces are built on others.
@@ -299,6 +307,17 @@ void OverlayManager::updateOverlayWheel(OverlayType type, const OverlayWheel& wh
     m_Wheels[type] = wheel;
 
     setOverlayTextUpdated(type);
+}
+
+void OverlayManager::setMicMuted(bool muted)
+{
+    if (s_MicMuted.exchange(muted) == muted) {
+        return;
+    }
+    m_Overlays[OverlayMicMuted].kind = KindMic;
+    setOverlayState(OverlayMicMuted, muted);
+    // A notice already in the corner moves above it, or back down.
+    setOverlayTextUpdated(OverlayStatusUpdate);
 }
 
 void OverlayManager::updateOverlayBar(OverlayType type, const OverlayBar& bar)
@@ -393,6 +412,13 @@ SDL_Rect OverlayManager::overlayRect(OverlayType type, int viewportWidth, int vi
         r.y = (viewportHeight - surfaceHeight) / 2;
         break;
     case OverlayStatusUpdate:
+        r.x = margin;
+        r.y = viewportHeight - surfaceHeight - margin;
+        if (s_MicMuted) {
+            r.y -= qRound((kMicSide + kMicGap) * viewportHeight / 1080.0);
+        }
+        break;
+    case OverlayMicMuted:
     default:
         r.x = margin;
         r.y = viewportHeight - surfaceHeight - margin;
@@ -421,6 +447,7 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         case KindBar:   newSurface = buildBarSurface(type);   break;
         case KindCard:  newSurface = buildCardSurface(type);  break;
         case KindWheel: newSurface = buildWheelSurface(type); break;
+        case KindMic:   newSurface = buildMicSurface();       break;
         default:        newSurface = buildTextSurface(type);  break;
         }
     }
@@ -482,6 +509,25 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
         p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
         p.fillRect(img.rect(), QColor::fromRgbF(0, 0, 0, float(m_NoticeOpacity)));
     }
+    p.end();
+    return toSurface(img);
+}
+
+/*
+ * The microphone is muted (9.5.0, issue #68; variant B of docs/mockups/microfono): a small tile in
+ * the notices' corner, for as long as it lasts. Nothing while it is on — the notice said so.
+ */
+SDL_Surface* OverlayManager::buildMicSurface()
+{
+    const double u = unitFor(1.0);
+    const int side = qCeil(kMicSide * u);
+
+    QImage img = newCanvas(side, side);
+    QPainter p;
+    beginPaint(img, p);
+    drawBox(p, QRectF(0, 0, side, side), 12 * u, QColor(0x0f, 0x15, 0x19, 0xE6), u);
+    const double icon = 24 * u;
+    drawSvg(p, QStringLiteral(":/res/mic_off.svg"), QRectF((side - icon) / 2, (side - icon) / 2, icon, icon));
     p.end();
     return toSurface(img);
 }
@@ -879,7 +925,9 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
  * and the controller prompts, B last (G1 D8.1).
  *
  * ⚠️ Always Medium, whatever size the stats overlay has: this one is a control being operated,
- * and it has to stay legible whatever someone picked for a readout — as before 8.3.0.
+ * and it has to stay legible whatever someone picked for a readout — as before 8.3.0. Only a screen
+ * too narrow for it makes it smaller (9.5.0): nine tiles, with a custom resolution, are 1756 units
+ * wide, and a 16:10 screen has 1728.
  */
 SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
 {
@@ -888,7 +936,13 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
         return nullptr;
     }
 
-    const double u = unitFor(1.0);
+    const int n = panel.rows.size();
+    double u = unitFor(1.0);
+    {
+        // pad, tileW and tileGap below, in units, and the margin of overlayRect() on both sides.
+        const double needed = (2 * 22 + n * 176 + (n - 1) * 16 + 2 * 24) * u;
+        u *= qMin(1.0, viewportWidth() / needed);
+    }
     const QFont title = sansFont(20 * u, QFont::DemiBold);
     const QFont subtitle = captionFont(u, QFont::Normal);
     const QFont chipFont = captionFont(u);
@@ -906,7 +960,6 @@ SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
     // The app's focus (FocusGlow): 2 thick, 3 away, at 1080p.
     const double focusW = 2 * u, focusGap = 3 * u;
 
-    const int n = panel.rows.size();
     const double innerW = n * tileW + (n - 1) * tileGap;
     const double w = innerW + pad * 2;
     const double h = pad + headerH + vgap + tileH + vgap + qMax(1.0, u) + vgap + footerH + pad;

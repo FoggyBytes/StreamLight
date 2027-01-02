@@ -5,6 +5,7 @@
         <file>gui/CaptionButtons.qml</file>
         <file>gui/ThemedScrollBar.qml</file>
         <file>gui/ThemedSlider.qml</file>
+        <file>gui/BitrateSlider.qml</file>
         <file>gui/HomeScreen.qml</file>
         <file>gui/HostStage.qml</file>
         <file>gui/DockBadge.qml</file>
@@ -66,6 +67,7 @@
         <file>gui/PyroWaveTestDialog.qml</file>
         <file>gui/GamePage.qml</file>
         <file>gui/ProfilesPage.qml</file>
+        <file>gui/LinkAsk.qml</file>
         <file>gui/OverrideLogic.qml</file>
         <file>gui/ProfileNameDialog.qml</file>
         <file>gui/AccentPaletteDialog.qml</file>
@@ -104,6 +106,7 @@
         <file>gui/GuideSceneHosts.qml</file>
         <file>gui/GuideSceneHue.qml</file>
         <file>gui/GuideSceneLibrary.qml</file>
+        <file>gui/GuideSceneMicrophone.qml</file>
         <file>gui/GuideSceneMouse.qml</file>
         <file>gui/GuideSceneOrder.qml</file>
         <file>gui/GuideSceneOverlay.qml</file>

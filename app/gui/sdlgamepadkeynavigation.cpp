@@ -870,6 +870,7 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
     // Handle analog sticks by polling
     qreal scrollVelocity = 0;
     qreal scrollVelocityX = 0;
+    int leftStickX = 0;
     // The triggers of every pad, the strongest pull of each (8.0.0) — see below the loop.
     int leftTriggerMax = 0;
     int rightTriggerMax = 0;
@@ -892,6 +893,11 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
                            : leftX < -30000 ? NB_LEFT
                            : leftX > 30000  ? NB_RIGHT
                            : NB_COUNT;
+        // Before the keys below, whose releases a slider tells from the stick let go by this.
+        if (stickNav == NB_LEFT || stickNav == NB_RIGHT) {
+            leftStickX = stickNav == NB_LEFT ? -1 : 1;
+            setLeftStickX(leftStickX);
+        }
 
         // The right stick scrolls the view under the focus (7.0.0). Speed grows with the
         // square of the deflection past a dead zone wide enough for a worn stick: a nudge
@@ -1007,6 +1013,15 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
 
     setScrollVelocity(scrollVelocity);
     setScrollVelocityX(scrollVelocityX);
+    setLeftStickX(leftStickX);
+}
+
+void SdlGamepadKeyNavigation::setLeftStickX(int side)
+{
+    if (m_LeftStickX != side) {
+        m_LeftStickX = side;
+        emit leftStickXChanged();
+    }
 }
 
 void SdlGamepadKeyNavigation::setScrollVelocityX(qreal pxPerSecond)
@@ -1099,6 +1114,7 @@ void SdlGamepadKeyNavigation::updateTimerState()
         // D-pad held as the window lost focus must not repeat when it comes back.
         setScrollVelocity(0);
         setScrollVelocityX(0);
+        setLeftStickX(0);
         m_HeldDpad = -1;
         slDbg("polling timer STOPPED");
     }

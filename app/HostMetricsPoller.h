@@ -66,6 +66,14 @@ signals:
      *  Main thread. ClipboardSync decides what counts as a change. */
     void hostClipboardSeq(qint64 seq);
 
+    /** The microphone session in use on the host, "" for none, from every STATS reply of a
+     *  StreamTweak that knows microphones (10.8.0). Main thread; MicShare reads it. */
+    void hostMicSession(const QString& sid);
+
+    /** StreamTweak answers, and refuses this device: its approval was taken back (9.5.0). On every
+     *  such reply. Main thread; only MicShare reads it, the metrics just grow old as before. */
+    void hostRefused();
+
 private slots:
     void poll();
     void onStatsReceived(const QString& statsJson);

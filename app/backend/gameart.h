@@ -27,8 +27,13 @@ class QQmlEngine;
  *   3. Nothing: the page falls back on the blurred cover, then the host's picture; Continue writes
  *      the name.
  *
+ * ⚠️ Epic's picture (StreamTweak's source "epic", for a game Steam does not have) has the game's
+ * title printed in it, so while it is the wallpaper there is NEVER a logo (Marcello, 02/01/2027).
+ * It is kept as a kind of its own, "epichero": hero() gives it only when there is no other
+ * wallpaper, and logo() then gives nothing, whatever lies on disk from another day or host.
+ *
  * The pictures are downloaded HERE, from a short list of image servers only (Steam, GOG,
- * Microsoft) — an address from the host is never fetched otherwise — and kept beside the covers,
+ * Microsoft, Epic) — an address from the host is never fetched otherwise — and kept beside the covers,
  * in `<box art cache>\art\`, so About's *Cover cache* counts and clears them. A game is looked up
  * until its logo is here: again an hour after any answer without one, and a week after the last
  * one with it (k_RetryEmptySecs, k_RefreshSecs in gameart.cpp), or after the cache is cleared.

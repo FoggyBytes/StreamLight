@@ -303,6 +303,8 @@ public:
     Q_PROPERTY(bool matchHostLinkSpeed MEMBER matchHostLinkSpeed NOTIFY matchHostLinkSpeedChanged)
     Q_PROPERTY(bool waitForGameOnScreen MEMBER waitForGameOnScreen NOTIFY waitForGameOnScreenChanged)
     Q_PROPERTY(bool clipboardSync MEMBER clipboardSync NOTIFY clipboardSyncChanged)
+    Q_PROPERTY(bool shareMicrophone MEMBER shareMicrophone NOTIFY shareMicrophoneChanged)
+    Q_PROPERTY(QString microphone MEMBER microphone NOTIFY microphoneChanged)
     Q_PROPERTY(bool showPerfOverlay MEMBER showPerfOverlay NOTIFY overlayChanged)
     Q_PROPERTY(OverlayPosition overlayPosition MEMBER overlayPosition NOTIFY overlayChanged)
     Q_PROPERTY(OverlayLayout overlayLayout MEMBER overlayLayout NOTIFY overlayChanged)
@@ -375,6 +377,10 @@ public:
     // a feature that moves data between machines must not switch itself on with an update.
     // The host has its own switch, on by default.
     bool clipboardSync;
+    // Send this device's microphone to a StreamTweak host while streaming (9.5.0, issue #68). Off
+    // by default, more than anything else here. The microphone by Windows' id, "" = the default one.
+    bool shareMicrophone;
+    QString microphone;
     bool showPerfOverlay;
     OverlayPosition overlayPosition;
     OverlayLayout overlayLayout;
@@ -442,6 +448,8 @@ signals:
     void matchHostLinkSpeedChanged();
     void waitForGameOnScreenChanged();
     void clipboardSyncChanged();
+    void shareMicrophoneChanged();
+    void microphoneChanged();
     // One signal for the whole overlay group: the settings page redraws its preview
     // from all six at once, so six signals would only mean six ways to forget one.
     void overlayChanged();

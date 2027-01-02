@@ -23,6 +23,9 @@
 // 8.4.0: a sixth tile, Mouse control (Settings → Input → Mouse control with controller), at the
 // far right. It is an input setting, so it applies at once through the input handler that owns
 // this panel — no reconnect — and Save writes it to the global preference, the only place it lives.
+//
+// 9.5.0: a seventh, Microphone (issue #68). ▲▼ acts at once, on the Session: a mute cannot wait for
+// Apply. So it is never counted as a change, and Cancel does not undo it.
 class SdlInputHandler;
 
 class StreamSettingsOverlay
@@ -38,11 +41,15 @@ public:
     static StreamingPreferences::GlyphSet glyphsFor(SDL_GameController* pad);
     static QString padIcon(StreamingPreferences::GlyphSet gs, char pos);
 
+    // Any button a shortcut can hold, by its Limelight flag (9.5.0).
+    static QString buttonIcon(StreamingPreferences::GlyphSet gs, int flag);
+
     // Seed from current prefs, show the panel. `pad` is the controller that opened it (or the
     // first connected one, from the keyboard): with the glyph set on Auto, the prompts are drawn
     // for that pad's family, as the app does outside the stream. Null = Xbox.
     void open(SDL_GameController* pad = nullptr);
     void close();   // hide the panel
+    void refresh() { render(); }    // the microphone changed by itself (9.5.0); nothing while closed
 
     // Navigation, called by the input handler while active.
     void navUp();
@@ -68,7 +75,8 @@ private:
         ROW_BITRATE,
         ROW_HDR,
         ROW_PACING,
-        ROW_PADMOUSE,   // 8.4.0, always last: applied live, never part of a reconnect
+        ROW_PADMOUSE,   // 8.4.0: applied live, never part of a reconnect
+        ROW_MIC,        // 9.5.0, always last: acts at once, the Session holds its state
     };
 
     void rebuildRows();

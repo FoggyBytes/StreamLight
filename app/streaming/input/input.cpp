@@ -122,6 +122,7 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_PadStreamSettingsMask = padMask(ShortcutManager::PAD_STREAM_SETTINGS);
     m_PadBarMask = padMask(ShortcutManager::PAD_BAR);
     m_PadQuickMenuMask = padMask(ShortcutManager::PAD_QUICK_MENU);
+    m_PadMicMask = padMask(ShortcutManager::PAD_MIC);
 
     // Live "Stream Settings" overlay (seeded from the session's preferences).
     m_StreamSettings = new StreamSettingsOverlay(&prefs, this);
@@ -271,6 +272,19 @@ void SdlInputHandler::setGamepadMouse(bool on)
             Session::get()->notifyMouseEmulationMode(false);
         }
     }
+}
+
+SDL_GameController* SdlInputHandler::firstGamepad() const
+{
+    for (const GamepadState& state : m_GamepadState) {
+        if (state.controller != nullptr) return state.controller;
+    }
+    return nullptr;
+}
+
+void SdlInputHandler::refreshStreamSettings()
+{
+    if (m_StreamSettings != nullptr) m_StreamSettings->refresh();
 }
 
 SdlInputHandler::~SdlInputHandler()

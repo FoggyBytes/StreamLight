@@ -4,6 +4,7 @@
 #include "storereset.h"
 #include "tvlink.h"
 #include "utils.h"
+#include "streaming/micrecorder.h"
 #include "streaming/vrrratepolicy.h"
 
 #include <QCoreApplication>
@@ -654,6 +655,15 @@ QStringList SystemProperties::clientPowerModes()
 QString SystemProperties::clientName()
 {
     return QSysInfo::machineHostName();
+}
+
+QVariantList SystemProperties::microphones() const
+{
+    QVariantList list;
+    for (const MicRecorder::Device& d : MicRecorder::devices())
+        list << QVariantMap { { QStringLiteral("id"), QString::fromStdString(d.id) },
+                              { QStringLiteral("name"), QString::fromStdString(d.name) } };
+    return list;
 }
 
 void SystemProperties::powerClient(const QString& mode, bool installUpdates)

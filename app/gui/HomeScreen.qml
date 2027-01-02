@@ -113,10 +113,8 @@ FocusScope {
             clearUpdateJob()
         if (linkRestoreActive && hostIndexOf(linkRestoreHostUuid) < 0)
             _clearLinkRestoreWatch()
-        if (linkAskHostUuid !== "" && hostIndexOf(linkAskHostUuid) < 0) {
-            linkAskHostUuid = ""
-            linkAskHostName = ""
-        }
+        if (linkAsk.hostUuid !== "" && hostIndexOf(linkAsk.hostUuid) < 0)
+            linkAsk.clear()
     }
 
     // 0 = tab strip · 1 = action row. The app opens with the focus on the actions and
@@ -208,6 +206,53 @@ FocusScope {
     // shortcut (mouse click + gamepad X). On a host that can't be powered off — offline,
     // unpaired, or the add tab — it still opens the chooser for THIS client, so the user
     // can always switch off the device they are holding.
+    // ── Stop the game in progress (9.5.0) ─────────────────────────────────────
+    // What X does on the host page's running game, here with the focus on Resume: the same
+    // question, and the same way out (QuitSegue).
+    readonly property bool canStopRunning: !addTabSelected && focusZone === 1 && hostStage.canStop
+    function _onX() {
+        if (canStopRunning) askStopRunning()
+        else                openPowerForCurrent()
+    }
+    // Capture hook: a game in progress that the host does not have. Nothing can be stopped with it:
+    // _stopRunning() asks the host's own record.
+    property var _devRunning: null
+    function devRunning(name) { _devRunning = name === "off" ? null : { name: name, cover: "" }; refreshLastPlayed() }
+    function askStopRunning() {
+        var h = currentHost
+        if (!h || !canStopRunning || _launchBlocked()) return
+        var running = _runningFor(h.index, true)
+        if (!running || !running.name) return
+        stopRunningDialog.pcUuid   = hostUuidAt(h.index)
+        stopRunningDialog.hostName = h.name
+        stopRunningDialog.appName  = running.name
+        stopRunningDialog.appId    = running.id !== undefined ? running.id : 0
+        stopRunningDialog.boxArt   = running.cover !== undefined ? running.cover : ""
+        stopRunningDialog.open()
+    }
+    function _stopRunning(uuid, hostName, name, appId, cover) {
+        var idx = hostIndexOf(uuid)
+        if (idx < 0) return                             // removed while the question was up
+        // Another game meanwhile, or none: what was asked about is no longer there. By id: two entries
+        // can share a name. ⚠️ As far as this device knows: the host is told to quit, not what to quit.
+        if (!appId || computerModel.runningAppFor(idx).id !== appId) return
+        var comp = Qt.createComponent("QuitSegue.qml")
+        if (comp.status !== Component.Ready) {
+            console.warn("[stop] QuitSegue.qml not ready:", comp.errorString())
+            return
+        }
+        unlockAppModel.initialize(ComputerManager, idx, true)
+        stackView.push(comp.createObject(stackView, {
+            "appName":           name,
+            "boxArt":            cover,
+            "hostName":          hostName,
+            "nextAppName":       null,
+            "nextSession":       null,
+            "quitRunningAppFn":  function() { unlockAppModel.quitRunningApp() },
+            "onQuitSucceededFn": function() { homeScreen._backFromStream(uuid, hostName) }
+        }))
+    }
+
     function openPowerForCurrent() {
         // Straight to the action rather than through the stage: Shutdown is no longer one of
         // the stage's buttons, and `runAction("power")` already falls back to the client-only
@@ -653,8 +698,8 @@ FocusScope {
      * ── The host's desktop, straight from the card (9.3.0) ───────────────────────────────
      *
      * The Desktop entry of the host's list, launched as Play launches its game: the same
-     * guards, the same PIN pad on a locked host, the same cascade of settings, the same landing
-     * on the host page when it ends.
+     * guards, the same PIN pad on a locked host, the same cascade of settings, and back
+     * here when it ends.
      */
     function launchDesktop(h) {
         if (!h || !h.online || !h.paired || _launchBlocked()) return
@@ -699,8 +744,7 @@ FocusScope {
      * entries share a name (a 2.0 server's running-game copy carries the game's title). It
      * builds its preferences through the same buildPrefs() cascade as createSessionForApp().
      *
-     * No Stop here, by decision: quitting a game — and the confirmation that goes with it —
-     * stays on the host page.
+     * Since 9.5.0 X on this button stops it instead (askStopRunning).
      */
     function resumeRunning(h) {
         if (!h || !h.online || !h.paired || _launchBlocked()) return
@@ -726,7 +770,7 @@ FocusScope {
     }
 
     // The segue the card's buttons push. One copy, because the callback below is the part that
-    // must not drift: it is what lands the user on the host page and re-arms the link prompt.
+    // must not drift: it is what brings Home up to date and re-arms the link prompt.
     function _launchFromCard(h, name, cover, session, isResume) {
         var comp = Qt.createComponent("StreamSegue.qml")
         if (comp.status !== Component.Ready) {
@@ -751,33 +795,10 @@ FocusScope {
             "session":   session,
             "isResume":  isResume,
             "hostBadge": hostBadge,
-            /*
-             * ⚠️ This does NOT come back to Home, and the difference is not a preference.
-             *
-             * A session launched from here leaves `AppShell.currentPage` at 0 for its whole
-             * length — the segue is pushed on the stack ABOVE the shell — so popping it used
-             * to reveal the host list, one screen further out than the user had got to. The
-             * host's page is where the evening actually is, with the game just played already
-             * at row 0: the play-time record is written in the session's own teardown
-             * (Session::endPlaytime), which runs before this callback, so the model sorts it
-             * there on its own and there is no cursor to place by hand.
-             *
-             * It is also the only thing that can put the "shall I put the host's link back?"
-             * question back on the table. That prompt is armed by the trip host page → Home
-             * and nothing else (AppShell._prevPage), and a resume launched from Home never
-             * made that trip, so the question was silently unaskable for the one flow most
-             * likely to have switched the link. The same call the Open button makes settles
-             * both, in the right order: the page changes before the segue pops.
-             */
-            "onSessionEndedFn": function() {
-                if (!homeScreen.appShell) return
-                var idx = homeScreen.hostIndexOf(hostUuid)
-                if (idx < 0) return                     // the host was removed meanwhile
-                homeScreen.appShell.noteStreamEnded(idx, h.name)
-                homeScreen.appShell.showApps(idx, computerModel, false,
-                                             h.name, h.gpuModel,
-                                             h.isTailscaleClone)
-            }
+            // Back here, where it was launched from (9.5.0, Marcello; it used to land on the host
+            // page). Home has what one comes back for: the game just left, with Resume while it is
+            // paused and X to stop it.
+            "onSessionEndedFn": function() { homeScreen._backFromStream(hostUuid, h.name) }
         })
         if (Window.window) Window.window.markStreamLaunching()
         stackView.push(segue)
@@ -1182,6 +1203,7 @@ FocusScope {
     readonly property int _unlockCarrierIndex : hostIndexOf(_unlockCarrierUuid)
 
     function _runningFor(idx, live) {
+        if (_devRunning) return _devRunning
         if (!live) return ({})
         if (wakeActive && idx === wakeIndex) return ({})
         var r = computerModel.runningAppFor(idx)
@@ -1458,12 +1480,22 @@ FocusScope {
     // So a session ending only *records* that this host may have something to put back, and
     // the question is put on the way back to the host list — once per session, never while
     // one is still running.
-    // By uuid, see hostIndexOf(): the question is recorded when a session ends — possibly
-    // hours after it began — and asked later still.
-    property string linkAskHostUuid: ""
-    readonly property int linkAskHostIndex: hostIndexOf(linkAskHostUuid)
-    property string linkAskHostName: ""
-    property bool   linkAskProbing: false
+    // When to ask, how often, and when to give up is LinkAsk.qml's (9.5.0).
+    LinkAsk {
+        id: linkAsk
+        model: homeScreen.computerModel
+        // By uuid, see hostIndexOf(): the question is recorded when a session ends — possibly
+        // hours after it began — and asked later still.
+        hostIndex: homeScreen.hostIndexOf(linkAsk.hostUuid)
+        homeFree: !!homeScreen.appShell && homeScreen.appShell.currentPage === 0
+                  && stackView.currentItem === homeScreen.appShell && navRoot.activeFocus
+                  && !homeScreen.linkRestoreActive
+        onQuestion: function(uuid, hostName) {
+            linkRestoreDialog.hostName = hostName
+            linkRestoreDialog.pcUuid   = uuid
+            linkRestoreDialog.open()
+        }
+    }
 
     // ── Holding the self-update's Install now ─────────────────────────────────
     // Installing quits the app, and everything below is state a quit would strand: a wake
@@ -1473,64 +1505,41 @@ FocusScope {
     // there. Settings can be reached while any of these is under way, which is why it is
     // decided here, where the state lives, and not assumed away. See AppUpdate::installBlocked.
     //
-    // ⚠️ The pending question only clears on the trip that asks it — host page to host list.
-    // Settings returns to the page it was opened from, so the ordinary path gets there; a jump
-    // straight to Home would leave it pending until the app restarts, since it is not persisted.
+    // ⚠️ The pending question holds it until Home is there to ask it, and for a few attempts at most:
+    // see LinkAsk.blocking.
     Binding {
         target: AppUpdate
         property: "installBlocked"
         value: homeScreen.wakeActive
                || homeScreen._lcUuid !== ""
                || homeScreen.linkRestoreActive
-               || homeScreen.linkAskHostIndex >= 0
-               || homeScreen.linkAskProbing
+               || linkAsk.blocking
                || linkRestoreDialog.opened
                || (!!homeScreen.currentHost && homeScreen.currentHost.linkChanging === true)
     }
 
     function noteStreamEnded(idx, hostName) {
-        if (idx < 0) return
-        linkAskHostUuid = hostUuidAt(idx)
-        linkAskHostName = hostName
+        linkAsk.arm(idx, hostUuidAt(idx), hostName)
     }
 
-    // Arriving on the host list from a host page. Ask the host what state it is actually in
-    // before putting a question on screen — "switched" is the only thing that makes the
-    // question meaningful, and a session still running means it is not over yet.
+    // A stream launched from Home is over, or its game was stopped from here (9.5.0). The page never
+    // changed, so what AppShell does on arriving at Home is done now: the play record is already
+    // written (Session::endPlaytime). The question about the link waits for the curtain to go and for
+    // the host to notice that the stream is over.
+    function _backFromStream(uuid, hostName) {
+        refreshLastPlayed()
+        clearTailscalePreferences()
+        var idx = hostIndexOf(uuid)
+        if (idx < 0) return                             // the host was removed meanwhile
+        noteStreamEnded(idx, hostName)
+        linkAsk.askSoon()
+    }
+
+    // Arriving on the host list from a host page. The host is asked what state it is actually in
+    // before a question is put on screen — "switched" is the only thing that makes it meaningful,
+    // and a session still running means it is not over yet.
     function maybeAskLinkRestore() {
-        if (linkAskHostIndex < 0 || linkRestoreActive || linkAskProbing) return
-        linkAskProbing = true
-        linkAskProbeTimer.restart()
-        computerModel.requestHostNetInfo(linkAskHostIndex)
-    }
-
-    function _resolveLinkAsk(info) {
-        linkAskProbing = false
-        linkAskProbeTimer.stop()
-
-        var uuid = linkAskHostUuid
-        var name = linkAskHostName
-        // Asked once per session either way: whether they say yes, say no, or the host turns
-        // out to have nothing to put back, the question is spent until the next session.
-        linkAskHostUuid = ""
-        linkAskHostName = ""
-
-        if (info.switched !== true) return          // nothing was ever switched
-        if (info.sessionActive === true) return     // still streaming, or paused and resumable
-
-        linkRestoreDialog.hostName = name
-        linkRestoreDialog.pcUuid   = uuid
-        linkRestoreDialog.open()
-    }
-
-    Timer {
-        // The host didn't answer in time — off, busy, momentarily unreachable. Only the probe
-        // is abandoned, not the question: it stays armed for the next time the user comes back
-        // to the host list. Spending it here would lose the prompt for that whole session over
-        // four seconds of silence from a host that was streaming a moment earlier.
-        id: linkAskProbeTimer
-        interval: 4000
-        onTriggered: homeScreen.linkAskProbing = false
+        linkAsk.askNow()
     }
 
     function _armLinkRestoreWatch(idx, hostName, giveUpMs) {
@@ -1581,14 +1590,9 @@ FocusScope {
     Connections {
         target: computerModel
         function onHostNetInfoReceived(idx, info) {
-            // The one-shot probe behind the "put the link back?" question, asked on arriving
-            // here from a host page. An empty reply — host off, or older than 8.1.0 — resolves
-            // to "don't ask", which is the safe reading: never invent a question about a host
-            // that has not said it is switched.
-            if (homeScreen.linkAskProbing && idx === homeScreen.linkAskHostIndex) {
-                homeScreen._resolveLinkAsk(info)
-                return
-            }
+            // The probe behind the "put the link back?" question. Never one about a host that has
+            // not said it is switched.
+            if (idx === linkAsk.hostIndex && linkAsk.answered(info)) return
 
             if (!homeScreen.linkRestoreActive || homeScreen.linkRestoreDone) return
             if (idx !== homeScreen.linkRestoreHostIndex) return
@@ -2281,11 +2285,11 @@ FocusScope {
                 homeScreen.cycleFocusedProfile(1);  event.accepted = true
             }
             // The grammar's keys (G1 of docs/grammatica-ui.md, S1 01/12/2026): the keyboard is the pad
-            // one to one, no other letters. X = Power, Y = Settings. Start, RS and View do nothing on
+            // one to one, no other letters. X = Power, or Stop on the game in progress (9.5.0), Y = Settings. Start, RS and View do nothing on
             // Home: the profile list opens with A on the profile chip, the theme and the host's details
             // are in Options (S2, 01/12/2026).
             else if (event.key === Qt.Key_X) {
-                homeScreen.openPowerForCurrent(); event.accepted = true
+                homeScreen._onX(); event.accepted = true
             } else if (event.key === Qt.Key_Y) {
                 if (appShell) appShell.openSettings(); event.accepted = true
             }
@@ -2329,9 +2333,9 @@ FocusScope {
         Keys.onEnterPressed:  function(event) { _activate(); event.accepted = true }
         Keys.onSpacePressed:  function(event) { _activate(); event.accepted = true }
 
-        // X — Shut down, wherever the focus is. Y — Settings. Both keep the same meaning on
-        // every screen so the destructive one always lives in the same place.
-        Keys.onMenuPressed:   function(event) { homeScreen.openPowerForCurrent();        event.accepted = true }
+        // X — the focused entry's other action (G1): Stop on the game in progress, Power everywhere
+        // else on this page. Y — Settings.
+        Keys.onMenuPressed:   function(event) { homeScreen._onX();                       event.accepted = true }
         Keys.onHangupPressed: function(event) { if (appShell) appShell.openSettings();   event.accepted = true }
     }
 
@@ -3396,6 +3400,24 @@ FocusScope {
         onRestoreChosen: function(index) {
             homeScreen.startLinkRestoreWatch(index, linkRestoreDialog.hostName)
         }
+    }
+
+    // ── Stop the game in progress (9.5.0) — the host page's question, word for word ─
+    NavigableMessageDialog {
+        id: stopRunningDialog
+        appShell: homeScreen.appShell
+        property string pcUuid: ""
+        property string hostName: ""
+        property string appName: ""
+        property int appId: 0
+        property url boxArt: ""
+        headerText: qsTr("Quit %1").arg(String(appName).replace(/</g, "‹"))
+        text: qsTr("Unsaved progress will be lost")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        acceptText: qsTr("Quit")
+        affirmativeIsDanger: true
+        onAccepted: homeScreen._stopRunning(pcUuid, hostName, appName, appId, boxArt)
+        onClosed: navRoot.forceActiveFocus()
     }
 
     // ── Power chooser: one row per machine (6.2.0) ────────────────────────────

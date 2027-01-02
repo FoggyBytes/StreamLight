@@ -4,6 +4,7 @@
 #include <ControllerHaptics.h>
 #include "SDL_compat.h"
 #include "streaming/input/dualsensehaptics.h"
+#include "streaming/input/padcombo.h"
 #include "backend/uisound.h"
 #include "settings/mappingmanager.h"
 #include "utils.h"
@@ -533,6 +534,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
     if (state == NULL) {
         return;
     }
+    const int heldBefore = state->buttons;
 
     // The Quick menu (9.2.0, issue #58): while open, the D-pad points, A sends, B closes, and
     // nothing reaches the host. Raw (pre-swap) buttons, as for the panel below. The combination
@@ -634,8 +636,13 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         }
     }
 
-    // Handle the configurable quit combo (default Start+Select+L1+R1)
-    if (m_PadQuitMask != 0 && state->buttons == m_PadQuitMask && qgetenv("NO_GAMEPAD_QUIT") != "1") {
+    // ⚠️ Every combination below counts on the press that completes it, never on a release that leaves
+    // just its buttons down (9.5.0): another button let go over a held one would turn the Bar back off,
+    // open a muted microphone, or quit the game.
+    const auto completed = [&](int mask) { return PadCombo::completed(heldBefore, state->buttons, mask); };
+
+    // Handle the configurable quit combo (default LB+RB+A)
+    if (completed(m_PadQuitMask) && qgetenv("NO_GAMEPAD_QUIT") != "1") {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected quit gamepad button combo");
 
@@ -650,7 +657,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
 
     // Handle the configurable pause combo (default LB+RB+Y): same way out, app left running.
     // NO_GAMEPAD_QUIT silences it too — it exists to keep the pad from ending a stream at all.
-    if (m_PadPauseMask != 0 && state->buttons == m_PadPauseMask && qgetenv("NO_GAMEPAD_QUIT") != "1") {
+    if (completed(m_PadPauseMask) && qgetenv("NO_GAMEPAD_QUIT") != "1") {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected pause gamepad button combo");
 
@@ -664,7 +671,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
 
     // 9.2.0 (§122.2): the Bar (default LB+RB+Up) and the Card (LB+RB towards its corner), one at
     // a time — the one asked for takes the other's place.
-    if (m_PadBarMask != 0 && state->buttons == m_PadBarMask) {
+    if (completed(m_PadBarMask)) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected bar toggle gamepad combo");
         Session::get()->togglePerfOverlay(StreamingPreferences::OVL_BAR);
@@ -672,7 +679,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
                                    0, 0, 0, 0, 0, 0, 0);
         return;
     }
-    if (m_PadStatsMask != 0 && state->buttons == m_PadStatsMask) {
+    if (completed(m_PadStatsMask)) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected card toggle gamepad combo");
         Session::get()->togglePerfOverlay(StreamingPreferences::OVL_CARD);
@@ -681,9 +688,20 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         return;
     }
 
+    // 9.5.0: the microphone (default LB+RB+X). With none in this stream the buttons are the game's,
+    // as any others.
+    if (completed(m_PadMicMask) &&
+            Session::get()->toggleMicrophone(state->controller)) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected microphone gamepad combo");
+        LiSendMultiControllerEvent(state->index, m_GamepadMask,
+                                   0, 0, 0, 0, 0, 0, 0);
+        return;
+    }
+
     // The Quick menu (default LB+RB away from the Card's corner). It and the panel each take the
     // pad while open, so neither can open over the other from the pad.
-    if (m_PadQuickMenuMask != 0 && state->buttons == m_PadQuickMenuMask &&
+    if (completed(m_PadQuickMenuMask) &&
             m_QuickMenu != nullptr && !m_QuickMenu->isActive() &&
             (m_StreamSettings == nullptr || !m_StreamSettings->isActive())) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -698,7 +716,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
     }
 
     // Handle the configurable stream-settings combo (default LB+RB+Down since 9.2.0)
-    if (m_PadStreamSettingsMask != 0 && state->buttons == m_PadStreamSettingsMask &&
+    if (completed(m_PadStreamSettingsMask) &&
             m_StreamSettings != nullptr && !m_StreamSettings->isActive()) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected stream settings gamepad combo");

@@ -7,6 +7,8 @@
 #include "backend/nvcomputer.h"
 #include "backend/nvapp.h"
 
+#include <Limelight.h>
+
 #include <QByteArray>
 
 #include <algorithm>
@@ -74,6 +76,7 @@ void StreamSettingsOverlay::rebuildRows()
     m_Rows.append(ROW_HDR);
     m_Rows.append(ROW_PACING);
     m_Rows.append(ROW_PADMOUSE);
+    m_Rows.append(ROW_MIC);
     if (m_Focus >= m_Rows.size()) m_Focus = m_Rows.size() - 1;
     if (m_Focus < 0) m_Focus = 0;
 
@@ -195,6 +198,9 @@ bool StreamSettingsOverlay::isRowLocked(int rowId) const
     //
     // Also locked while the session runs VRR (6.0.0): the VRR worker paces on its own and
     // the setting is not read, so the row shows On read-only, the value it really has.
+    if (rowId == ROW_MIC) {
+        return Session::get()->microphoneTile().locked;     // what is missing is on the host
+    }
     return rowId == ROW_PACING && (!m_Prefs->enableVsync || Session::get()->isVrrActive());
 }
 
@@ -280,6 +286,9 @@ void StreamSettingsOverlay::changeFocused(int delta)
         break;
     case ROW_PADMOUSE:
         m_PadMouse = !m_PadMouse;
+        break;
+    case ROW_MIC:
+        Session::get()->changeMicrophone();
         break;
     }
     render();
@@ -488,6 +497,34 @@ QString StreamSettingsOverlay::padIcon(StreamingPreferences::GlyphSet gs, char p
     }
 }
 
+QString StreamSettingsOverlay::buttonIcon(StreamingPreferences::GlyphSet gs, int flag)
+{
+    // Xbox, PlayStation, Nintendo, Steam — by position, as padIcon().
+    static const struct { int flag; const char* name[4]; } s_Buttons[] = {
+        { A_FLAG,     { "xbox_a",     "ps_cross",    "switch_b",     "steam_a" } },
+        { B_FLAG,     { "xbox_b",     "ps_circle",   "switch_a",     "steam_b" } },
+        { X_FLAG,     { "xbox_x",     "ps_square",   "switch_y",     "steam_x" } },
+        { Y_FLAG,     { "xbox_y",     "ps_triangle", "switch_x",     "steam_y" } },
+        { LB_FLAG,    { "xbox_lb",    "ps_l1",       "switch_l",     "steam_l1" } },
+        { RB_FLAG,    { "xbox_rb",    "ps_r1",       "switch_r",     "steam_r1" } },
+        { PLAY_FLAG,  { "xbox_start", "ps_options",  "switch_plus",  "steam_menu" } },
+        { BACK_FLAG,  { "xbox_view",  "ps_create",   "switch_minus", "steam_view" } },
+        { UP_FLAG,    { "dpad_up",    "dpad_up",     "dpad_up",      "dpad_up" } },
+        { DOWN_FLAG,  { "dpad_down",  "dpad_down",   "dpad_down",    "dpad_down" } },
+        { LEFT_FLAG,  { "dpad_left",  "dpad_left",   "dpad_left",    "dpad_left" } },
+        { RIGHT_FLAG, { "dpad_right", "dpad_right",  "dpad_right",   "dpad_right" } },
+    };
+    const int family = gs == StreamingPreferences::GS_PLAYSTATION ? 1
+                     : gs == StreamingPreferences::GS_NINTENDO    ? 2
+                     : gs == StreamingPreferences::GS_STEAM       ? 3 : 0;
+    for (const auto& b : s_Buttons) {
+        if (b.flag == flag) {
+            return QStringLiteral(":/res/pad_%1.svg").arg(QLatin1String(b.name[family]));
+        }
+    }
+    return QString();
+}
+
 void StreamSettingsOverlay::render()
 {
     if (!m_Active) return;
@@ -595,6 +632,11 @@ void StreamSettingsOverlay::render()
                    m_PadMouse ? QStringLiteral("On") : QStringLiteral("Off"),
                    QStringLiteral("Hold Start"));
             break;
+        case ROW_MIC: {
+            const Session::MicrophoneTile mic = Session::get()->microphoneTile();
+            addRow(ROW_MIC, QStringLiteral("Microphone"), mic.value, mic.hint);
+            break;
+        }
         }
     }
 

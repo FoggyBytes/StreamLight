@@ -356,6 +356,16 @@ void StreamTweakBridge::requestClipGet(const QString& hostAddress, ResponseCallb
     sendRequest(hostAddress, QStringLiteral("CLIPGET"), std::move(onResult));
 }
 
+void StreamTweakBridge::requestMicStart(const QString& hostAddress, ResponseCallback onResult)
+{
+    sendRequest(hostAddress, QStringLiteral("MICSTART"), std::move(onResult));
+}
+
+void StreamTweakBridge::sendMicEnd(const QString& hostAddress)
+{
+    sendRequest(hostAddress, QStringLiteral("MICEND"), [](const QString&) {});
+}
+
 QString StreamTweakBridge::requestSync(const QString& hostAddress, const QString& command, int timeoutMs)
 {
     // Same reason as sendSessionDataSync(): the stream's event loop has returned and the Qt

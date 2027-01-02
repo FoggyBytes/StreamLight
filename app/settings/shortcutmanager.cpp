@@ -42,6 +42,7 @@ static const KbDefault s_KbDefaults[ShortcutManager::KB_COUNT] = {
     { "Open stream settings",             DEF_MODS, SDLK_o, SDL_SCANCODE_O, "O" },
     { "Pause session",                    DEF_MODS, SDLK_p, SDL_SCANCODE_P, "P" },
     { "Show / hide the Bar",              DEF_MODS, SDLK_b, SDL_SCANCODE_B, "B" },
+    { "Mute / unmute the microphone",     DEF_MODS, SDLK_n, SDL_SCANCODE_N, "N" },
 };
 
 // The order the Settings list shows them in: Pause right under Quit, since the two are the
@@ -53,6 +54,7 @@ static const int s_KbOrder[ShortcutManager::KB_COUNT] = {
     ShortcutManager::KB_FULLSCREEN,
     ShortcutManager::KB_BAR,
     ShortcutManager::KB_STATS,
+    ShortcutManager::KB_MIC,
     ShortcutManager::KB_MOUSEMODE,
     ShortcutManager::KB_CURSORHIDE,
     ShortcutManager::KB_MINIMIZE,
@@ -88,6 +90,7 @@ static const PadDefault s_PadDefaults[ShortcutManager::PAD_COUNT] = {
     { "Pause session",             LB_FLAG | RB_FLAG | Y_FLAG },
     { "Show / hide the Bar",       LB_FLAG | RB_FLAG | UP_FLAG },
     { "Open the Quick menu",       LB_FLAG | RB_FLAG | RIGHT_FLAG },
+    { "Mute / unmute the microphone", LB_FLAG | RB_FLAG | X_FLAG },
 };
 
 // Until 9.1.x: the overlay on X, stream settings on B (migrateOnce()).
@@ -102,6 +105,7 @@ static const int s_PadOrder[ShortcutManager::PAD_COUNT] = {
     ShortcutManager::PAD_STATS,
     ShortcutManager::PAD_QUICK_MENU,
     ShortcutManager::PAD_STREAM_SETTINGS,
+    ShortcutManager::PAD_MIC,
 };
 
 // Digital buttons that can take part in a pad combo (analog triggers L2/R2 are
@@ -182,7 +186,64 @@ void ShortcutManager::migrateOnce()
         }
         settings.setValue(QStringLiteral("padLayout"), 2);
     }
+    if (settings.value(QStringLiteral("padLayout")).toInt() < 3) {
+        giveMicrophoneAPlace(settings);
+        settings.setValue(QStringLiteral("padLayout"), 3);
+    }
     settings.endGroup();
+}
+
+/*
+ * 9.5.0: the microphone's shortcut is new, and its default may already be something else's by the
+ * user's own choice — LB+RB+X was the Card's until 9.1.x. Theirs stays, and the microphone takes
+ * the first combination that is free. Nothing is written when its default is, as for any shortcut
+ * nobody touched.
+ */
+void ShortcutManager::giveMicrophoneAPlace(QSettings& settings)
+{
+    const auto padTaken = [&settings](int mask) {
+        for (int i = 0; i < PAD_COUNT; i++) {
+            if (i != PAD_MIC && settings.value(QStringLiteral("pad%1_mask").arg(i), s_PadDefaults[i].mask).toInt() == mask)
+                return true;
+        }
+        return false;
+    };
+    const int padChoices[] = { s_PadDefaults[PAD_MIC].mask, LB_FLAG | RB_FLAG | B_FLAG,
+                               LB_FLAG | RB_FLAG | BACK_FLAG, LB_FLAG | RB_FLAG | PLAY_FLAG };
+    for (int mask : padChoices) {
+        if (padTaken(mask))
+            continue;
+        if (mask != padChoices[0])
+            settings.setValue(QStringLiteral("pad%1_mask").arg(PAD_MIC), mask);
+        break;
+    }
+
+    const auto keyTaken = [&settings](const KbDefault& k) {
+        for (int i = 0; i < KB_COUNT; i++) {
+            const QString p = QStringLiteral("kb%1_").arg(i);
+            if (i != KB_MIC && settings.value(p + "mods", s_KbDefaults[i].modifiers).toInt() == k.modifiers
+                    && (settings.value(p + "key", (int)s_KbDefaults[i].keyCode).toInt() == (int)k.keyCode
+                        || settings.value(p + "scan", (int)s_KbDefaults[i].scanCode).toInt() == (int)k.scanCode))
+                return true;
+        }
+        return false;
+    };
+    const KbDefault keyChoices[] = { s_KbDefaults[KB_MIC],
+                                     { "", DEF_MODS, SDLK_k, SDL_SCANCODE_K, "K" },
+                                     { "", DEF_MODS, SDLK_j, SDL_SCANCODE_J, "J" },
+                                     { "", DEF_MODS, SDLK_h, SDL_SCANCODE_H, "H" } };
+    for (const KbDefault& k : keyChoices) {
+        if (keyTaken(k))
+            continue;
+        if (k.keyCode != keyChoices[0].keyCode) {
+            const QString p = QStringLiteral("kb%1_").arg(KB_MIC);
+            settings.setValue(p + "mods", k.modifiers);
+            settings.setValue(p + "key", (int)k.keyCode);
+            settings.setValue(p + "scan", (int)k.scanCode);
+            settings.setValue(p + "label", QString::fromLatin1(k.label));
+        }
+        break;
+    }
 }
 
 int ShortcutManager::followMask(int action)
@@ -223,6 +284,8 @@ ShortcutManager::KbBinding ShortcutManager::loadKb(int action)
         return b;
     }
 
+    migrateOnce();
+
     const KbDefault& d = s_KbDefaults[action];
     QSettings settings;
     settings.beginGroup(SHORTCUTS_GROUP);
@@ -254,6 +317,33 @@ ShortcutManager::PadBinding ShortcutManager::loadPad(int action)
     b.enabled    = settings.value(QStringLiteral("pad%1_enabled").arg(action), true).toBool();
     settings.endGroup();
     return b;
+}
+
+QString ShortcutManager::keyboardText(int action)
+{
+    const KbBinding b = loadKb(action);
+    if (!b.enabled) {
+        return QString();
+    }
+    QSettings settings;
+    settings.beginGroup(SHORTCUTS_GROUP);
+    const QString key = settings.value(QStringLiteral("kb%1_label").arg(action),
+                                       QString::fromLatin1(s_KbDefaults[action].label)).toString();
+    settings.endGroup();
+    const QString mods = modifierLabel(b.modifiers);
+    return mods.isEmpty() ? key : mods + QStringLiteral(" + ") + key;
+}
+
+QList<int> ShortcutManager::gamepadButtons(int action)
+{
+    const PadBinding b = loadPad(action);
+    QList<int> flags;
+    for (int i = 0; b.enabled && i < s_PadButtonCount; i++) {
+        if (b.buttonMask & s_PadButtons[i].flag) {
+            flags << s_PadButtons[i].flag;
+        }
+    }
+    return flags;
 }
 
 QString ShortcutManager::modifierLabel(int modifiers)

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- 9.5.0: the microphone is muted (OverlayManager, OverlayMicMuted). The cut round the bar is
+       drawn in the overlay box's colour. -->
+  <path d="M12 2.5a3.5 3.5 0 0 0-3.5 3.5v6a3.5 3.5 0 0 0 7 0V6A3.5 3.5 0 0 0 12 2.5z" fill="#f5a623"/>
+  <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="#f5a623" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M3.5 3.5l17 17" fill="none" stroke="#0f1519" stroke-width="5"/>
+  <path d="M3.5 3.5l17 17" fill="none" stroke="#f5a623" stroke-width="2" stroke-linecap="round"/>
+</svg>

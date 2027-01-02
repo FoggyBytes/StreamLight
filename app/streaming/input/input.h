@@ -115,6 +115,11 @@ public:
     // mouse emulation already running, as holding Start again would.
     void setGamepadMouse(bool on);
 
+    // 9.5.0: the first pad connected, or null — whose buttons a notice shows when nothing was
+    // pressed. And the Stream Settings panel drawn again, if it is open: the microphone changed.
+    SDL_GameController* firstGamepad() const;
+    void refreshStreamSettings();
+
     void raiseAllKeys();
 
     void notifyMouseLeave();
@@ -180,6 +185,7 @@ private:
         KeyComboStreamSettings,
         KeyComboPause,          // = ShortcutManager::KB_PAUSE, appended there too
         KeyComboToggleBar,      // = ShortcutManager::KB_BAR (9.2.0); KeyComboToggleStatsOverlay is the Card's
+        KeyComboMicrophone,     // = ShortcutManager::KB_MIC (9.5.0)
         KeyComboMax
     };
 
@@ -274,6 +280,7 @@ private:
     int m_PadStreamSettingsMask;
     int m_PadBarMask;                   // 9.2.0
     int m_PadQuickMenuMask;             // 9.2.0
+    int m_PadMicMask;                   // 9.5.0
 
     // In-stream live "Stream Settings" overlay (4.4.0). While active, keyboard
     // and controller input drive the panel instead of being forwarded to the host.

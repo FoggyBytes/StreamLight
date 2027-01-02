@@ -16,6 +16,9 @@ namespace Overlay {
 enum OverlayType {
     OverlayDebug,
     OverlayStatusUpdate,
+    // 9.5.0, the icon that stays while the microphone is muted (issue #68). ⚠️ Before the two below:
+    // they are drawn in this order, and with nine tiles the panel reaches that corner.
+    OverlayMicMuted,
     OverlayStreamSettings,
     OverlayQuickMenu,          // 9.2.0, the wheel of Windows commands (issue #58)
     OverlayMax
@@ -130,6 +133,11 @@ public:
     void updateOverlayCard(OverlayType type, const OverlayCard& card);
     // The Quick menu's wheel (9.2.0).
     void updateOverlayWheel(OverlayType type, const OverlayWheel& wheel);
+    // 9.5.0: the crossed-out microphone, on screen for as long as it is muted.
+    void setMicMuted(bool muted);
+    // The same one again, for a renderer that has just replaced another: it is not redrawn every
+    // second as the card is.
+    void refreshMicMuted() { setOverlayTextUpdated(OverlayMicMuted); }
     void setOverlayTextUpdated(OverlayType type);
     void setOverlayState(OverlayType type, bool enabled);
     SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
@@ -147,7 +155,8 @@ public:
      *  - the bar: the top centre;
      *  - the Stream Settings panel: always the bottom centre, so it never meets either;
      *  - the Quick menu (9.2.0): the side away from the card's corner, centred top to bottom;
-     *  - the notices: the bottom left.
+     *  - the notices: the bottom left;
+     *  - the muted microphone (9.5.0): the same corner, with the notices right above it.
      * The margin follows the viewport's height, like every other measure of the overlays.
      */
     static SDL_Rect overlayRect(OverlayType type, int viewportWidth, int viewportHeight,
@@ -168,8 +177,9 @@ private:
     SDL_Surface* buildBarSurface(OverlayType type);
     SDL_Surface* buildCardSurface(OverlayType type);
     SDL_Surface* buildWheelSurface(OverlayType type);
+    SDL_Surface* buildMicSurface();
 
-    enum Kind { KindText, KindPanel, KindBar, KindCard, KindWheel };
+    enum Kind { KindText, KindPanel, KindBar, KindCard, KindWheel, KindMic };
 
     // POD only — this array is memset-zeroed in the constructor. The structured content lives
     // in the arrays below.

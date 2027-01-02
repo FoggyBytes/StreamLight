@@ -5,6 +5,36 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 https://github.com/FoggyBytes/StreamLight
 
 ----------------------------------------
+Version 9.5.0 - Speak Up (02/01/2027)
+----------------------------------------
+
+Works with any host; the microphone and Epic's wallpapers need StreamTweak 10.8.0. Talk from the sofa: this device's microphone in the host's games and voice apps.
+
+✨ NEW FEATURES:
+• Share microphone — while you stream, the host's games and voice apps hear the microphone of this device, encrypted, through a virtual microphone that StreamTweak 10.8.0 sets up on the host; off until you turn it on in the host's Setup tab, where you also pick which microphone
+• Mute in an instant — LB + RB + X on the controller, Ctrl + Alt + Shift + N on the keyboard, both in Settings → Shortcuts; muting closes the microphone, an icon stays on screen until you unmute, and a reconnect keeps it muted. If you had already given one of the two to something else, the microphone takes the next free one
+• Microphone in Stream settings — a seventh tile turns it on for the current stream, mutes it, and says what is missing when the host cannot take it
+
+✨ IMPROVEMENTS:
+• Back to Home — a stream started from Home with Play, Desktop or Resume returns to Home when you pause or quit it, no longer to the host's page
+• Stop from Home — with the focus on Resume, X quits the game in progress after asking, as on the host's page; anywhere else on Home X is still Power
+• Wallpapers for Epic games — an Epic game that Steam does not have shows Epic's own picture instead of its blurred cover, with its title already in it
+
+🎨 UI:
+• Shared microphone in the Guide — a 24th lesson, and the Stream settings one shows the new tile
+
+🐛 FIXES:
+• Navigation sounds after a stream — since 9.0.0 they stayed silent from the end of the first stream until StreamLight was restarted
+• The bitrate slider speeds up again in the profiles and on a game's page — since 8.8.0 holding a direction moved it one small step at a time, half a minute across PyroWave's range; it is now the same slider as in Settings, and the left stick speeds it up too
+• One tap, one step on the bitrate slider in Settings — a normal press moved it by two or three, and half a megabit did not show in the figure
+• Install now no longer stays on Finish on Home first — after a stream on a host with the StreamTweak integration off it did until StreamLight was restarted
+• The question about putting the host's link back — it was lost when the host took a moment to answer after a stream; it is now asked again a few times
+• Controller shortcuts in a stream — they act only when you press their last button; letting go of another button over them could repeat the Bar or the Card, or even pause or quit the game
+
+🙏 THANKS:
+• Thanks to @FreeThunder11 for proposing the shared microphone, with a working prototype (https://github.com/FoggyBytes/StreamLight/issues/68)
+
+----------------------------------------
 Version 9.4.0 - Show Me How (22/12/2026)
 ----------------------------------------
 

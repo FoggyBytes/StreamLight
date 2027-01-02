@@ -10,6 +10,7 @@ import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
 import SignInLaunch 1.0
 import WindowChrome 1.0
+import UiSound 1.0
 
 ApplicationWindow {
     property bool pollingActive: false
@@ -367,6 +368,12 @@ ApplicationWindow {
         }
 
         onCurrentItemChanged: {
+            // The interface is silent while a curtain is on top (G2 D8). ⚠️ Asked of the screen that is
+            // on top, not set and cleared by the curtains: a curtain is pushed as an object, which the
+            // stack does not destroy when it is popped, and the silence it was to lift as it went away
+            // stayed on after every stream until 9.5.0.
+            UiSound.hushed = !!currentItem && currentItem.hushesSounds === true
+
             // Ensure focus travels to the next view when going back
             if (currentItem) {
                 currentItem.forceActiveFocus()

@@ -51,6 +51,8 @@
 #define SER_MATCHHOSTLINKSPEED "matchhostlinkspeed"
 #define SER_WAITFORGAME "waitforgame"
 #define SER_CLIPBOARDSYNC "clipboardsync"
+#define SER_SHAREMICROPHONE "sharemicrophone"
+#define SER_MICROPHONE "microphone"
 #define SER_SHOWPERFOVERLAY "showperfoverlay"
 #define SER_OVERLAYMODE "overlaymode"
 #define SER_OVERLAYPOSITION "overlayposition"
@@ -151,6 +153,8 @@ StreamingPreferences* StreamingPreferences::clone(QObject* parent) const
     p->matchHostLinkSpeed = matchHostLinkSpeed;
     p->waitForGameOnScreen = waitForGameOnScreen;
     p->clipboardSync = clipboardSync;
+    p->shareMicrophone = shareMicrophone;
+    p->microphone = microphone;
     p->showPerfOverlay = showPerfOverlay;
     p->overlayPosition = overlayPosition;
     p->overlayLayout = overlayLayout;
@@ -287,6 +291,8 @@ void StreamingPreferences::reload()
     // title that opens its own launcher never satisfies it at all.
     waitForGameOnScreen = settings.value(SER_WAITFORGAME, false).toBool();
     clipboardSync = settings.value(SER_CLIPBOARDSYNC, false).toBool();
+    shareMicrophone = settings.value(SER_SHAREMICROPHONE, false).toBool();
+    microphone = settings.value(SER_MICROPHONE).toString();
     // ── Performance overlay ──────────────────────────────────────────────────
     // On/off migrates through two older shapes: the 4-state profile of 4.x/5.0.0
     // (anything but Off meant on) and, before that, a plain boolean. Neither is
@@ -420,6 +426,8 @@ void StreamingPreferences::save()
     settings.setValue(SER_MATCHHOSTLINKSPEED, matchHostLinkSpeed);
     settings.setValue(SER_WAITFORGAME, waitForGameOnScreen);
     settings.setValue(SER_CLIPBOARDSYNC, clipboardSync);
+    settings.setValue(SER_SHAREMICROPHONE, shareMicrophone);
+    settings.setValue(SER_MICROPHONE, microphone);
     settings.setValue(SER_SHOWPERFOVERLAY, showPerfOverlay);
     settings.setValue(SER_OVERLAYPOSITION, static_cast<int>(overlayPosition));
     settings.setValue(SER_OVERLAYLAYOUT, static_cast<int>(overlayLayout));

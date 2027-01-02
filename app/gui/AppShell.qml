@@ -513,6 +513,9 @@ FocusScope {
             if (homeLoader.item && homeLoader.item.openPowerForCurrent)
                 homeLoader.item.openPowerForCurrent()
             break
+        case "stopRunning":
+            if (homeLoader.item) homeLoader.item.askStopRunning()
+            break
         case "cardMenu":
             SdlGamepadKeyNavigation.simulateKey(Qt.Key_Menu)
             break
@@ -1047,7 +1050,11 @@ FocusScope {
             if (verb.length > 0)
                 h.push({ btn: "A", key: "Enter", act: verb, kind: "openCard" })
             var onHost = homeLoader.item && !homeLoader.item.addTabSelected
-            if (onHost) h.push({ btn: "X", key: "X", act: qsTr("Power"), kind: "shutdownHost" })
+            // 9.5.0: on the game in progress X is Stop, as on the host page; anywhere else Power.
+            if (onHost && homeLoader.item.canStopRunning)
+                h.push({ btn: "X", key: "X", act: qsTr("Stop"), kind: "stopRunning" })
+            else if (onHost)
+                h.push({ btn: "X", key: "X", act: qsTr("Power"), kind: "shutdownHost" })
             h.push({ btn: "Y", key: "Y", act: qsTr("Settings"), kind: "settings" })
             h.push({ btn: "B", key: "Esc", act: qsTr("Exit"), kind: "back" })
             return h

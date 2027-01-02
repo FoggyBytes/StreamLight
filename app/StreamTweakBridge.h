@@ -234,6 +234,14 @@ public:
     void requestClipGet(const QString& hostAddress, ResponseCallback onResult);
 
     /**
+     * Shared microphone (StreamTweak 10.8.0), both authenticated. MICSTART answers one JSON line
+     * with the UDP port, the session id and its key (RSA-OAEP for our certificate), or an ERR_*;
+     * MICEND answers OK. See streaming/micshare.h.
+     */
+    void requestMicStart(const QString& hostAddress, ResponseCallback onResult);
+    void sendMicEnd(const QString& hostAddress);
+
+    /**
      * Blocking authenticated request, for the end of a stream only (final CLIPGET, CLIPEND):
      * there the Qt event loop is not running and an async socket would never complete.
      * Returns the reply line, or "" on timeout.

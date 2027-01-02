@@ -146,7 +146,7 @@ QtObject {
             name: qsTr("Stream settings"),
             lead: qsTr("Change resolution, frame rate, bitrate and more without leaving the game"),
             steps: [
-                _shortcut(rev, kb, ShortcutManager.PAD_STREAM_SETTINGS, ShortcutManager.KB_STREAM_SETTINGS, qsTr("Open the panel"), qsTr("Six tiles at the bottom of the stream, with the values in use.")),
+                _shortcut(rev, kb, ShortcutManager.PAD_STREAM_SETTINGS, ShortcutManager.KB_STREAM_SETTINGS, qsTr("Open the panel"), qsTr("Seven tiles at the bottom of the stream, with the values in use.")),
                 _step(qsTr("Change a value"), qsTr("Left and right choose the tile, up and down its value."), ["DPADX", "DPAD_UP", "DPAD_DOWN"], ["◀ ▶", "▲", "▼"]),
                 _step(qsTr("Apply"), qsTr("The stream reconnects for a moment and goes on with the new values."), ["A"], ["Enter"])
             ],
@@ -175,7 +175,8 @@ QtObject {
                 _step(qsTr("Resume"), qsTr("Home says Streaming now, and takes you back into the game."), ["A"], ["Enter"]),
                 _shortcut(rev, kb, ShortcutManager.PAD_QUIT, ShortcutManager.KB_QUIT, qsTr("Quit"), qsTr("The stream ends and the host closes the game. Save first."))
             ],
-            noteKey: "", note: qsTr("Some games, such as Xbox app ones, can stay open after Quit"),
+            noteKey: "X", kbNoteKey: "X",
+            note: qsTr("On Resume, quits the game without going back into it · some games, such as Xbox app ones, can stay open"),
             goes: "shortcut:" + ShortcutManager.PAD_PAUSE, kbGoes: "kbshortcut:" + ShortcutManager.KB_PAUSE,
             button: qsTr("Open Shortcuts")
         },
@@ -328,6 +329,21 @@ QtObject {
                 _step(qsTr("Passwords"), qsTr("Copied from a password manager, they are cleared on the other side within 60\u00a0seconds."))
             ],
             noteKey: "", note: qsTr("Off until you turn it on · text only, up to 32\u00a0KB"),
+            goes: "section:setup", button: qsTr("Open Setup")
+        },
+        {
+            // Facts: shareMicrophone (off by default), MicShare (asks the host as the stream starts, no
+            // voice before), MicSender (muting closes the microphone), OverlayManager::setMicMuted.
+            id: "microphone", group: "streamtweak", scene: "GuideSceneMicrophone.qml",
+            name: qsTr("Shared microphone"),
+            lead: qsTr("Talk from this device in the host’s games and voice apps"),
+            steps: [
+                _step(qsTr("Turn it on"), qsTr("Share microphone, in the host’s Setup tab. It starts with the next stream.")),
+                _step(qsTr("Talk"), qsTr("The host hears you through a virtual microphone, its default one meanwhile.")),
+                _shortcut(rev, kb, ShortcutManager.PAD_MIC, ShortcutManager.KB_MIC, qsTr("Mute"),
+                          qsTr("The microphone closes, and an icon stays on screen until you unmute."))
+            ],
+            noteKey: "", note: qsTr("Needs StreamTweak 10.8 on the host, with its Microphone page set up"),
             goes: "section:setup", button: qsTr("Open Setup")
         },
         {

@@ -51,7 +51,7 @@ win32 {
 
     INCLUDEPATH += $$PWD/../libs/windows/include
     # hid.lib and cfgmgr32.lib: DualSense waveform haptics (7.0.0, dualsensehid.cpp, dualsensehaptics.cpp)
-    LIBS += dcomp.lib advapi32.lib ws2_32.lib winmm.lib dxva2.lib ole32.lib gdi32.lib user32.lib d3d9.lib dwmapi.lib dbghelp.lib iphlpapi.lib shell32.lib hid.lib cfgmgr32.lib
+    LIBS += dcomp.lib advapi32.lib avrt.lib ws2_32.lib winmm.lib dxva2.lib ole32.lib gdi32.lib user32.lib d3d9.lib dwmapi.lib dbghelp.lib iphlpapi.lib shell32.lib hid.lib cfgmgr32.lib
     # taskschd, oleaut32 and secur32: the sign-in task; wtsapi32: is the session locked (8.2.0, backend/signinlaunch.cpp)
     LIBS += taskschd.lib oleaut32.lib secur32.lib wtsapi32.lib
 }
@@ -228,6 +228,10 @@ SOURCES += \
     streaming/session.cpp \
     streaming/clipboardsync.cpp \
     streaming/clipboardcrypto.cpp \
+    streaming/micpacket.cpp \
+    streaming/micrecorder.cpp \
+    streaming/micsender.cpp \
+    streaming/micshare.cpp \
     streaming/audio/audio.cpp \
     streaming/audio/renderers/sdlaud.cpp \
     gui/computermodel.cpp \
@@ -304,6 +308,7 @@ HEADERS += \
     settings/videooptions.h \
     settings/shortcutmanager.h \
     streaming/input/input.h \
+    streaming/input/padcombo.h \
     streaming/input/padmouse.h \
     streaming/input/dualsensehaptics.h \
     streaming/input/dualsensehid.h \
@@ -312,6 +317,10 @@ HEADERS += \
     streaming/session.h \
     streaming/clipboardsync.h \
     streaming/clipboardcrypto.h \
+    streaming/micpacket.h \
+    streaming/micrecorder.h \
+    streaming/micsender.h \
+    streaming/micshare.h \
     streaming/audio/renderers/renderer.h \
     streaming/audio/renderers/sdl.h \
     gui/computermodel.h \

@@ -70,6 +70,11 @@ void HostMetricsPoller::onStatsReceived(const QString& statsJson)
     if (statsJson.isEmpty() || statsJson == QStringLiteral("STATS_UNAVAILABLE"))
         return;
 
+    if (statsJson == QLatin1String("ERR_UNAUTHORIZED")) {
+        emit hostRefused();
+        return;
+    }
+
     QJsonDocument doc = QJsonDocument::fromJson(statsJson.toUtf8());
     if (!doc.isObject())
         return;
@@ -93,6 +98,10 @@ void HostMetricsPoller::onStatsReceived(const QString& statsJson)
     QJsonValue clip = obj.value(QStringLiteral("clip"));
     if (clip.isDouble())
         emit hostClipboardSeq(static_cast<qint64>(clip.toDouble()));
+
+    QJsonValue mic = obj.value(QStringLiteral("mic"));
+    if (mic.isString())
+        emit hostMicSession(mic.toString());
 
     HostMetrics parsed = parseObject(obj);
 

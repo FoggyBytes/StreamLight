@@ -44,6 +44,9 @@ constexpr qint64 k_RetryEmptySecs = 3600;
 // cover vengono aggiornate, per un'espansione o una nuova versione») — StreamTweak looks its own
 // answers up again after the same 7 days (GameArt.Fresh).
 constexpr qint64 k_RefreshSecs = 7 * 24 * 3600;
+// The kinds of wallpaper on disk (gameart.h): Epic's, with the title printed in it, is apart.
+const QString k_Hero = QStringLiteral("hero");
+const QString k_EpicHero = QStringLiteral("epichero");
 
 qint64 ageSecs(const QString& file)
 {
@@ -213,14 +216,19 @@ QString GameArtStore::findFile(const QString& key, const QString& kind) const
 QString GameArtStore::logo(const QString& gameName) const
 {
     if (gameName.trimmed().isEmpty()) return QString();
-    const QString f = findFile(keyOf(gameName), QStringLiteral("logo"));
+    const QString key = keyOf(gameName);
+    // Epic's picture is the wallpaper: the title is already in it (gameart.h).
+    if (findFile(key, k_Hero).isEmpty() && !findFile(key, k_EpicHero).isEmpty()) return QString();
+    const QString f = findFile(key, QStringLiteral("logo"));
     return f.isEmpty() ? QString() : QUrl::fromLocalFile(f).toString();
 }
 
 QString GameArtStore::hero(const QString& gameName) const
 {
     if (gameName.trimmed().isEmpty()) return QString();
-    const QString f = findFile(keyOf(gameName), QStringLiteral("hero"));
+    const QString key = keyOf(gameName);
+    QString f = findFile(key, k_Hero);
+    if (f.isEmpty()) f = findFile(key, k_EpicHero);
     return f.isEmpty() ? QString() : QUrl::fromLocalFile(f).toString();
 }
 
@@ -284,8 +292,9 @@ void GameArtStore::finish(const QString& gameName, const QString& source)
     // The marker of 9.0.0 development, if one is left: no longer read.
     QFile::remove(artDir() + QLatin1Char('/') + key + QStringLiteral(".checked"));
 
-    const bool hasHero = !findFile(key, QStringLiteral("hero")).isEmpty();
-    const bool hasLogo = !findFile(key, QStringLiteral("logo")).isEmpty();
+    // What the pages will show, by the rule of logo() and hero().
+    const bool hasHero = !hero(gameName).isEmpty();
+    const bool hasLogo = !logo(gameName).isEmpty();
     // When it was last asked, whatever came back: needsLookup() waits an hour before asking again,
     // then only for a game without its logo or with one older than a week.
     m_NothingAt.insert(key, QDateTime::currentSecsSinceEpoch());
@@ -452,6 +461,7 @@ bool GameArtStore::allowedImageUrl(const QUrl& url)
         QStringLiteral("steamcdn-a.akamaihd.net"),
         QStringLiteral("images.gog.com"),
         QStringLiteral("store-images.s-microsoft.com"),
+        QStringLiteral("cdn1.epicgames.com"),
     };
     static const QStringList suffixes {
         QStringLiteral(".steamstatic.com"),
@@ -471,15 +481,17 @@ void GameArtStore::fetchPictures(const QString& gameName, const QStringList& her
     QDir().mkpath(artDir());
     // Asked again for the logo alone (04/12/2026): a wallpaper already here and younger than a week
     // is not downloaded again.
-    const QString heroFile = findFile(keyOf(gameName), QStringLiteral("hero"));
+    const bool epic = source.endsWith(QStringLiteral(" epic"));
+    const QString kind = epic ? k_EpicHero : k_Hero;
+    const QString heroFile = findFile(keyOf(gameName), kind);
     const bool haveHero = !heroFile.isEmpty() && ageSecs(heroFile) <= k_RefreshSecs;
 
     auto pending = std::make_shared<int>(2);
     auto done = [this, gameName, source, pending](bool) {
         if (--*pending == 0) finish(gameName, source);
     };
-    fetchFirst(haveHero ? QStringList() : heroes, base + QStringLiteral(".hero"), done);
-    fetchFirst(logos, base + QStringLiteral(".logo"), done);
+    fetchFirst(haveHero ? QStringList() : heroes, base + QLatin1Char('.') + kind, done);
+    fetchFirst(epic ? QStringList() : logos, base + QStringLiteral(".logo"), done);
 }
 
 void GameArtStore::fetchFirst(const QStringList& urls, const QString& destBase,

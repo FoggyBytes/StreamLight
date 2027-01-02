@@ -13,7 +13,7 @@ import SdlGamepadKeyNavigation 1.0
  * tiles with colour emoji (the only colour picture in the app, drawn by Windows' emoji font).
  *
  * Same contract as before: items [{ kind, icon, iconSource?, label, danger?, disabled?, reason?,
- * note?, since?, winMark? }], chosen(kind); it opens on the entry chosen last (by kind). D-pad
+ * note?, since?, winMark?, glyph? }], chosen(kind); it opens on the entry chosen last (by kind). D-pad
  * up/down, A/Enter/Space activates, B/Esc closes; hover moves the cursor only with the mouse.
  */
 Popup {
@@ -202,7 +202,7 @@ Popup {
                     Text {
                         anchors.centerIn: parent
                         visible: !row._hasImg && modelData.winMark !== true
-                        text: dlg._glyph(modelData.kind)
+                        text: modelData.glyph !== undefined ? modelData.glyph : dlg._glyph(modelData.kind)
                         font.family: dlg._iconFamily
                         font.pixelSize: dlg._px(18)
                         color: row._ink
@@ -214,6 +214,9 @@ Popup {
                     spacing: dlg._px(8)
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        // Names from Windows can be longer than the menu (9.5.0, the microphones).
+                        width: Math.min(implicitWidth, row.width - dlg._px(58))
+                        elide: Text.ElideRight
                         text: modelData.label
                         color: row._ink
                         font.family: Theme.family

@@ -2,7 +2,7 @@ import QtQuick
 
 import Theme 1.0
 
-// The Stream settings panel: six tiles, left and right the tile, up and down its value, A applies with
+// The Stream settings panel: seven tiles, left and right the tile, up and down its value, A applies with
 // a brief reconnect. Facts: StreamSettingsOverlay (render, navLeft…, apply, save, targetLabel),
 // StreamSegue's «Applying new settings…».
 GuideScene {
@@ -35,17 +35,17 @@ GuideScene {
         Row {
             x: 44; y: 112; spacing: 18
             Repeater {
-                model: [["Resolution", "3840×2160"], ["Frame rate", "120 FPS"], ["Bitrate", "80 Mbps"], ["HDR", sc.hdr ? "On" : "Off"], ["Frame pacing", "On"], ["Mouse control", "Off"]]
+                model: [["Resolution", "3840×2160"], ["Frame rate", "120 FPS"], ["Bitrate", "80 Mbps"], ["HDR", sc.hdr ? "On" : "Off"], ["Frame pacing", "On"], ["Mouse control", "Off"], ["Microphone", "On"]]
                 Rectangle {
                     readonly property bool cur: index === sc.sel
-                    width: 270; height: 186; radius: 20
+                    width: 229; height: 186; radius: 20
                     color: "#12ffffff"; border.color: cur ? Theme.darkAccent : "#26ffffff"; border.width: cur ? 5 : 2
-                    GuideKit.Txt { x: 24; y: 20; text: modelData[0]; font.pixelSize: 27; color: parent.cur ? Theme.stageText : Theme.stageText2 }
+                    GuideKit.Txt { x: 20; y: 20; text: modelData[0]; font.pixelSize: 27; color: parent.cur ? Theme.stageText : Theme.stageText2 }
                     Rectangle {
-                        x: 20; y: 66; height: 60; width: val.width + 34; radius: 12; color: "#1fffffff"
-                        GuideKit.Txt { id: val; anchors.centerIn: parent; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: 31 }
+                        x: 14; y: 66; height: 60; width: val.width + 30; radius: 12; color: "#1fffffff"
+                        GuideKit.Txt { id: val; anchors.centerIn: parent; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: 29 }
                     }
-                    GuideKit.Txt { x: 24; y: 140; visible: parent.cur; text: "▲ ▼  Change"; font.pixelSize: 26; color: Theme.stageText2 }
+                    GuideKit.Txt { x: 20; y: 140; visible: parent.cur; text: "▲ ▼  Change"; font.pixelSize: 26; color: Theme.stageText2 }
                     GuideKit.Dot { visible: index === 3 && sc.hdr; anchors.right: parent.right; anchors.rightMargin: 20; y: 26; color: Theme.stageWarning }
                 }
             }

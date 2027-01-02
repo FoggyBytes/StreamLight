@@ -8,16 +8,12 @@ import GameArt 1.0
 
 import ComputerManager 1.0
 import Session 1.0
-import UiSound 1.0
 
 Item {
     id: quitSegue
 
-    // G2 D8: silent behind the exit curtain.
-    Item {
-        Component.onCompleted: UiSound.hushed = true
-        Component.onDestruction: UiSound.hushed = false
-    }
+    // G2 D8: silent behind the exit curtain. Read by main.qml's stack.
+    readonly property bool hushesSounds: true
 
     // The box art of the app being closed, so this screen can stand on it. Empty for the
     // paths that have none (the CLI), where the floor below shows through on its own.

@@ -310,8 +310,9 @@ public:
     // One-shot NETINFO so the host card can say whether a switch is coming. Cached by the
     // caller: the permission rarely changes, and the current speed is already kept live by
     // the 2 s STATUS poll. Emits hostNetInfoReceived; silently does nothing on hosts older
-    // than StreamTweak 8.1.0.
-    Q_INVOKABLE void requestHostNetInfo(int computerIndex);
+    // than StreamTweak 8.1.0. False when nothing was sent — integration off, host held asleep, no
+    // address — and so no signal will come.
+    Q_INVOKABLE bool requestHostNetInfo(int computerIndex);
 
     /// Asks the host to put its link speed back. The host never decides this for itself — it
     /// holds the streaming speed until told — so this is the only thing that ends a switch,
@@ -416,7 +417,7 @@ public:
      * Returns an EMPTY map when the host is not online, has nothing running, or runs an id
      * its app list does not carry. The card then falls back to Last played, whose button
      * already opens the host page while the host is busy — never a Resume that could not
-     * find what to resume.
+     * find what to resume. Otherwise `name`, `cover` and `id`: names are not unique in the list.
      */
     Q_INVOKABLE QVariantMap runningAppFor(int computerIndex) const;
     // The Library tab's cover for the host's app of that name (8.0.0): this client's own box
@@ -442,9 +443,11 @@ signals:
     // Answer to probeStreamTweakPresence(). `found` is false for a host that is offline,
     // unreachable, or simply not running StreamTweak — the tab says which from what it
     // already knows about the host, so this stays a single bit.
+    // `mic` is its microphone sharing (9.5.0, issue #68): "on", "off", "setup" (no virtual
+    // microphone there), "" before StreamTweak 10.8.0.
     // `clip` is the host's clipboard sharing from the same CAPS reply (6.3.0, §79): "on",
     // "off", or "" for a StreamTweak older than 8.7.0 (and whenever `found` is false).
-    void streamTweakPresenceReceived(int computerIndex, bool found, QString clip);
+    void streamTweakPresenceReceived(int computerIndex, bool found, QString clip, QString mic);
 
     /** @param info {allowsLinkControl, currentMbps} — empty map on hosts without NETINFO. */
     void hostNetInfoReceived(int computerIndex, QVariantMap info);

@@ -133,6 +133,9 @@ public:
     // This machine's name, as the Power dialog labels the "This device" row.
     Q_INVOKABLE QString clientName();
 
+    // The microphones of this device (9.5.0, issue #68), for StreamTweak > Setup: {id, name}.
+    Q_INVOKABLE QVariantList microphones() const;
+
     // True when this (client) PC has a Windows update installed and waiting for a
     // reboot. Read-only registry probe; Windows-only (false elsewhere). Used to hint
     // the user in the Power dialog. Like the host side, a false result does not

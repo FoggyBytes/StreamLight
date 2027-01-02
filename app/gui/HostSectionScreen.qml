@@ -375,7 +375,16 @@ FocusScope {
         _scrollBy(dir * step)
         return true
     }
+    // The control a menu was opened from: the page gets the focus when a popup leaves, and would
+    // start again from the first one (9.5.0).
+    property Item _returnTo: null
     function focusFirst() {
+        if (_returnTo) {
+            var back = _returnTo
+            _returnTo = null
+            back.forceActiveFocus()
+            return
+        }
         // A greyed tab: its controls are disabled, the way to Setup is the one thing to press.
         if (_dimTab) { lockRow.button.forceActiveFocus(); return }
         // Sessions holds its own cursor (list, timeline): the tab takes the focus as a whole.
@@ -476,6 +485,7 @@ FocusScope {
         property string title: ""
         property string hint: ""
         property string iconData: ""
+        property string since: ""       // the release that brought it, for its NEW
         property bool checked: false
         property bool live: true
         signal toggled(bool value)
@@ -502,14 +512,19 @@ FocusScope {
             anchors.rightMargin: Math.round(16 * Theme.uiScale)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(3 * Theme.uiScale)
-            Text {
+            Row {
                 width: parent.width
-                wrapMode: Text.WordWrap
-                text: sr.title
-                color: Theme.text
-                font.family: Theme.family
-                font.pixelSize: Theme.pxBody
-                font.bold: true
+                spacing: Math.round(8 * Theme.uiScale)
+                Text {
+                    width: Math.min(implicitWidth, parent.width - (srNew.visible ? srNew.width + parent.spacing : 0))
+                    wrapMode: Text.WordWrap
+                    text: sr.title
+                    color: Theme.text
+                    font.family: Theme.family
+                    font.pixelSize: Theme.pxBody
+                    font.bold: true
+                }
+                NewBadge { id: srNew; since: sr.since; anchors.verticalCenter: parent.verticalCenter }
             }
             Text {
                 width: parent.width
@@ -542,6 +557,7 @@ FocusScope {
         property string title: ""
         property string hint: ""
         property string buttonText: ""
+        property string prompt: ""
         property bool live: true
         readonly property alias button: pill
         signal activated()
@@ -580,6 +596,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: br.buttonText
+            prompt: br.prompt
             affirmative: true
             enabled: br.live
             onActivated: br.activated()
@@ -774,6 +791,7 @@ FocusScope {
         var a = ""
         if (f && f.enabled && f.visible && root._within(f)) {
             if (f.labels !== undefined && f.checked !== undefined) a = qsTr("Change")
+            else if (f.prompt) a = f.prompt
             else if (typeof f.text === "string" && f.text.length > 0) a = f.text
         }
         var l = []
@@ -1408,11 +1426,14 @@ FocusScope {
                 // 8.7.0).
                 property string presence: ""      // "" checking · found · missing
                 property string clip: ""
+                property string mic: ""           // its microphone sharing: on · off · setup · "" before 10.8.0
+                // This device's microphones, read when the page opens and when one is chosen.
+                property var mics: []
                 function probe() {
                     if (root.computerModel && root.hostIndex >= 0)
                         root.computerModel.probeStreamTweakPresence(root.hostIndex)
                 }
-                onVisibleChanged: if (visible) probe()
+                onVisibleChanged: if (visible) { probe(); mics = SystemProperties.microphones() }
                 // As soon as the host's row is known, too: the line on top of a greyed tab says
                 // the same thing as this page, and would say "Checking…" for ten seconds.
                 readonly property int _idx: root.hostIndex
@@ -1425,10 +1446,11 @@ FocusScope {
                 }
                 Connections {
                     target: root.computerModel
-                    function onStreamTweakPresenceReceived(idx, found, clip) {
+                    function onStreamTweakPresenceReceived(idx, found, clip, mic) {
                         if (idx !== root.hostIndex || root._devSetup !== "") return
                         setupPage.presence = found ? "found" : "missing"
                         setupPage.clip = clip
+                        setupPage.mic = mic
                     }
                 }
 
@@ -1539,6 +1561,53 @@ FocusScope {
                             StreamingPreferences.save()
                         }
                     }
+                    // 9.5.0 (issue #68), as docs/mockups/microfono.
+                    SwitchRow {
+                        readonly property string _issue:
+                            !StreamingPreferences.shareMicrophone || !setupPage._on
+                                || setupPage.presence !== "found" ? ""
+                            : setupPage.mic === "off"   ? qsTr(" · off on this host")
+                            : setupPage.mic === "setup" ? qsTr(" · set it up in StreamTweak on this host")
+                            : setupPage.mic === ""      ? qsTr(" · needs StreamTweak 10.8.0 on this host")
+                            : ""
+                        title: qsTr("Share microphone")
+                        since: "9.5.0"
+                        hint: qsTr("Talk in the host's games and voice apps · every host") + _issue
+                        checked: StreamingPreferences.shareMicrophone
+                        onToggled: function(v) {
+                            StreamingPreferences.shareMicrophone = v
+                            StreamingPreferences.save()
+                        }
+                    }
+                    ButtonRow {
+                        id: micRow
+                        readonly property string _chosen: {
+                            var id = StreamingPreferences.microphone
+                            if (id === "") return qsTr("Default device")
+                            for (var i = 0; i < setupPage.mics.length; i++)
+                                if (setupPage.mics[i].id === id) return setupPage.mics[i].name
+                            return ""      // unplugged: the default one is used until it is back
+                        }
+                        title: qsTr("Microphone")
+                        hint: setupPage.mics.length === 0 ? qsTr("None found on this device")
+                            : _chosen === "" ? qsTr("The one chosen is not connected · the default one is used")
+                            : qsTr("With headphones, the game does not get back into it")
+                        buttonText: _chosen === "" ? qsTr("Default device")
+                                  : _chosen.length > 34 ? _chosen.slice(0, 33) + "…" : _chosen
+                        prompt: qsTr("Choose")
+                        onActivated: {
+                            setupPage.mics = SystemProperties.microphones()
+                            var id = StreamingPreferences.microphone
+                            var l = [ { kind: "", label: qsTr("Default device"), glyph: id === "" ? "\uE73E" : "" } ]
+                            for (var i = 0; i < setupPage.mics.length; i++)
+                                l.push({ kind: setupPage.mics[i].id, label: setupPage.mics[i].name,
+                                         glyph: id === setupPage.mics[i].id ? "\uE73E" : "" })
+                            micMenu.items = l
+                            micMenu._lastKind = id
+                            micMenu.anchorItem = button
+                            micMenu.open()
+                        }
+                    }
                     SwitchRow {
                         // The host's active profile can decide this one; then it is shown, not changed.
                         readonly property bool _locked: !!(root.host && root.host.streamOverride
@@ -1583,6 +1652,7 @@ FocusScope {
                                   qsTr("Windows Update · check, install, restart"),
                                   qsTr("Unlock with your PIN after waking it"),
                                   qsTr("Copy on one side, paste on the other"),
+                                  qsTr("This device's microphone in the host's games"),
                                   qsTr("Windows' touch keyboard, from the controller") ],
                                 [ qsTr("On screen"),
                                   qsTr("Host GPU, CPU and network in the overlay"),
@@ -1640,4 +1710,20 @@ FocusScope {
         }
     }
     EdgeFade { view: contentFlick }
+
+    // This device's microphones (Setup): the menu of Options, beside the button that opened it.
+    HostOptionsDialog {
+        id: micMenu
+        appShell: root.appShell
+        width: Math.round(620 * Theme.k)
+        onChosen: function(kind) {
+            StreamingPreferences.microphone = kind
+            StreamingPreferences.save()
+            close()
+        }
+        onClosed: {
+            if (root._tab === "setup") root._returnTo = micRow.button
+            Qt.callLater(root.focusFirst)
+        }
+    }
 }

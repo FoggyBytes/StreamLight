@@ -471,7 +471,7 @@ QVariantMap ComputerModel::probeLocalLink(int computerIndex)
     return out;
 }
 
-void ComputerModel::requestHostNetInfo(int computerIndex)
+bool ComputerModel::requestHostNetInfo(int computerIndex)
 {
     // ⚠️ Every bridge call in this class carries this guard, and it is the safety net rather
     // than the primary gate: the probe timers and the feature UI are already bound to the
@@ -487,9 +487,9 @@ void ComputerModel::requestHostNetInfo(int computerIndex)
     //
     // Where a caller is waiting on a signal, the guard emits the same "nothing" answer the
     // empty-address path emits. Returning silently would hang the waiter.
-    if (!bridgeAllowed(computerIndex)) return;
+    if (!bridgeAllowed(computerIndex)) return false;
 
-    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return;
+    if (computerIndex < 0 || computerIndex >= m_Computers.count()) return false;
 
     NvComputer* computer = m_Computers[computerIndex];
     QString address, uuid;
@@ -498,7 +498,7 @@ void ComputerModel::requestHostNetInfo(int computerIndex)
         address = computer->activeAddress.address();
         uuid = computer->uuid;
     }
-    if (address.isEmpty()) return;
+    if (address.isEmpty()) return false;
 
     // ⚠️ Every reply in this file names its host by uuid and looks the row up again when it
     // lands (6.3.1). The request went out with a row number, and the rows can move in the
@@ -541,6 +541,7 @@ void ComputerModel::requestHostNetInfo(int computerIndex)
         }
         emit hostNetInfoReceived(computerIndex, out);
     });
+    return true;
 }
 
 /*
@@ -1088,7 +1089,7 @@ void ComputerModel::probeStreamTweakPresence(int computerIndex)
 
     // Not even CAPS to a host held asleep: any connection wakes it (see bridgeAllowed()).
     if (heldAsleep(computerIndex)) {
-        emit streamTweakPresenceReceived(computerIndex, false, QString());
+        emit streamTweakPresenceReceived(computerIndex, false, QString(), QString());
         return;
     }
 
@@ -1102,7 +1103,7 @@ void ComputerModel::probeStreamTweakPresence(int computerIndex)
     if (address.isEmpty()) {
         // Offline, or no address resolved yet — nothing to ask. The tab distinguishes this
         // from "asked and got nothing" using the host's own online state.
-        emit streamTweakPresenceReceived(computerIndex, false, QString());
+        emit streamTweakPresenceReceived(computerIndex, false, QString(), QString());
         return;
     }
 
@@ -1115,15 +1116,18 @@ void ComputerModel::probeStreamTweakPresence(int computerIndex)
             const int computerIndex = indexOfUuid(uuid);   // see requestHostNetInfo()
             if (computerIndex < 0) return;
             const bool found = caps.startsWith(QLatin1String("CAPS1"));
-            // "clip=on|off" rides on the same line from StreamTweak 8.7.0; absent before.
-            QString clip;
+            // "clip=on|off" rides on the same line from StreamTweak 8.7.0, "mic=on|off|setup" from
+            // 10.8.0; absent before.
+            QString clip, mic;
             if (found) {
                 for (const QString& token : caps.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
                     if (token.startsWith(QLatin1String("clip=")))
                         clip = token.mid(5);
+                    else if (token.startsWith(QLatin1String("mic=")))
+                        mic = token.mid(4);
                 }
             }
-            emit streamTweakPresenceReceived(computerIndex, found, clip);
+            emit streamTweakPresenceReceived(computerIndex, found, clip, mic);
         });
 }
 
@@ -2151,6 +2155,7 @@ QVariantMap ComputerModel::runningAppFor(int computerIndex) const
         return out;
 
     out[QStringLiteral("name")] = name;
+    out[QStringLiteral("id")] = appId;
     // Same artwork rule as lastPlayedFor(): the cache only, never a fetch, and the shared
     // placeholder when the picture is not on disk.
     QUrl cover = BoxArtManager::cachedBoxArt(computer, appId);
