@@ -156,7 +156,7 @@ int main(int argc, char** argv)
     s_Key = EVP_RSA_gen(2048);
     setvbuf(stdout, nullptr, _IONBF, 0);
 
-    // All of it, or one part of four: they share nothing, and wait for most of the time.
+    // All of it, or one part of seven: they share nothing, and wait for most of the time.
     const auto part = [&](int n) { return argc < 2 || atoi(argv[1]) == n; };
 
     if (part(1)) {
@@ -297,7 +297,7 @@ int main(int argc, char** argv)
         s.go(7000);
         check(s.mic.status() == MicShare::On && s.asked("MICSTART") == 1, "  and one answer starts the count again");
         s.go(3600);
-        check(s.mic.status() == MicShare::Starting && s.said.last() == QLatin1String("StreamTweak on FOGGY does not answer"),
+        check(s.mic.status() == MicShare::Starting && s.said.last() == QLatin1String("StreamTweak is not reachable on FOGGY"),
               "ten without one: closed, and said");
         const int said = s.said.size();
         s.go(3000);
@@ -504,6 +504,67 @@ int main(int argc, char** argv)
         wait(1000);
         check(refused == 1, "no answer is not a refusal");
         poller.stop();
+    }
+    }
+    if (part(5)) {
+    // ── Why it was not heard (9.5.1) ────────────────────────────────────────
+    // The host's 30 s are four here. Each run has its own message, whole.
+    MicShare::s_HostIdleMs = 4000;
+    QString last;
+    const auto hear = [&last](Stream& s) { QObject::connect(&s.mic, &MicShare::problem, [&last](const QString& t) { last = t; }); };
+    // One session as a host that hears nothing makes it: named in STATS, then closed.
+    const auto unheard = [](Stream& s) { s.go(4000, sid()); s.go(450, QString::fromLatin1("")); };
+    {
+        Stream s({ QStringLiteral("yes") });
+        hear(s);
+        for (int i = 0; i < 3; i++)
+            unheard(s);
+        check(s.asked("MICSTART") == 4 && s.mic.status() == MicShare::On, "UDP never arrives: taken up again three times, as before");
+        check(s.said.count(QStringLiteral("live")) == 1, "  and said to be on only once");
+        unheard(s);
+        check(s.mic.status() == MicShare::Failed && s.mic.reason() == QLatin1String("Connection interrupted") && !s.mic.needsHost(),
+              "  then the tile says it was interrupted, and that it can be tried again");
+        check(last == QLatin1String("Microphone connection interrupted\nCheck the network and firewall on FOGGY"), "  the notice says what to check, and blames nothing");
+        const int said = s.said.size();
+        s.go(3000, QString::fromLatin1(""));
+        check(s.asked("MICSTART") == 4 && s.said.size() == said, "  once, and it is not asked for again by itself");
+        s.mic.toggleMuted();
+        s.go(300);
+        check(s.mic.status() == MicShare::On && s.said.contains(QStringLiteral("live")) && s.asked("MICSTART") == 5, "  by hand it is, and that one is said");
+        s.mic.finish();
+    }
+    {
+        // Three times nothing is heard, then sharing is switched off there: the host's own word.
+        Stream s({ QStringLiteral("yes"), QStringLiteral("yes"), QStringLiteral("ERR_NOT_ALLOWED") });
+        hear(s);
+        unheard(s);
+        unheard(s);
+        check(last == QLatin1String("Microphone not shared\nOff in StreamTweak on FOGGY"), "a reason the host gives wins over what it looks like");
+        s.mic.finish();
+    }
+    }
+    if (part(6)) {
+    MicShare::s_HostIdleMs = 30000;
+    QString last;
+    const auto hear = [&last](Stream& s) { QObject::connect(&s.mic, &MicShare::problem, [&last](const QString& t) { last = t; }); };
+    {
+        Stream s({ QStringLiteral("yes") });
+        hear(s);
+        for (int i = 0; i < 4; i++)
+            s.go(3600, QString::fromLatin1(""));
+        check(s.mic.status() == MicShare::Failed && last == QLatin1String("Microphone not shared\nStreamTweak on FOGGY closed it"),
+              "closed at once, time after time: the host closed it, and no word of firewalls");
+        s.mic.finish();
+    }
+    }
+    if (part(7)) {
+    for (const auto& c : { QStringList({ QString(), QStringLiteral("Not reachable"), QStringLiteral("StreamTweak is not reachable on FOGGY") }),
+                           QStringList({ QStringLiteral("ERR_NO_STREAM"), QStringLiteral("No stream seen there"), QStringLiteral("StreamTweak on FOGGY does not see this stream") }) }) {
+        Stream s({ c[0] });
+        s.go(19000);
+        check(s.asked("MICSTART") == 10 && s.mic.status() == MicShare::Failed && s.mic.reason() == c[1] && s.said == QStringList(c[2]),
+              qPrintable((c[0].isEmpty() ? QStringLiteral("no answer") : c[0]) + QStringLiteral(" ten times: said once, and as what it is")));
+        s.mic.finish();
     }
     }
     printf("\n%d failed\n", s_Failed);

@@ -118,8 +118,15 @@ All of them are switched on **per host**, in the **Setup** tab of the host's Str
 - **Remote session pause** *(6.0.0+)* — the Pause button on StreamTweak's dashboard ends the stream client-side
 - **Tailscale in one tile** *(6.3.0+)* — a host reachable both on the LAN and over Tailscale stays a single tile that tracks both addresses and uses whichever is available, with an option to force the `100.x` endpoint. Pairs with the **Auto-start Tailscale** toggle, so opening StreamLight is enough to stream from anywhere
 - **Shared clipboard** *(8.7.0+)* — text copied on the host pastes on this device and the other way round while you stream, up to 32 KB, encrypted with a key that lasts one stream. Passwords from a password manager are cleared on the other side when the original is, within 60 seconds anyway. Off until you turn it on under *Clipboard* in the section's *Setup* tab; the host has its own switch
-- **Shared microphone** *(10.8.0+)* — talk on this device and be heard in the host's games and voice apps, encrypted, while you stream. **LB + RB + X** or **Ctrl + Alt + Shift + N** mutes it, and an icon stays on screen for as long as it is muted. Off until you turn on *Share microphone* in the section's *Setup* tab, where you also pick which one; on the host, StreamTweak's *Microphone* page sets up the virtual microphone it arrives in
+- **Shared microphone** *(10.8.0+)* — talk on this device and be heard in the host's games and voice apps, encrypted, while you stream. **LB + RB + X** or **Ctrl + Alt + Shift + N** mutes it, and an icon stays on screen for as long as it is muted. Off until you turn on *Share microphone* in the section's *Setup* tab, where you also pick which one; on the host, StreamTweak's *Microphone* page sets up the virtual microphone it arrives in. The voice needs **UDP 47997** let in by the host's firewall, beside TCP 47998
 - **Hue Sync keeps the lights** *(10.1.0+)* — a Hue bridge syncs one area at a time, so the host's Hue Sync starting after a wake used to take the lights from this device's for good. The section's **Hue Sync** tab shows the bridge's areas and who has the lights, and sets the host to wait while they are in use — for any device, or only this one; StreamTweak then starts Hue Sync on the host itself, and only reads the bridge. **Take back** restarts Hue Sync here, by hand or by itself, and works with any host. *(9.2.1+)* With *Keep them on this device* the lights stay here from StreamLight's start until it closes
+
+## ✨ What's New in 9.5.1 — Clear Signals
+
+Works with any host, and with every StreamTweak as before.
+
+- **Not reachable, not "not found"** — when StreamTweak does not answer, the host's *Setup* tab says what to check there: that it is installed and running, and Windows Firewall, which StreamTweak 10.8.1 asks about in its setup
+- **Why the microphone is not shared** — the notice tells an unreachable StreamTweak from a host that accepts the microphone and then hears nothing of it
 
 ## ✨ What's New in 9.5.0 — Speak Up
 

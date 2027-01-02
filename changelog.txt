@@ -4,6 +4,17 @@ StreamLight - ChangeLog - Developed by FoggyBytes
 
 https://github.com/FoggyBytes/StreamLight
 
+------------------------------------------
+Version 9.5.1 - Clear Signals (02/01/2027)
+------------------------------------------
+
+Works with any host, and with every StreamTweak as before. Clearer words for when StreamTweak cannot be reached, now that its setup asks before touching Windows Firewall (StreamTweak 10.8.1).
+
+✨ IMPROVEMENTS:
+• StreamTweak not reachable — a host where StreamTweak does not answer said "Not found on this host" even with StreamTweak installed and behind a firewall; it now says it is not reachable, and the Setup tab lists what to check: that it is installed and running, and that Windows Firewall lets it in
+• Already installed? — beside the link to StreamTweak's releases, the Setup tab says where its firewall is set up on the host
+• Why the microphone is not shared — when the host accepts the microphone but hears nothing from it, time after time, the notice says to check the network and the firewall there instead of "Closed by the host", and "Microphone on" no longer comes back at every attempt; StreamTweak not reachable and StreamTweak not seeing the stream are now two different messages
+
 ----------------------------------------
 Version 9.5.0 - Speak Up (02/01/2027)
 ----------------------------------------

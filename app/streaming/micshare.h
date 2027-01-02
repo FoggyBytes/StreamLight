@@ -14,7 +14,8 @@
  * The host reports the session in use in every STATS reply. When it is no longer ours:
  * - another device's: it took the microphone over, and has it until the user asks for it back;
  * - none: StreamTweak was restarted, or sharing was switched off. Asked for again, a few times at
- *   most, and the answer says which.
+ *   most, and the answer says which. The host also closes one it hears nothing of for 30 s: when that
+ *   is what happened time after time, the user is pointed to the network and the firewall (9.5.1).
  * And when it is not said at all:
  * - refused, because this device is no longer approved there: closed at once, until asked for again;
  * - no confirmation for ten seconds: closed, and asked for again when StreamTweak answers.
@@ -50,6 +51,9 @@ public:
     /** Failed for something only the host can put right. */
     bool needsHost() const { return m_NeedsHost; }
 
+    /** How long the host waits for a packet. Only the tests change it. */
+    static quint64 s_HostIdleMs;
+
     /** As soon as the event loop has returned: not one more sound is sent, and nothing starts any
      *  more. Waits for nothing, so it comes before whatever waits for the network there. */
     void stopCapture();
@@ -75,8 +79,9 @@ signals:
 
 private:
     void ask();
-    void fail(const QString& reason, bool needsHost, const QString& detail);
-    void failNoAnswer();
+    void fail(const QString& reason, bool needsHost, const QString& detail, const QString& title = QString());
+    void failInterrupted();
+    QString notReachable() const;
     void failNotApproved();
     void onStartReply(const QString& reply);
     bool openSession(const QString& json);
@@ -95,10 +100,12 @@ private:
     bool m_EndOwed = false;         // the host may hold a session of ours at the end: MICEND, once
     bool m_Muted = false;           // the user's choice, kept across sessions of this stream
     QString m_Sid;
+    int m_Port = 0;
 
     quint64 m_RetryAtMs = 0;
     int m_Silences = 0;             // MICSTARTs without an answer, or too early
     int m_Restarts = 0;             // sessions the host lost
+    int m_Unheard = 0;              // the last ones in a row it closed without hearing a packet (9.5.1)
     quint64 m_StartedAtMs = 0;
     quint64 m_ConfirmedAtMs = 0;    // the last STATS reply naming our session
     int m_NotOurs = 0;              // STATS replies in a row naming another session

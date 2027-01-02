@@ -16,5 +16,5 @@ never leaves, also when it is pressed in the middle of a read, and when a pad co
 three DLLs as `tst_mic`, and no microphone.
 
 `tst_micshare`, with `share.pro`, runs `micshare.cpp` and `HostMetricsPoller.cpp` against a scripted StreamTweak: refusals, retries,
-a session lost or taken over, approval taken back, no answer for ten seconds, mute kept across all of them. `tst_micshare 1` to `4` run a part
-each, and can run together: half a minute instead of over one. It needs `Qt6Core.dll` and `Qt6Network.dll` as well, and opens no microphone.
+a session lost or taken over, approval taken back, no answer for ten seconds, mute kept across all of them, and what is said when
+nothing reaches the host (9.5.1). `tst_micshare 1` to `7` run a part each, and can run together: under a minute instead of over two. It needs `Qt6Core.dll` and `Qt6Network.dll` as well, and opens no microphone.

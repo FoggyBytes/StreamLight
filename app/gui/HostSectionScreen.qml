@@ -168,7 +168,7 @@ FocusScope {
         if (_devLocked)                       return qsTr("%1 is offline").arg(hostName)
         if (_full && _tab === "hue")          return qsTr("Hue Sync needs StreamTweak 10.1 on %1").arg(hostName)
         if (!_online)                         return qsTr("%1 is offline").arg(hostName)
-        if (setupPage.presence === "missing") return qsTr("StreamTweak was not found on %1").arg(hostName)
+        if (setupPage.presence === "missing") return qsTr("StreamTweak is not reachable on %1").arg(hostName)
         if (host && host.stEnabled === false) return qsTr("StreamTweak is off for %1 on this device").arg(hostName)
         if (_auth === "pending")              return qsTr("Waiting for approval on the host")
         if (_auth === "denied")               return qsTr("Access denied on the host")
@@ -1479,7 +1479,9 @@ FocusScope {
                 // One line on where things stand with this host.
                 readonly property string _status: {
                     if (!root._online)                return qsTr("Offline · can't check right now")
-                    if (presence === "missing")       return qsTr("Not found on this host")
+                    // 9.5.1: no answer is all that is known — not installed, closed, or a firewall.
+                    if (presence === "missing")       return _on ? qsTr("Not reachable on this host")
+                                                                 : qsTr("Not reachable on this host · off on this device")
                     if (presence === "")              return qsTr("Checking…")
                     if (!_on)                         return qsTr("Found on this host · off on this device")
                     if (root._auth === "pending")     return qsTr("Waiting for approval on the host")
@@ -1503,6 +1505,11 @@ FocusScope {
                             if (root.computerModel && root.hostIndex >= 0)
                                 root.computerModel.setStreamTweakEnabled(root.hostIndex, v)
                         }
+                    }
+                    Line {
+                        dim: true
+                        visible: root._online && setupPage._missing
+                        text: qsTr("Make sure StreamTweak is installed and running on this host, and that Windows Firewall allows incoming connections")
                     }
                     // Pending: the PIN the host is showing, to compare.
                     Row {
@@ -1704,6 +1711,11 @@ FocusScope {
                               : ""
                         buttonText: qsTr("GitHub releases")
                         onActivated: Qt.openUrlExternally("https://github.com/FoggyBytes/StreamTweak/releases")
+                    }
+                    Line {
+                        dim: true
+                        visible: root._online && setupPage._missing
+                        text: qsTr("Already installed? Look at Status in StreamTweak, or run its installer again to configure Windows Firewall")
                     }
                 }
             }

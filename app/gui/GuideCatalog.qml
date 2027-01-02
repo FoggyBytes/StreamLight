@@ -343,7 +343,7 @@ QtObject {
                 _shortcut(rev, kb, ShortcutManager.PAD_MIC, ShortcutManager.KB_MIC, qsTr("Mute"),
                           qsTr("The microphone closes, and an icon stays on screen until you unmute."))
             ],
-            noteKey: "", note: qsTr("Needs StreamTweak 10.8 on the host, with its Microphone page set up"),
+            noteKey: "", note: qsTr("Needs StreamTweak 10.8 · on the host, set up Microphone and allow UDP 47997"),
             goes: "section:setup", button: qsTr("Open Setup")
         },
         {

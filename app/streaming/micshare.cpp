@@ -30,8 +30,15 @@ namespace
     // at most, so a few lost in a row pass unnoticed. The host gives up after 30 s by itself.
     constexpr quint64 UnconfirmedMs = 10000;
 
+    // A session the host closed about its own 30 s after the start: in all that time it heard nothing,
+    // not even the packet a muted microphone sends every second. What gets lost on the way looks so.
+    constexpr quint64 UnheardEarlyMs = 1000;    // the host counts from a moment before we do
+    constexpr quint64 UnheardLateMs = 10000;    // and STATS tells us a moment later
+
     constexpr int EndTimeoutMs = 1000;
 }
+
+quint64 MicShare::s_HostIdleMs = 30000;     // StreamTweak's MicShare.DefaultIdleMs
 
 MicShare::MicShare(const QString& hostAddress, const QString& hostName, const QString& device, bool muted, QObject* parent)
     : QObject(parent),
@@ -51,7 +58,7 @@ MicShare::~MicShare()
 
 void MicShare::start()
 {
-    m_Silences = m_Restarts = 0;
+    m_Silences = m_Restarts = m_Unheard = 0;
     m_Lost = false;
     ask();
 }
@@ -75,17 +82,26 @@ void MicShare::ask()
     });
 }
 
-void MicShare::fail(const QString& reason, bool needsHost, const QString& detail)
+void MicShare::fail(const QString& reason, bool needsHost, const QString& detail, const QString& title)
 {
     m_Reason = reason;
     m_NeedsHost = needsHost;
     emit changed();
-    emit problem(tr("Microphone not shared\n%1").arg(detail));
+    emit problem((title.isEmpty() ? tr("Microphone not shared") : title) + QLatin1Char('\n') + detail);
 }
 
-void MicShare::failNoAnswer()
+// Silence, whatever is behind it: StreamTweak closed or not installed, the network, a firewall.
+QString MicShare::notReachable() const
 {
-    fail(tr("No answer"), false, tr("StreamTweak on %1 does not answer").arg(m_HostName));
+    return tr("StreamTweak is not reachable on %1").arg(m_HostName);
+}
+
+// StreamTweak answers and the microphone does not last. Nothing here tells a firewall from a bad
+// network, so neither is blamed.
+void MicShare::failInterrupted()
+{
+    fail(tr("Connection interrupted"), false, tr("Check the network and firewall on %1").arg(m_HostName),
+         tr("Microphone connection interrupted"));
 }
 
 void MicShare::failNotApproved()
@@ -112,7 +128,7 @@ void MicShare::onStartReply(const QString& reply)
         }
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Microphone: MICSTART answer not understood");
         m_Bridge.sendMicEnd(m_Host);
-        failNoAnswer();
+        fail(tr("Could not start"), false, tr("StreamTweak on %1 answered, but it could not start").arg(m_HostName));
         return;
     }
 
@@ -124,7 +140,10 @@ void MicShare::onStartReply(const QString& reply)
             retryIn(RetryMs);
             return;
         }
-        failNoAnswer();
+        if (reply.isEmpty())
+            fail(tr("Not reachable"), false, notReachable());
+        else
+            fail(tr("No stream seen there"), false, tr("StreamTweak on %1 does not see this stream").arg(m_HostName));
     }
     else if (reply == QLatin1String("ERR_NOT_ALLOWED"))
         fail(tr("Off on the host"), true, tr("Off in StreamTweak on %1").arg(m_HostName));
@@ -167,16 +186,21 @@ bool MicShare::openSession(const QString& json)
         return false;
 
     m_Sid = sid;
+    m_Port = port;
     m_Active = true;
     m_NotOurs = 0;
     m_SaidNoMicrophone = false;
     m_StartedAtMs = m_ConfirmedAtMs = SDL_GetTicks64();
     m_Reason.clear();
     emit changed();
-    if (m_Muted)
-        emit muted();
-    else
-        emit live();
+    // Taken up again after one the host never heard: "Microphone on" every half minute would be noise,
+    // and not true.
+    if (m_Unheard == 0) {
+        if (m_Muted)
+            emit muted();
+        else
+            emit live();
+    }
     return true;
 }
 
@@ -195,7 +219,7 @@ void MicShare::poll()
         stopLocal();
         m_Lost = true;
         emit changed();
-        emit problem(tr("Microphone not shared\n%1").arg(tr("StreamTweak on %1 does not answer").arg(m_HostName)));
+        emit problem(tr("Microphone not shared\n%1").arg(notReachable()));
         return;
     }
 
@@ -255,7 +279,7 @@ void MicShare::onHostSession(const QString& sid)
         if (++m_Restarts <= MaxRestarts)
             ask();
         else
-            failNoAnswer();
+            failInterrupted();
         return;
     }
     if (!m_Active)
@@ -270,11 +294,19 @@ void MicShare::onHostSession(const QString& sid)
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Microphone: %s",
                 sid.isEmpty() ? "the host closed the session" : "taken over by another device");
+    const quint64 lived = SDL_GetTicks64() - m_StartedAtMs;
+    const bool unheard = sid.isEmpty() && lived + UnheardEarlyMs >= s_HostIdleMs && lived <= s_HostIdleMs + UnheardLateMs;
+    m_Unheard = unheard ? m_Unheard + 1 : 0;
+    if (unheard)
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Microphone: the host heard nothing for %d s (UDP %d)",
+                    static_cast<int>(s_HostIdleMs / 1000), m_Port);
     stopLocal();
     if (!sid.isEmpty())
         fail(tr("In use elsewhere"), false, tr("Another device is using it on %1").arg(m_HostName));
     else if (++m_Restarts <= MaxRestarts)
         ask();
+    else if (m_Unheard >= MaxRestarts)
+        failInterrupted();
     else
         fail(tr("Closed by the host"), false, tr("StreamTweak on %1 closed it").arg(m_HostName));
 }
