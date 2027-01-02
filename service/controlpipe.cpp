@@ -1,6 +1,7 @@
 #include "controlpipe.h"
 
 #include "servicelog.h"
+#include "../app/backend/lineframing.h"
 
 #include <QJsonDocument>
 
@@ -100,12 +101,13 @@ void ControlPipe::run()
             if (!ReadFile(m_Pipe, chunk, sizeof(chunk), &read, nullptr) || read == 0)
                 break;
             buffer.append(chunk, static_cast<int>(read));
-            if (buffer.size() > k_MaxLine && !buffer.contains('\n')) {
-                ServiceLog::write(QStringLiteral("pipe: oversized request dropped"));
-                break;
-            }
             int newline;
             while ((newline = buffer.indexOf('\n')) >= 0) {
+                if (LineFraming::isOversized(static_cast<size_t>(buffer.size()), newline, k_MaxLine)) {
+                    ServiceLog::write(QStringLiteral("pipe: oversized request dropped"));
+                    alive = false;
+                    break;
+                }
                 const QByteArray line = buffer.left(newline).trimmed();
                 buffer.remove(0, newline + 1);
                 if (line.isEmpty())
@@ -131,6 +133,12 @@ void ControlPipe::run()
                     alive = false;
                     break;
                 }
+            }
+            if (!alive)
+                break;
+            if (LineFraming::isOversized(static_cast<size_t>(buffer.size()), -1, k_MaxLine)) {
+                ServiceLog::write(QStringLiteral("pipe: oversized request dropped"));
+                break;
             }
         }
         FlushFileBuffers(m_Pipe);

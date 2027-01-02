@@ -1,4 +1,5 @@
 #include "tvlink.h"
+#include "lineframing.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -23,6 +24,7 @@ const char k_PipeName[] = "StreamLight";
 // After starting the service: how often, and how many times, to try the pipe again.
 constexpr int k_RetryMs = 700;
 constexpr int k_RetryCount = 12;
+constexpr size_t k_MaxReplyLine = 256 * 1024;
 
 QJsonObject failure(const QString& error)
 {
@@ -174,6 +176,11 @@ void TvLink::sendNext()
         m_Buffer.append(m_Socket->readAll());
         int newline;
         while (m_Busy && (newline = m_Buffer.indexOf('\n')) >= 0) {
+            if (LineFraming::isOversized(static_cast<size_t>(m_Buffer.size()), newline, k_MaxReplyLine)) {
+                m_Buffer.clear();
+                finishCurrent(failure(QStringLiteral("the service sent an oversized reply")));
+                return;
+            }
             const QJsonObject line = QJsonDocument::fromJson(m_Buffer.left(newline)).object();
             m_Buffer.remove(0, newline + 1);
             if (line.contains(QStringLiteral("ok"))) {
@@ -182,6 +189,10 @@ void TvLink::sendNext()
             }
             if (line.contains(QStringLiteral("event")) && m_Queue.front().onEvent)
                 m_Queue.front().onEvent(line);
+        }
+        if (m_Busy && LineFraming::isOversized(static_cast<size_t>(m_Buffer.size()), -1, k_MaxReplyLine)) {
+            m_Buffer.clear();
+            finishCurrent(failure(QStringLiteral("the service sent an oversized reply")));
         }
     });
     connect(m_Socket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError error) {
@@ -231,6 +242,7 @@ void TvLink::finishCurrent(const QJsonObject& reply)
     Request request = std::move(m_Queue.front());
     m_Queue.pop();
     m_Busy = false;
+    m_Buffer.clear();
     if (m_Socket) {
         m_Socket->disconnect(this);
         m_Socket->abort();
@@ -248,6 +260,7 @@ void TvLink::onConnectFailed()
     m_Socket->deleteLater();
     m_Socket = nullptr;
     m_Busy = false;
+    m_Buffer.clear();
 
     if (m_StartAttempts == 0 && !startService()) {
         // Not installed, or not ours to start: everything waiting fails now.

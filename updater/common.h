@@ -69,7 +69,7 @@ int compareVersions(const QString& a, const QString& b);
 
 /** {app}, from the uninstall entry Setup keeps under HKLM — which only administrators write. */
 QString installDir();
-/** The product version of a file, "8.5.1" (three parts), or empty. */
+/** The product version of a file, "8.5.1" or "8.5.1.2" (with 4th part if non-zero), or empty. */
 QString fileVersion(const QString& path);
 
 /** Running StreamLight.exe processes started from `appDir`. */

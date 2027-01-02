@@ -50,6 +50,7 @@ bool WebOsTv::connect(const QString& ip, int timeoutMs, QString* error, const QS
 {
     m_Subscriptions.clear();
     m_Host = ip;
+    m_PinnedCert = pinnedCert;
     if (certChanged)
         *certChanged = false;
     QString secureError;
@@ -58,6 +59,7 @@ bool WebOsTv::connect(const QString& ip, int timeoutMs, QString* error, const QS
             // Not the certificate this TV was paired with: nothing is sent, the key least of all.
             m_Ws.close();
             m_Endpoint.clear();
+            m_PinnedCert.clear();
             if (certChanged)
                 *certChanged = true;
             *error = QStringLiteral("the TV presented a different certificate");
@@ -71,6 +73,7 @@ bool WebOsTv::connect(const QString& ip, int timeoutMs, QString* error, const QS
     // had it sent to port 3000 in plain text.
     if (!pinnedCert.isEmpty()) {
         m_Endpoint.clear();
+        m_PinnedCert.clear();
         *error = QStringLiteral("wss:3001 %1").arg(secureError);
         return false;
     }
@@ -80,6 +83,7 @@ bool WebOsTv::connect(const QString& ip, int timeoutMs, QString* error, const QS
         return true;
     }
     m_Endpoint.clear();
+    m_PinnedCert.clear();
     *error = QStringLiteral("wss:3001 %1; ws:3000 %2").arg(secureError, plainError);
     return false;
 }
@@ -258,11 +262,32 @@ bool WebOsTv::pressButton(const QString& name, QString* error)
         *error = QStringLiteral("pointer channel: not on the TV (%1)").arg(url.host());
         return false;
     }
-    const bool secure = url.scheme() == QLatin1String("wss");
+    const QString scheme = url.scheme().toLower();
+    if (scheme != QLatin1String("wss") && scheme != QLatin1String("ws")) {
+        *error = QStringLiteral("pointer channel: unexpected scheme (%1)").arg(scheme);
+        return false;
+    }
+    const bool secure = scheme == QLatin1String("wss");
+    if (!m_PinnedCert.isEmpty() && !secure) {
+        *error = QStringLiteral("pointer channel: refusing ws:// for a pinned TV");
+        return false;
+    }
+    QString resource = url.path(QUrl::FullyEncoded);
+    if (resource.isEmpty()) {
+        resource = QStringLiteral("/");
+    }
+    if (url.hasQuery()) {
+        resource += QLatin1Char('?') + url.query(QUrl::FullyEncoded);
+    }
     WebSocket pointer;
     if (!pointer.open(url.host(), static_cast<quint16>(url.port(secure ? 3001 : 3000)), secure, 4000, error,
-                      url.path(QUrl::FullyEncoded)))
+                      resource))
         return false;
+    if (!m_PinnedCert.isEmpty() && pointer.certHash().compare(m_PinnedCert, Qt::CaseInsensitive) != 0) {
+        pointer.close();
+        *error = QStringLiteral("pointer channel: the TV presented a different certificate");
+        return false;
+    }
     const bool sent = pointer.send(QStringLiteral("type:button\nname:%1\n\n").arg(name).toUtf8(), error);
     // Give the TV a moment to take the press before the channel closes under it.
     QThread::msleep(300);

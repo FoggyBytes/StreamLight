@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <openssl/crypto.h>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -16,6 +17,13 @@ unsigned long ClipboardSync::s_BaselineSeq = 0;
 
 namespace
 {
+    inline void cleanse(void* p, size_t n)
+    {
+        if (n > 0) {
+            OPENSSL_cleanse(p, n);
+        }
+    }
+
     // A password received from the host lives on this clipboard at most this long.
     constexpr int PasswordLifetimeMs = 60 * 1000;
 
@@ -202,7 +210,7 @@ ClipboardSync::~ClipboardSync()
 {
     // finish() normally ran; this is the belt for a session torn down without it.
     clearHeldPassword("session destroyed");
-    std::fill(m_Key.begin(), m_Key.end(), 0);
+    cleanse(m_Key.data(), m_Key.size());
 #ifdef Q_OS_WIN
     if (m_Owner)
         DestroyWindow(static_cast<HWND>(m_Owner));
@@ -329,9 +337,10 @@ void ClipboardSync::sendLocal()
             m_LastSentSensitive = s.sensitive;
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard: %u bytes to the host%s",
                         static_cast<unsigned>(s.utf8.size()), s.sensitive ? " (sensitive)" : "");
-            std::fill(s.utf8.begin(), s.utf8.end(), '\0');
+            cleanse(s.utf8.data(), s.utf8.size());
             return;
         }
+        cleanse(s.utf8.data(), s.utf8.size());
         break;
     }
 
@@ -438,13 +447,13 @@ void ClipboardSync::onGetReply(const QString& reply, bool allowSensitive)
             return;
         }
         if (sensitive && !allowSensitive) {
-            std::fill(utf8.begin(), utf8.end(), '\0');
+            cleanse(utf8.data(), utf8.size());
             return;
         }
 
         const DWORD after = writeLocal(static_cast<HWND>(m_Owner), QString::fromStdString(utf8), sensitive);
         const size_t bytes = utf8.size();
-        std::fill(utf8.begin(), utf8.end(), '\0');
+        cleanse(utf8.data(), utf8.size());
         if (after == 0) {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard: could not write the host's clipboard here");
             return;
@@ -506,7 +515,7 @@ void ClipboardSync::deactivate(bool forGood)
 {
     m_Active = false;
     m_Dead = m_Dead || forGood;
-    std::fill(m_Key.begin(), m_Key.end(), 0);
+    cleanse(m_Key.data(), m_Key.size());
     m_Key.clear();
     if (forGood)
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard: turned off on the host");

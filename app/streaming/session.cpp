@@ -42,6 +42,7 @@
 #define SDL_CODE_GAMECONTROLLER_SET_CONTROLLER_LED 104
 #define SDL_CODE_GAMECONTROLLER_SET_ADAPTIVE_TRIGGERS 105
 #define SDL_CODE_REVEAL_STREAM_WINDOW 106
+#define SDL_CODE_CONNECTION_STATUS_UPDATE 107
 
 #include <openssl/rand.h>
 
@@ -261,22 +262,33 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
                 "Connection status update: %d",
                 connectionStatus);
 
-    if (!s_ActiveSession->m_Preferences->connectionWarnings) {
+    // Push to the main SDL thread so overlay painting and m_Computer reads never run
+    // on ENet's control receive thread or race showNotice()/fadeNotice().
+    SDL_Event statusEvent = {};
+    statusEvent.type = SDL_USEREVENT;
+    statusEvent.user.code = SDL_CODE_CONNECTION_STATUS_UPDATE;
+    statusEvent.user.data1 = reinterpret_cast<void*>(static_cast<intptr_t>(connectionStatus));
+    SDL_PushEvent(&statusEvent);
+}
+
+void Session::handleConnectionStatusUpdate(int connectionStatus)
+{
+    if (!m_Preferences->connectionWarnings) {
         return;
     }
 
     switch (connectionStatus)
     {
     case CONN_STATUS_POOR:
-        s_ActiveSession->m_ConnectionPoor = true;
+        m_ConnectionPoor = true;
         // The warning takes the corner: a notice in it must not hide it when its time runs out.
-        s_ActiveSession->m_NoticeShown = 0;
-        s_ActiveSession->showConnectionWarning();
+        m_NoticeShown = 0;
+        showConnectionWarning();
         break;
     case CONN_STATUS_OKAY:
-        s_ActiveSession->m_ConnectionPoor = false;
-        if (s_ActiveSession->m_NoticeShown == 0) {
-            s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        m_ConnectionPoor = false;
+        if (m_NoticeShown == 0) {
+            m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
         }
         break;
     }
@@ -285,7 +297,8 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
 void Session::showConnectionWarning()
 {
     // 9.0.0 (S52, G7 D6): the host by its name, never "PC".
-    const QString host = m_Computer != nullptr ? m_Computer->name : QStringLiteral("the host");
+    const QString name = hostName();
+    const QString host = !name.isEmpty() ? name : QStringLiteral("the host");
     const QByteArray text = (m_StreamConfig.bitrate > 5000
                              ? QStringLiteral("Slow connection to %1\nLower the bitrate")
                              : QStringLiteral("Poor connection to %1")).arg(host).toUtf8();
@@ -724,7 +737,11 @@ bool Session::populateDecoderProperties(SDL_Window* window)
 
 QString Session::hostName() const
 {
-    return m_Computer ? m_Computer->name : QString();
+    if (!m_Computer) {
+        return QString();
+    }
+    QReadLocker lock(&m_Computer->lock);
+    return m_Computer->name;
 }
 
 int Session::slowLaunchAfterMs() const
@@ -3402,6 +3419,9 @@ void Session::exec()
                 break;
             case SDL_CODE_REVEAL_STREAM_WINDOW:
                 revealWindowNow();
+                break;
+            case SDL_CODE_CONNECTION_STATUS_UPDATE:
+                handleConnectionStatusUpdate(static_cast<int>(reinterpret_cast<intptr_t>(event.user.data1)));
                 break;
             default:
                 SDL_assert(false);

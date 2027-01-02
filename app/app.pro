@@ -270,6 +270,8 @@ HEADERS += \
     backend/windowslocation.h \
     backend/xboxpadpower.h \
     backend/steamartwork.h \
+    backend/steamvdf.h \
+    backend/lineframing.h \
     backend/signinlaunch.h \
     backend/tvlink.h \
     backend/huesyncclient.h \
@@ -305,6 +307,7 @@ HEADERS += \
     settings/shortcutmanager.h \
     streaming/input/input.h \
     streaming/input/padmouse.h \
+    streaming/input/pastetext.h \
     streaming/input/dualsensehaptics.h \
     streaming/input/dualsensehid.h \
     streaming/input/dualsensetriggers.h \
@@ -721,8 +724,5 @@ DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
 # backend/appupdate.cpp are the only compiled files that use VERSION_STR. A
 # stale appupdate.obj is the quieter failure of the three: the version shown is
 # right, while the self-update compares against the old one and offers (or
-# hides) the wrong update. This comment also named
-# release\autoupdatechecker.obj until 07/09/2026, and that object cannot exist —
-# backend/autoupdatechecker.cpp is not in SOURCES, does not appear in the
-# generated Makefile, and nothing includes its header. The file is in the tree
-# but no build compiles it.
+# hides) the wrong update. The unused backend/autoupdatechecker.{h,cpp} files
+# were removed after confirming zero references across the repository.

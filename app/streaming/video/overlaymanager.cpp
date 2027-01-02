@@ -262,6 +262,7 @@ OverlayManager::~OverlayManager()
 
 bool OverlayManager::isOverlayEnabled(OverlayType type)
 {
+    QMutexLocker lock(&m_ContentLock);
     return m_Overlays[type].enabled;
 }
 
@@ -272,84 +273,122 @@ QString OverlayManager::glyph(const QString& path)
 
 void OverlayManager::updateOverlayText(OverlayType type, const char* text)
 {
-    m_NoticeOpacity = 1.0;
-    m_Overlays[type].kind = KindText;
-    SDL_utf8strlcpy(m_Overlays[type].text, text, sizeof(m_Overlays[0].text));
-
-    setOverlayTextUpdated(type);
+    bool enabled = false;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        m_NoticeOpacity = 1.0;
+        m_Overlays[type].kind = KindText;
+        SDL_utf8strlcpy(m_Overlays[type].text, text != nullptr ? text : "", sizeof(m_Overlays[0].text));
+        ++m_Generation[type];
+        enabled = m_Overlays[type].enabled;
+    }
+    if (enabled) {
+        notifyOverlayUpdated(type);
+    }
 }
 
 void OverlayManager::setNoticeOpacity(double opacity)
 {
-    m_NoticeOpacity = opacity;
-    setOverlayTextUpdated(OverlayStatusUpdate);
+    bool enabled = false;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        m_NoticeOpacity = opacity;
+        ++m_Generation[OverlayStatusUpdate];
+        enabled = m_Overlays[OverlayStatusUpdate].enabled;
+    }
+    if (enabled) {
+        notifyOverlayUpdated(OverlayStatusUpdate);
+    }
 }
 
 void OverlayManager::updateOverlayPanel(OverlayType type, const OverlayPanel& panel)
 {
-    m_Overlays[type].kind = KindPanel;
-    m_Panels[type] = panel;
-
-    setOverlayTextUpdated(type);
+    bool enabled = false;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        m_Overlays[type].kind = KindPanel;
+        m_Panels[type] = panel;
+        ++m_Generation[type];
+        enabled = m_Overlays[type].enabled;
+    }
+    if (enabled) {
+        notifyOverlayUpdated(type);
+    }
 }
 
 void OverlayManager::updateOverlayWheel(OverlayType type, const OverlayWheel& wheel)
 {
-    m_Overlays[type].kind = KindWheel;
-    m_Wheels[type] = wheel;
-
-    setOverlayTextUpdated(type);
+    bool enabled = false;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        m_Overlays[type].kind = KindWheel;
+        m_Wheels[type] = wheel;
+        ++m_Generation[type];
+        enabled = m_Overlays[type].enabled;
+    }
+    if (enabled) {
+        notifyOverlayUpdated(type);
+    }
 }
 
 void OverlayManager::updateOverlayBar(OverlayType type, const OverlayBar& bar)
 {
+    bool enabled = false;
     {
         QMutexLocker lock(&m_ContentLock);
         m_Bars[type] = bar;
+        m_Overlays[type].kind = KindBar;
+        ++m_Generation[type];
+        enabled = m_Overlays[type].enabled;
     }
-    m_Overlays[type].kind = KindBar;
-
-    setOverlayTextUpdated(type);
+    if (enabled) {
+        notifyOverlayUpdated(type);
+    }
 }
 
 void OverlayManager::updateOverlayCard(OverlayType type, const OverlayCard& card)
 {
+    bool enabled = false;
     {
         QMutexLocker lock(&m_ContentLock);
         m_Cards[type] = card;
+        m_Overlays[type].kind = KindCard;
+        ++m_Generation[type];
+        enabled = m_Overlays[type].enabled;
     }
-    m_Overlays[type].kind = KindCard;
-
-    setOverlayTextUpdated(type);
+    if (enabled) {
+        notifyOverlayUpdated(type);
+    }
 }
 
 void OverlayManager::setOverlayTextUpdated(OverlayType type)
 {
     // Only update the overlay state if it's enabled. If it's not enabled,
     // the renderer has already been notified by setOverlayState().
-    if (m_Overlays[type].enabled) {
+    if (isOverlayEnabled(type)) {
         notifyOverlayUpdated(type);
     }
 }
 
 void OverlayManager::setOverlayState(OverlayType type, bool enabled)
 {
-    bool stateChanged = m_Overlays[type].enabled != enabled;
-
-    m_Overlays[type].enabled = enabled;
-
-    if (stateChanged) {
+    {
+        QMutexLocker lock(&m_ContentLock);
+        if (m_Overlays[type].enabled == enabled) {
+            return;
+        }
+        m_Overlays[type].enabled = enabled;
+        ++m_Generation[type];
         if (!enabled) {
             // Empty the content on disable, so switching back on does not show a second-old
             // reading.
             m_Overlays[type].text[0] = 0;
-            QMutexLocker lock(&m_ContentLock);
             m_Bars[type] = OverlayBar();
             m_Cards[type] = OverlayCard();
         }
-
-        notifyOverlayUpdated(type);
     }
+
+    notifyOverlayUpdated(type);
 }
 
 SDL_Surface* OverlayManager::getUpdatedOverlaySurface(OverlayType type)
@@ -413,10 +452,21 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         return;
     }
 
+    // Snapshot state under m_ContentLock; build*Surface acquires m_ContentLock internally.
+    bool enabled = false;
+    int kind = KindText;
+    quint64 gen = 0;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        enabled = m_Overlays[type].enabled;
+        kind = m_Overlays[type].kind;
+        gen = m_Generation[type];
+    }
+
     // Build the new surface.
     SDL_Surface* newSurface = nullptr;
-    if (m_Overlays[type].enabled) {
-        switch (m_Overlays[type].kind) {
+    if (enabled) {
+        switch (kind) {
         case KindPanel: newSurface = buildPanelSurface(type); break;
         case KindBar:   newSurface = buildBarSurface(type);   break;
         case KindCard:  newSurface = buildCardSurface(type);  break;
@@ -425,12 +475,26 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         }
     }
 
-    // Exchange the old surface with the new one
-    SDL_Surface* oldSurface = (SDL_Surface*)SDL_AtomicSetPtr(
-        (void**)&m_Overlays[type].surface,
-        newSurface);
+    // Exchange the old surface with the new one unless superseded by a newer update or state flip.
+    SDL_Surface* oldSurface = nullptr;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        const bool stale = enabled
+                ? (m_Generation[type] != gen || !m_Overlays[type].enabled)
+                : m_Overlays[type].enabled;
+        if (stale) {
+            lock.unlock();
+            if (newSurface != nullptr) {
+                SDL_FreeSurface(newSurface);
+            }
+            return;
+        }
+        oldSurface = (SDL_Surface*)SDL_AtomicSetPtr(
+            (void**)&m_Overlays[type].surface,
+            newSurface);
+    }
 
-    // Notify the renderer
+    // Notify the renderer outside m_ContentLock so it may call getUpdatedOverlaySurface().
     m_Renderer->notifyOverlayUpdated(type);
 
     // Free the old surface
@@ -445,7 +509,14 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
 // corners, the body size for what happened and the small one, greyer, for what to do.
 SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
 {
-    QStringList lines = QString::fromUtf8(m_Overlays[type].text).split(QLatin1Char('\n'));
+    QString rawText;
+    double opacity = 1.0;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        rawText = QString::fromUtf8(m_Overlays[type].text);
+        opacity = m_NoticeOpacity.load();
+    }
+    QStringList lines = rawText.split(QLatin1Char('\n'));
     while (!lines.isEmpty() && lines.last().isEmpty()) {
         lines.removeLast();
     }
@@ -478,9 +549,9 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
         top += h;
     }
     // The fade, over the finished picture: box, words and glyphs go as one.
-    if (m_NoticeOpacity < 1.0) {
+    if (opacity < 1.0) {
         p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-        p.fillRect(img.rect(), QColor::fromRgbF(0, 0, 0, float(m_NoticeOpacity)));
+        p.fillRect(img.rect(), QColor::fromRgbF(0, 0, 0, float(opacity)));
     }
     p.end();
     return toSurface(img);
@@ -495,7 +566,11 @@ SDL_Surface* OverlayManager::buildTextSurface(OverlayType type)
  */
 SDL_Surface* OverlayManager::buildWheelSurface(OverlayType type)
 {
-    const OverlayWheel& wheel = m_Wheels[type];
+    OverlayWheel wheel;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        wheel = m_Wheels[type];
+    }
     const int n = wheel.items.size();
     if (n == 0) {
         return nullptr;
@@ -883,7 +958,11 @@ SDL_Surface* OverlayManager::buildBarSurface(OverlayType type)
  */
 SDL_Surface* OverlayManager::buildPanelSurface(OverlayType type)
 {
-    const OverlayPanel& panel = m_Panels[type];
+    OverlayPanel panel;
+    {
+        QMutexLocker lock(&m_ContentLock);
+        panel = m_Panels[type];
+    }
     if (panel.rows.isEmpty()) {
         return nullptr;
     }

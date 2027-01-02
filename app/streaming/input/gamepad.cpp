@@ -10,7 +10,9 @@
 #include "streaming/video/streamsettingsoverlay.h"
 #include "streaming/video/quickmenuoverlay.h"
 
+#include <atomic>
 #include <cmath>
+#include <mutex>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -167,9 +169,27 @@ void SdlInputHandler::sendGamepadBatteryState(GamepadState* state, SDL_JoystickP
     LiSendControllerBatteryEvent(state->index, batteryState, batteryPercentage);
 }
 
+namespace {
+// Guard slot lookup against concurrent stopPadMouse()/teardown/unplug on SDL's timer thread.
+// Never hold this lock across SDL_AddTimer() or SDL_RemoveTimer().
+std::mutex s_PadMouseTimerLock;
+GamepadState* s_PadMouseSlots[MAX_GAMEPADS] = {};
+std::atomic<bool> s_PadMouseWindowHidden{false};
+}
+
+void SdlInputHandler::setPadMouseWindowHidden(bool hidden)
+{
+    s_PadMouseWindowHidden.store(hidden, std::memory_order_relaxed);
+}
+
 Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param)
 {
-    auto gamepad = reinterpret_cast<GamepadState*>(param);
+    const int slot = static_cast<int>(reinterpret_cast<uintptr_t>(param));
+    std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
+    GamepadState* gamepad = (slot >= 0 && slot < MAX_GAMEPADS) ? s_PadMouseSlots[slot] : nullptr;
+    if (gamepad == nullptr) {
+        return 0;
+    }
     PadMouse::State& pm = gamepad->padMouse;
 
     // The time that really passed, not the interval asked for: a late wake-up moves the pointer
@@ -178,9 +198,9 @@ Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param
     const float elapsed = (float)((now - pm.lastCounter) / (double)SDL_GetPerformanceFrequency());
     pm.lastCounter = now;
 
-    // 9.2.0: while the Quick menu is open the right stick chooses on its wheel — the host's pointer
-    // stays where it is.
-    if (QuickMenuOverlay::anyOpen()) {
+    // 9.2.0: pause stick mouse/scroll while an overlay owns input or the stream window is hidden.
+    if (QuickMenuOverlay::anyOpen() || StreamSettingsOverlay::anyOpen()
+            || s_PadMouseWindowHidden.load(std::memory_order_relaxed)) {
         return interval;
     }
 
@@ -400,7 +420,23 @@ void SdlInputHandler::startPadMouse(GamepadState* state)
     state->padMouse.leftTrigger = state->lt >= PadMouse::TriggerDown;
     state->padMouse.rightTrigger = state->rt >= PadMouse::TriggerDown;
 
-    state->mouseEmulationTimer = SDL_AddTimer(PadMouse::IntervalMs, SdlInputHandler::mouseEmulationTimerCallback, state);
+    if (state->index < 0 || state->index >= MAX_GAMEPADS) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
+        s_PadMouseSlots[state->index] = state;
+    }
+    state->mouseEmulationTimer = SDL_AddTimer(PadMouse::IntervalMs,
+                                              SdlInputHandler::mouseEmulationTimerCallback,
+                                              reinterpret_cast<void*>(static_cast<uintptr_t>(state->index)));
+    if (state->mouseEmulationTimer == 0) {
+        std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
+        if (s_PadMouseSlots[state->index] == state) {
+            s_PadMouseSlots[state->index] = nullptr;
+        }
+        return;
+    }
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                 "Mouse emulation active (%.0f px/s at full tilt)",
@@ -409,8 +445,17 @@ void SdlInputHandler::startPadMouse(GamepadState* state)
 
 void SdlInputHandler::stopPadMouse(GamepadState* state)
 {
-    SDL_RemoveTimer(state->mouseEmulationTimer);
+    const SDL_TimerID timerId = state->mouseEmulationTimer;
     state->mouseEmulationTimer = 0;
+    if (timerId != 0) {
+        SDL_RemoveTimer(timerId);
+    }
+    {
+        std::lock_guard<std::mutex> lock(s_PadMouseTimerLock);
+        if (state->index >= 0 && state->index < MAX_GAMEPADS && s_PadMouseSlots[state->index] == state) {
+            s_PadMouseSlots[state->index] = nullptr;
+        }
+    }
     releasePadMouse(state);
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -688,6 +733,10 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
             (m_StreamSettings == nullptr || !m_StreamSettings->isActive())) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected quick menu gamepad combo");
+        raiseAllKeys();
+        if (state->mouseEmulationTimer != 0) {
+            releasePadMouse(state);
+        }
         m_QuickMenuHeld = 0;
         m_QuickMenu->open(state->controller);
 
@@ -702,6 +751,10 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
             m_StreamSettings != nullptr && !m_StreamSettings->isActive()) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Detected stream settings gamepad combo");
+        raiseAllKeys();
+        if (state->mouseEmulationTimer != 0) {
+            releasePadMouse(state);
+        }
 
         // Open the live Stream Settings overlay (input is captured while open), its prompts
         // drawn for this pad.

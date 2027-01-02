@@ -2,6 +2,7 @@
 #include "settings/shortcutmanager.h"
 #include "streaming/video/streamsettingsoverlay.h"
 #include "streaming/video/quickmenuoverlay.h"
+#include "streaming/input/pastetext.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -127,18 +128,11 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
         char* text;
         if (SDL_HasClipboardText() && (text = SDL_GetClipboardText()) != nullptr) {
-            // Sending both CR and LF will lead to two newlines in the destination for
-            // each newline in the source, so we fix up any CRLFs into just a single LF.
-            for (char* c = text; *c != 0; c++) {
-                if (*c == '\r' && *(c + 1) == '\n') {
-                    // We're using strlen() rather than strlen() - 1 since we need to add 1
-                    // to copy the null terminator which is not included in strlen()'s count.
-                    memmove(c, c + 1, strlen(c));
-                }
+            // Single-pass CRLF -> LF compaction capped to PasteText::kMaxBytes on a UTF-8 boundary.
+            const size_t len = PasteText::normalizeInPlace(text);
+            if (len > 0) {
+                LiSendUtf8TextEvent(text, static_cast<unsigned int>(len));
             }
-
-            // Send this text to the PC
-            LiSendUtf8TextEvent(text, (unsigned int)strlen(text));
 
             // SDL_GetClipboardText() allocates, so we must free
             SDL_free((void*)text);
@@ -173,6 +167,13 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
             if (m_QuickMenu != nullptr) {
                 m_QuickMenu->close();
             }
+            // Release held modifiers/keys and pad-mouse buttons before the overlay swallows key-ups.
+            raiseAllKeys();
+            for (int i = 0; i < MAX_GAMEPADS; i++) {
+                if (m_GamepadState[i].mouseEmulationTimer != 0) {
+                    releasePadMouse(&m_GamepadState[i]);
+                }
+            }
             SDL_GameController* pad = nullptr;
             for (int i = 0; i < MAX_GAMEPADS && pad == nullptr; i++) {
                 pad = m_GamepadState[i].controller;
@@ -204,7 +205,27 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
             case SDLK_RIGHT:  m_StreamSettings->navRight(); break;
             case SDLK_RETURN: m_StreamSettings->apply();    break;
             case SDLK_ESCAPE: m_StreamSettings->cancel();   break;
-            case SDLK_s:      m_StreamSettings->save();     break;
+            case SDLK_s:
+            case SDLK_y:      m_StreamSettings->save();     break;
+            default: break;
+            }
+        }
+        return;
+    }
+
+    // Quick menu: while open, block host keyboard input and let arrows/Enter/Space/Esc drive it.
+    if (m_QuickMenu != nullptr && m_QuickMenu->isActive()) {
+        if (event->state == SDL_PRESSED && !event->repeat) {
+            switch (event->keysym.sym) {
+            case SDLK_UP:        m_QuickMenu->pointDpad(0); break;
+            case SDLK_RIGHT:     m_QuickMenu->pointDpad(1); break;
+            case SDLK_DOWN:      m_QuickMenu->pointDpad(2); break;
+            case SDLK_LEFT:      m_QuickMenu->pointDpad(3); break;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+            case SDLK_SPACE:     m_QuickMenu->send();       break;
+            case SDLK_ESCAPE:
+            case SDLK_BACKSPACE: m_QuickMenu->close();      break;
             default: break;
             }
         }

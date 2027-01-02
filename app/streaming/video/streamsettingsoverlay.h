@@ -29,8 +29,10 @@ class StreamSettingsOverlay
 {
 public:
     StreamSettingsOverlay(StreamingPreferences* prefs, SdlInputHandler* input);
+    ~StreamSettingsOverlay();
 
     bool isActive() const { return m_Active; }
+    static bool anyOpen();
 
     // The family of a pad's buttons, and the resource of one of its glyphs ('s' south / confirm,
     // 'e' east / cancel, 'n' north / save, 'r' the right stick pushed any way, 'v' View, 'm' Start).

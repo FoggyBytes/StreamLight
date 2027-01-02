@@ -153,6 +153,8 @@ QString WebSocket::closeReason() const
 
 void WebSocket::readLoop()
 {
+    constexpr int k_MaxMessageBytes = 512 * 1024;
+    constexpr size_t k_MaxInboxMessages = 256;
     std::vector<char> buffer(64 * 1024);
     QByteArray message;
     QString reason;
@@ -171,9 +173,17 @@ void WebSocket::readLoop()
             reason = QStringLiteral("closed by the TV");
             break;
         }
+        if (message.size() + static_cast<int>(read) > k_MaxMessageBytes) {
+            reason = QStringLiteral("message too large");
+            break;
+        }
         message.append(buffer.data(), static_cast<int>(read));
         if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
             std::lock_guard<std::mutex> lock(m_Lock);
+            if (m_Inbox.size() >= k_MaxInboxMessages) {
+                reason = QStringLiteral("inbox full");
+                break;
+            }
             m_Inbox.push_back(message);
             message.clear();
             m_Arrived.notify_all();

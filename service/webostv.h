@@ -93,6 +93,7 @@ private:
     WebSocket m_Ws;
     QString m_Endpoint;
     QString m_Host;     // the TV's address for this session: pressButton() opens its channel only there
+    QString m_PinnedCert; // pinned cert from connect(), enforced again on the pointer socket
     int m_Counter = 0;
     std::map<QString, std::function<void(const QJsonObject&)>> m_Subscriptions;
 };

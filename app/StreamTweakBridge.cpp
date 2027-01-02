@@ -1,5 +1,6 @@
 #include "StreamTweakBridge.h"
 #include "backend/identitymanager.h"
+#include "backend/lineframing.h"
 
 #include <QByteArray>
 #include <QDateTime>
@@ -218,17 +219,21 @@ void StreamTweakBridge::sendRawRequest(const QString& hostAddress,
                      [socket, buffer, finish]() {
         buffer->append(socket->readAll());
         int nl = buffer->indexOf('\n');
-        if (nl >= 0)
-            finish(QString::fromUtf8(buffer->left(nl)).trimmed());
-        else if (buffer->size() > MaxReplyBytes)
+        if (LineFraming::isOversized(static_cast<size_t>(buffer->size()), nl, static_cast<size_t>(MaxReplyBytes)))
             finish(QString());
+        else if (nl >= 0)
+            finish(QString::fromUtf8(buffer->left(nl)).trimmed());
     });
 
     // If the peer closes without ever sending a newline, fall back to whatever
     // was buffered rather than reporting an empty response.
     QObject::connect(socket, &QTcpSocket::disconnected, socket,
                      [buffer, finish]() {
-        finish(QString::fromUtf8(*buffer).trimmed());
+        int nl = buffer->indexOf('\n');
+        if (LineFraming::isOversized(static_cast<size_t>(buffer->size()), nl, static_cast<size_t>(MaxReplyBytes)))
+            finish(QString());
+        else
+            finish(QString::fromUtf8(nl >= 0 ? buffer->left(nl) : *buffer).trimmed());
     });
 
     watchdog->start();
@@ -380,9 +385,12 @@ QString StreamTweakBridge::requestSync(const QString& hostAddress, const QString
 
     QByteArray reply;
     while (!reply.contains('\n') && reply.size() <= MaxReplyBytes && !deadline.hasExpired()
-           && socket.waitForReadyRead(static_cast<int>(deadline.remainingTime())))
+           && socket.waitForReadyRead(static_cast<int>(deadline.remainingTime()))) {
         reply += socket.readAll();
-    if (!reply.contains('\n') && reply.size() > MaxReplyBytes)
+        if (LineFraming::isOversized(static_cast<size_t>(reply.size()), reply.indexOf('\n'), static_cast<size_t>(MaxReplyBytes)))
+            return QString();
+    }
+    if (LineFraming::isOversized(static_cast<size_t>(reply.size()), reply.indexOf('\n'), static_cast<size_t>(MaxReplyBytes)))
         return QString();
     socket.disconnectFromHost();
     int nl = reply.indexOf('\n');

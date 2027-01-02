@@ -50,6 +50,7 @@ HEADERS += \
     screen.h \
     task.h \
     userlaunch.h \
-    apply.h
+    apply.h \
+    versionformat.h
 
 RESOURCES += updater.qrc

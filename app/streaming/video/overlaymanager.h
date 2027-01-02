@@ -188,7 +188,9 @@ private:
     // overlay back on.
     OverlayBar m_Bars[OverlayMax];
     OverlayCard m_Cards[OverlayMax];
-    QMutex m_ContentLock;
+    // Monotonic per-overlay version under m_ContentLock so stale paints never publish after disable/update.
+    quint64 m_Generation[OverlayMax] = {};
+    mutable QMutex m_ContentLock;
     // Widest value each slot has shown in this session — bar parts by key, card rows by label.
     // The bar is centred and the card can sit in the right corner, so a width that followed
     // the digits would move an edge every second; a slot only grows, and only until the figure

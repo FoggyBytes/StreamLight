@@ -79,5 +79,8 @@ void SingleInstance::onNewConnection()
             }
         }
         client->disconnectFromServer();
+        if (client->state() == QLocalSocket::UnconnectedState) {
+            client->deleteLater();
+        }
     }
 }

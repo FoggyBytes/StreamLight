@@ -196,18 +196,28 @@ QString GameArtStore::artDir() const
     return Path::getBoxArtCacheDir() + QStringLiteral("/art");
 }
 
+void GameArtStore::ensureIndex() const
+{
+    if (m_IndexLoaded) {
+        return;
+    }
+    m_FileIndex.clear();
+    const QDir dir(artDir());
+    // Only "<key>.<kind>.<ext>": ignore QSaveFile temporaries "<key>.<kind>.<ext>.XXXXXX".
+    for (const QString& name : dir.entryList(QDir::Files)) {
+        const QStringList parts = name.split(QLatin1Char('.'));
+        if (parts.size() != 3 || parts[0].isEmpty() || parts[1].isEmpty() || parts[2].isEmpty()) {
+            continue;
+        }
+        m_FileIndex.insert(parts[0] + QLatin1Char('.') + parts[1], dir.filePath(name));
+    }
+    m_IndexLoaded = true;
+}
+
 QString GameArtStore::findFile(const QString& key, const QString& kind) const
 {
-    const QDir dir(artDir());
-    const QString prefix = key + QLatin1Char('.') + kind + QLatin1Char('.');
-    // Only "<key>.<kind>.<ext>": QSaveFile writes beside the file as "<key>.<kind>.<ext>.XXXXXX"
-    // while a download lands (and leaves it behind if the app stops then), and that is not a
-    // picture to show (26/11/2026).
-    for (const QString& name : dir.entryList({ prefix + QLatin1Char('*') }, QDir::Files)) {
-        if (!name.mid(prefix.size()).contains(QLatin1Char('.')))
-            return dir.filePath(name);
-    }
-    return QString();
+    ensureIndex();
+    return m_FileIndex.value(key + QLatin1Char('.') + kind);
 }
 
 QString GameArtStore::logo(const QString& gameName) const
@@ -254,6 +264,8 @@ void GameArtStore::forgetAll()
 {
     m_Busy.clear();
     m_NothingAt.clear();
+    m_FileIndex.clear();
+    m_IndexLoaded = false;
     m_Revision++;
     emit changed();
 }
@@ -536,12 +548,20 @@ void GameArtStore::fetchFirst(const QStringList& urls, const QString& destBase,
 
         // One file per kind: drop an older one in another format first.
         const QFileInfo baseInfo(destBase);
+        const QString indexKey = baseInfo.fileName();
         QDir dir = baseInfo.dir();
-        for (const QString& old : dir.entryList({ baseInfo.fileName() + QStringLiteral(".*") }, QDir::Files))
+        for (const QString& old : dir.entryList({ indexKey + QStringLiteral(".*") }, QDir::Files))
             dir.remove(old);
+        if (m_IndexLoaded) {
+            m_FileIndex.remove(indexKey);
+        }
 
-        QSaveFile out(destBase + QLatin1Char('.') + QString::fromLatin1(format));
+        const QString finalPath = destBase + QLatin1Char('.') + QString::fromLatin1(format);
+        QSaveFile out(finalPath);
         if (out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit()) {
+            if (m_IndexLoaded) {
+                m_FileIndex.insert(indexKey, finalPath);
+            }
             done(true);
         }
         else {

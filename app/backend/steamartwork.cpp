@@ -1,4 +1,5 @@
 #include "steamartwork.h"
+#include "steamvdf.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -7,9 +8,9 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QSettings>
-#include <QtEndian>
 
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -48,80 +49,6 @@ QString steamDir()
     QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam"), QSettings::NativeFormat);
     const QString path = reg.value(QStringLiteral("SteamPath")).toString();
     return path.isEmpty() || !QDir(path).exists() ? QString() : QDir::cleanPath(path);
-}
-
-/*
- * shortcuts.vdf is Valve's BINARY KeyValues: a type byte, a NUL-terminated key, the value.
- * 0x00 opens a nested map, closed by 0x08; 0x01 is a NUL-terminated string; 0x02 a 32-bit
- * little-endian int. The file is one map, "shortcuts", holding one map per shortcut ("0",
- * "1"…) with appid, AppName, Exe, StartDir, icon… and a nested "tags" map. Key case varies
- * across Steam versions (Exe / exe), hence the case-insensitive compares.
- *
- * The other types never seen in this file are still skipped by size where it is known, so
- * a future one does not misalign everything after it; an unknown one stops the read.
- */
-struct Shortcut {
-    bool hasAppId = false;
-    quint32 appId = 0;
-    QString exe;
-};
-
-bool readCString(const QByteArray& d, int& pos, QByteArray& out)
-{
-    const int end = d.indexOf('\0', pos);
-    if (end < 0) return false;
-    out = d.mid(pos, end - pos);
-    pos = end + 1;
-    return true;
-}
-
-// depth 0 = the file, 1 = inside "shortcuts", 2 = inside one shortcut, deeper = its tags.
-bool readMap(const QByteArray& d, int& pos, int depth, Shortcut* current, QList<Shortcut>& out)
-{
-    while (pos < d.size()) {
-        const quint8 type = quint8(d.at(pos++));
-        if (type == 0x08) return true;
-
-        QByteArray key;
-        if (!readCString(d, pos, key)) return false;
-
-        switch (type) {
-        case 0x00:
-            if (depth == 1) {
-                Shortcut s;
-                if (!readMap(d, pos, depth + 1, &s, out)) return false;
-                out.append(s);
-            }
-            else if (!readMap(d, pos, depth + 1, nullptr, out)) {
-                return false;
-            }
-            break;
-        case 0x01: {
-            QByteArray value;
-            if (!readCString(d, pos, value)) return false;
-            if (current && key.compare("exe", Qt::CaseInsensitive) == 0) {
-                current->exe = QString::fromUtf8(value);
-            }
-            break;
-        }
-        case 0x02: case 0x03: case 0x04: case 0x06:
-            if (pos + 4 > d.size()) return false;
-            if (current && type == 0x02 && key.compare("appid", Qt::CaseInsensitive) == 0) {
-                current->appId = qFromLittleEndian<quint32>(d.constData() + pos);
-                current->hasAppId = true;
-            }
-            pos += 4;
-            break;
-        case 0x07: case 0x0a:
-            if (pos + 8 > d.size()) return false;
-            pos += 8;
-            break;
-        default:
-            return false;
-        }
-    }
-    // The file's own map may end at EOF without its 0x08.
-    return depth == 0;
 }
 
 SlotState slotState(const QString& base, const QByteArray& current)
@@ -181,17 +108,19 @@ QList<SteamArtwork::Target> SteamArtwork::findTargets(bool* steamFound) const
         QFile vdf(configDir + QStringLiteral("/shortcuts.vdf"));
         if (!vdf.open(QIODevice::ReadOnly)) continue;
 
+        if (vdf.size() > static_cast<qint64>(SteamVdf::kMaxVdfBytes)) {
+            qWarning() << "SteamArtwork: skipping oversized" << vdf.fileName();
+            continue;
+        }
         const QByteArray data = vdf.readAll();
-        QList<Shortcut> shortcuts;
-        int pos = 0;
-        if (!readMap(data, pos, 0, nullptr, shortcuts)) {
+        std::vector<SteamVdf::Shortcut> shortcuts;
+        if (!SteamVdf::parseShortcuts(data.constData(), static_cast<size_t>(data.size()), shortcuts)) {
             qWarning() << "SteamArtwork: could not read" << vdf.fileName();
             continue;
         }
-        for (const Shortcut& s : std::as_const(shortcuts)) {
-            QString exe = s.exe.trimmed();
-            if (exe.startsWith(QLatin1Char('"'))) exe = exe.mid(1);
-            if (exe.endsWith(QLatin1Char('"'))) exe.chop(1);
+        for (const SteamVdf::Shortcut& s : shortcuts) {
+            const std::string_view rawExe = SteamVdf::extractExecutablePath(s.exe);
+            const QString exe = QString::fromUtf8(rawExe.data(), static_cast<int>(rawExe.size()));
             if (QFileInfo(exe).fileName().compare(ownName, Qt::CaseInsensitive) != 0) continue;
             if (!s.hasAppId) {
                 qInfo() << "SteamArtwork: shortcut to" << exe << "in account" << account

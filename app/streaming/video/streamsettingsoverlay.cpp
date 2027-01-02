@@ -10,6 +10,7 @@
 #include <QByteArray>
 
 #include <algorithm>
+#include <atomic>
 
 // The resolution and frame-rate tables live in settings/videooptions.h since 5.5.0 and are
 // read in open(). The Custom entry is not one of them: it is always the slot one past the
@@ -24,10 +25,23 @@ static const int s_PacingCount = 2;
 
 static const int kCustomMin = 256, kCustomMax = 7680, kCustomStep = 8;
 static const int kBitrateMinKbps = 5000, kBitrateStepKbps = 5000;
+static std::atomic<bool> s_AnyOpen{false};
 
 StreamSettingsOverlay::StreamSettingsOverlay(StreamingPreferences* prefs, SdlInputHandler* input)
     : m_Prefs(prefs), m_Input(input)
 {
+}
+
+StreamSettingsOverlay::~StreamSettingsOverlay()
+{
+    if (m_Active) {
+        s_AnyOpen.store(false, std::memory_order_relaxed);
+    }
+}
+
+bool StreamSettingsOverlay::anyOpen()
+{
+    return s_AnyOpen.load(std::memory_order_relaxed);
 }
 
 bool StreamSettingsOverlay::isCustom() const
@@ -173,6 +187,7 @@ void StreamSettingsOverlay::open(SDL_GameController* pad)
     rebuildRows();
 
     m_Active = true;
+    s_AnyOpen.store(true, std::memory_order_relaxed);
     Session::get()->getOverlayManager().setOverlayState(Overlay::OverlayStreamSettings, true);
     render();
 }
@@ -183,6 +198,7 @@ void StreamSettingsOverlay::close()
         return;
     }
     m_Active = false;
+    s_AnyOpen.store(false, std::memory_order_relaxed);
     Session::get()->getOverlayManager().setOverlayState(Overlay::OverlayStreamSettings, false);
 }
 

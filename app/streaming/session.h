@@ -505,6 +505,7 @@ private:
     void showNotice(const QByteArray& text);
     void fadeNotice(int id, int step);
     void showConnectionWarning();
+    void handleConnectionStatusUpdate(int connectionStatus);
 
     // `pad`: the controller that turned it on, for the glyphs of its buttons.
     void notifyMouseEmulationMode(bool enabled, SDL_GameController* pad = nullptr);

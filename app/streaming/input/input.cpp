@@ -307,6 +307,7 @@ SdlInputHandler::~SdlInputHandler()
 
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     SDL_assert(!SDL_WasInit(SDL_INIT_GAMECONTROLLER));
+    setPadMouseWindowHidden(false);
 
     SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
     SDL_assert(!SDL_WasInit(SDL_INIT_JOYSTICK));
@@ -438,6 +439,7 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
 void SdlInputHandler::setStreamWindowHidden(bool hidden)
 {
     m_StreamWindowHidden = hidden;
+    setPadMouseWindowHidden(hidden);
 
     // While the curtain is up the pad has to be polled even though nothing of ours holds the
     // focus — the Qt window does. Put the user's own setting back afterwards rather than

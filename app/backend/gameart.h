@@ -84,6 +84,7 @@ private:
     QString keyOf(const QString& gameName) const;
     QString artDir() const;
     QString findFile(const QString& key, const QString& kind) const;
+    void ensureIndex() const;
     bool needsLookup(const QString& key) const;
     void finish(const QString& gameName, const QString& source);
 
@@ -107,6 +108,9 @@ private:
     // When a lookup last found nothing, by key — in memory only (26/11/2026): a "nothing" written
     // to disk outlived the host learning the game, so every start of the app asks again.
     QHash<QString, qint64> m_NothingAt;
+    // Cached artDir() listing keyed by "<key>.<kind>" to avoid GUI-thread QDir scans per binding read.
+    mutable QHash<QString, QString> m_FileIndex;
+    mutable bool m_IndexLoaded = false;
     int m_Revision = 0;
     bool m_Online = true;
 };

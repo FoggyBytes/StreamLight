@@ -1,4 +1,5 @@
 #include "common.h"
+#include "versionformat.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -283,8 +284,11 @@ QString fileVersion(const QString& path)
     VS_FIXEDFILEINFO* info = nullptr;
     UINT len = 0;
     if (!VerQueryValueW(data.constData(), L"\\", reinterpret_cast<void**>(&info), &len) || !info) return QString();
-    return QStringLiteral("%1.%2.%3").arg(HIWORD(info->dwProductVersionMS))
-            .arg(LOWORD(info->dwProductVersionMS)).arg(HIWORD(info->dwProductVersionLS));
+    return QString::fromStdString(formatProductVersion(
+            HIWORD(info->dwProductVersionMS),
+            LOWORD(info->dwProductVersionMS),
+            HIWORD(info->dwProductVersionLS),
+            LOWORD(info->dwProductVersionLS)));
 }
 
 QList<DWORD> streamLightProcesses(const QString& appDir, ULONGLONG startedAfter)

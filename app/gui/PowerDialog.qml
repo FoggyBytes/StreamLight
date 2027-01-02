@@ -137,11 +137,14 @@ Popup {
         return ""
     }
 
+    function _esc(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
     function _phrase(name, mode, pending) {
         var verb = mode === "sleep"     ? qsTr("sleeps")
                  : mode === "restart"   ? (pending ? qsTr("restarts and updates") : qsTr("restarts"))
                  :                        (pending ? qsTr("shuts down · updates stay pending") : qsTr("shuts down"))
-        return "<b>" + name + "</b> " + verb
+        return "<b>" + _esc(name) + "</b> " + verb
     }
     // G7 (S3, 01/12/2026, Marcello): the receiving PC is «this device», not its name.
     readonly property string _clientLabel: qsTr("This device")

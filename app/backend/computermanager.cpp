@@ -105,9 +105,16 @@ private:
                 held = m_Computer->heldAsleep;
             }
             if (held) {
-                if (m_Computer->state != NvComputer::CS_OFFLINE) {
-                    qInfo() << m_Computer->name << "is held asleep: not polling it until Wake";
-                    m_Computer->state = NvComputer::CS_OFFLINE;
+                bool changedToOffline = false;
+                {
+                    QWriteLocker lock(&m_Computer->lock);
+                    if (m_Computer->state != NvComputer::CS_OFFLINE) {
+                        qInfo() << m_Computer->name << "is held asleep: not polling it until Wake";
+                        m_Computer->state = NvComputer::CS_OFFLINE;
+                        changedToOffline = true;
+                    }
+                }
+                if (changedToOffline) {
                     emit computerStateChanged(m_Computer);
                 }
                 for (int i = 0; i < 10 && !isInterruptionRequested(); i++) {
@@ -160,13 +167,14 @@ private:
                 }
             }
 
-            // Check if we failed after all retry attempts
-            // Note: we don't need to acquire the read lock here,
-            // because we're on the writing thread.
-            if (!online && m_Computer->state != NvComputer::CS_OFFLINE) {
-                qInfo() << m_Computer->name << "is now offline";
-                m_Computer->state = NvComputer::CS_OFFLINE;
-                stateChanged = true;
+            // Check if we failed after all retry attempts.
+            if (!online) {
+                QWriteLocker lock(&m_Computer->lock);
+                if (m_Computer->state != NvComputer::CS_OFFLINE) {
+                    qInfo() << m_Computer->name << "is now offline";
+                    m_Computer->state = NvComputer::CS_OFFLINE;
+                    stateChanged = true;
+                }
             }
 
             // Grab the applist if it's empty or it's been long enough that we need to refresh
